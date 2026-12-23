@@ -15,6 +15,9 @@ namespace vkn
                         for (uint32_t i = 0; i < count; ++i)
                                 extensionStrings.push_back(extensions[i]);
 #elif defined(PLATFORM_ANDROID)
+                // Both are needed. Without VK_KHR_surface, Android turns the surface functions into
+                // stubs that report success but fill in nothing.
+                extensionStrings.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
                 extensionStrings.push_back(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
 #endif
                 return extensionStrings;
