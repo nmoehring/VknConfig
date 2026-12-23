@@ -49,6 +49,10 @@ namespace voxigen
         /// Reads the world at reduced detail, stopping after maxDepth levels.
         Material getCoarse(uint32_t x, uint32_t y, uint32_t z, uint32_t maxDepth) const;
 
+        /// Every voxel in a flat array, x fastest and z slowest. With a step of 2, 4, 8... each
+        /// entry stands for a cube of that size, and is full if any part of it is.
+        std::vector<Material> grid(uint32_t step = 1) const;
+
         /**
          * Copies the nodes in use into one flat array for the GPU, eight words per node.
          * Nodes are ordered from coarse to fine.

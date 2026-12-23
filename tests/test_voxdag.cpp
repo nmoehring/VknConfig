@@ -1,11 +1,15 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
+#include <map>
 #include <random>
 #include <vector>
 
 #include "../Voxigen/include/VoxDag.hpp"
 #include "../Voxigen/include/VoxGrowth.hpp"
+#include "../Voxigen/include/VoxLand.hpp"
+#include "../Voxigen/include/VoxMesh.hpp"
 
 using namespace voxigen;
 
@@ -159,4 +163,130 @@ TEST(VoxGrowthTest, RulesDoNotWrapRoundTheEdge)
     for (uint32_t x = 0; x < 128; ++x)
         full += world.get(x, 1, 96) != 0;
     EXPECT_EQ(full, 2); // At -32 and +32. Those at -96 and +96 are out of view.
+}
+
+// Puts every rectangle back as single faces, so meshes can be compared with the voxels.
+static std::map<std::array<int, 4>, Material> unfold(const std::vector<MeshVertex> &mesh, int step)
+{
+    std::map<std::array<int, 4>, Material> faces;
+    for (size_t i = 0; i < mesh.size(); i += 4)
+    {
+        int low[3]{255, 255, 255}, high[3]{0, 0, 0};
+        for (size_t c = i; c < i + 4; ++c)
+        {
+            const int at[3]{mesh[c].x, mesh[c].y, mesh[c].z};
+            for (int k = 0; k < 3; ++k)
+            {
+                low[k] = std::min(low[k], at[k]);
+                high[k] = std::max(high[k], at[k]);
+            }
+        }
+        const int d = mesh[i].face / 2;
+        EXPECT_EQ(low[d], high[d]);
+        // The corners go anticlockwise seen from outside.
+        const int a[3]{mesh[i + 1].x - mesh[i].x, mesh[i + 1].y - mesh[i].y, mesh[i + 1].z - mesh[i].z};
+        const int b[3]{mesh[i + 2].x - mesh[i].x, mesh[i + 2].y - mesh[i].y, mesh[i + 2].z - mesh[i].z};
+        const int normal = a[(d + 1) % 3] * b[(d + 2) % 3] - a[(d + 2) % 3] * b[(d + 1) % 3];
+        EXPECT_EQ(normal > 0, mesh[i].face % 2 == 0);
+        low[d] -= mesh[i].face % 2 ? 0 : step; // The voxel behind the face
+        high[d] = low[d] + step;
+        for (int z = low[2]; z < high[2]; z += step)
+            for (int y = low[1]; y < high[1]; y += step)
+                for (int x = low[0]; x < high[0]; x += step)
+                    EXPECT_TRUE((faces.emplace(std::array<int, 4>{x, y, z, mesh[i].face}, mesh[i].material).second));
+    }
+    return faces;
+}
+
+TEST(VoxMeshTest, HasExactlyTheFacesThatCanBeSeen)
+{
+    const VoxDag cake = growCake(6);
+    for (int step : {1, 4})
+    {
+        const auto faces = unfold(meshTree(cake, step), step);
+        const auto grid = cake.grid(step);
+        const int n = 64 / step;
+        auto at = [&](int x, int y, int z) -> Material
+        { return x < 0 || y < 0 || z < 0 || x >= n || y >= n || z >= n ? 0 : grid[(z * n + y) * n + x]; };
+        size_t expected = 0;
+        for (int z = 0; z < n; ++z)
+            for (int y = 0; y < n; ++y)
+                for (int x = 0; x < n; ++x)
+                {
+                    if (step == 1)
+                    {
+                        ASSERT_EQ(at(x, y, z), cake.get(x, y, z));
+                    }
+                    const Material seen[6]{at(x + 1, y, z), at(x - 1, y, z), at(x, y + 1, z), at(x, y - 1, z), at(x, y, z + 1), at(x, y, z - 1)};
+                    for (int f = 0; at(x, y, z) && f < 6; ++f)
+                        if (!seen[f])
+                        {
+                            ++expected;
+                            auto face = faces.find({x * step, y * step, z * step, f});
+                            ASSERT_NE(face, faces.end());
+                            EXPECT_EQ(face->second, at(x, y, z));
+                        }
+                }
+        EXPECT_EQ(faces.size(), expected);
+    }
+}
+
+TEST(VoxMeshTest, JoinsAFlatSideIntoOneRectangle)
+{
+    VoxDag world{4};
+    world.build([](uint32_t, uint32_t y, uint32_t)
+                { return y < 5 ? 3u : 0u; });
+    EXPECT_EQ(meshTree(world).size(), 6u * 4u);
+    EXPECT_TRUE(meshTree(VoxDag{4}).empty());
+}
+
+TEST(VoxLandTest, PiecesFitTogetherAndEmptySpaceIsFree)
+{
+    Land land{{30, 90, 170, 1, 3}};
+    size_t border = 0;
+    for (int px = -2; px <= 1; ++px)
+        for (int pz = -2; pz <= 1; ++pz)
+        {
+            const VoxDag &piece = land.piece(px, pz);
+            for (int i = 0; i < 64; i += 7)
+                for (int y = 0; y < 64; ++y)
+                    ASSERT_EQ(piece.get(i, y, 63 - i), land.at(px * 64 + i, y, pz * 64 + 63 - i));
+            // At full detail there are no faces between two pieces of ground.
+            for (const auto &[face, material] : unfold(land.mesh(px, pz, 1), 1))
+                if (face[3] == 0 && face[0] == 63)
+                {
+                    ++border;
+                    ASSERT_GE(face[1], land.height(px * 64 + 64, pz * 64 + face[2]));
+                }
+        }
+    EXPECT_GT(border, 0u);
+    EXPECT_EQ(land.pieces(), 16u);
+    EXPECT_LT(land.bytes(), 16u * 64 * 64 * 64 / 4); // Against one byte a voxel
+    const size_t before = land.bytes();
+    land.forget(0, 0);
+    EXPECT_LT(land.bytes(), before);
+    land.piece(0, 0);
+    EXPECT_EQ(land.bytes(), before); // It grows back the same
+}
+
+TEST(VoxLandTest, FewerDrawingsHaveLongerTrails)
+{
+    auto count = [](const VoxDag &world)
+    {
+        const auto grid = world.grid();
+        return grid.size() - std::count(grid.begin(), grid.end(), 0u);
+    };
+    for (uint32_t kind : {0u, 1u})
+    {
+        EXPECT_GT(count(drawHop(kind, 2, 4)), count(drawHop(kind, 8, 16)));
+        for (uint32_t drawings : {4u, 8u, 16u})
+            for (uint32_t i = 0; i < drawings; ++i)
+            {
+                // Nothing is cut off by the sides of its box
+                const VoxDag world = drawHop(kind, i, drawings);
+                for (uint32_t a = 0; a < 32; ++a)
+                    for (uint32_t b = 0; b < 32; ++b)
+                        ASSERT_FALSE(world.get(31, a, b) || world.get(a, 31, b) || world.get(a, b, 31) || world.get(a, b, 0) || world.get(0, a, b)) << kind << ' ' << i << '/' << drawings;
+            }
+    }
 }

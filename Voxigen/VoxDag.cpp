@@ -1,5 +1,6 @@
 #include "include/VoxDag.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace voxigen
@@ -143,6 +144,34 @@ namespace voxigen
             ref = m_nodes[ref][(x >> bit & 1) | (y >> bit & 1) << 1 | (z >> bit & 1) << 2];
         }
         return this->representative(ref);
+    }
+
+    std::vector<Material> VoxDag::grid(uint32_t step) const
+    {
+        if (step == 0 || (step & (step - 1)) || step > this->size())
+            throw std::invalid_argument("The step must be a power of two that fits in the world.");
+        const size_t side = this->size() / step;
+        std::vector<Material> out(side * side * side, 0);
+        // Empty space is skipped whole, at whatever size it occurs.
+        const std::function<void(Ref, size_t, size_t, size_t, size_t)> fill =
+            [&](Ref ref, size_t x, size_t y, size_t z, size_t width)
+        {
+            if (ref == EMPTY)
+                return;
+            if (width > 1 && isNode(ref))
+            {
+                const size_t half = width / 2;
+                for (size_t i = 0; i < 8; ++i)
+                    fill(m_nodes[ref][i], x + (i & 1) * half, y + (i >> 1 & 1) * half, z + (i >> 2) * half, half);
+                return;
+            }
+            const Material material = this->representative(ref);
+            for (size_t k = z; k < z + width; ++k)
+                for (size_t j = y; j < y + width; ++j)
+                    std::fill_n(out.begin() + (k * side + j) * side + x, width, material);
+        };
+        fill(m_root, 0, 0, 0, side);
+        return out;
     }
 
     std::vector<uint32_t> VoxDag::flatten() const

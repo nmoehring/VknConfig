@@ -12,7 +12,8 @@ add_library(VknConfig STATIC VknConfig.cpp VknDevice.cpp VknInfos.cpp
     presets/NoInput.cpp presets/DeviceInfo.cpp VknDynamicState.cpp
     VknPlatforms.cpp VknBuffer.cpp VknObject.cpp
     presets/Voxels.cpp
-    ../Voxigen/VoxDag.cpp ../Voxigen/VoxGrowth.cpp ../Voxigen/VoxRenderer.cpp)
+    ../Voxigen/VoxDag.cpp ../Voxigen/VoxGrowth.cpp ../Voxigen/VoxMesh.cpp ../Voxigen/VoxLand.cpp
+    ../Voxigen/VoxRenderer.cpp)
 
 if(ANDROID)
     message(STATUS "VknConfig Android: NativeActivity mode is ${VKNCONFIG_ANDROID_NATIVE_ACTIVITY}")
