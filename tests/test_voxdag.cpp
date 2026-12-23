@@ -269,24 +269,36 @@ TEST(VoxLandTest, PiecesFitTogetherAndEmptySpaceIsFree)
     EXPECT_EQ(land.bytes(), before); // It grows back the same
 }
 
-TEST(VoxLandTest, FewerDrawingsHaveLongerTrails)
+TEST(VoxLandTest, DrawingsFitTheirBoxAndKeepTheirSize)
 {
-    auto count = [](const VoxDag &world)
+    auto measure = [](const VoxDag &world, uint32_t step)
     {
-        const auto grid = world.grid();
-        return grid.size() - std::count(grid.begin(), grid.end(), 0u);
+        uint32_t top = 0, volume = 0;
+        for (uint32_t z = 0; z < world.size(); ++z)
+            for (uint32_t y = 0; y < world.size(); ++y)
+                for (uint32_t x = 0; x < world.size(); ++x)
+                    if (world.get(x, y, z))
+                    {
+                        top = std::max(top, (y + 1) * step);
+                        volume += step * step * step;
+                    }
+        return std::pair{top, volume};
     };
     for (uint32_t kind : {0u, 1u})
     {
-        EXPECT_GT(count(drawHop(kind, 2, 4)), count(drawHop(kind, 8, 16)));
-        for (uint32_t drawings : {4u, 8u, 16u})
-            for (uint32_t i = 0; i < drawings; ++i)
-            {
-                // Nothing is cut off by the sides of its box
-                const VoxDag world = drawHop(kind, i, drawings);
-                for (uint32_t a = 0; a < 32; ++a)
-                    for (uint32_t b = 0; b < 32; ++b)
-                        ASSERT_FALSE(world.get(31, a, b) || world.get(a, 31, b) || world.get(a, b, 31) || world.get(a, b, 0) || world.get(0, a, b)) << kind << ' ' << i << '/' << drawings;
-            }
+        for (uint32_t i = 0; i < HopDrawings; ++i)
+        {
+            const VoxDag world = drawHop(kind, static_cast<HopDrawing>(i));
+            for (uint32_t a = 0; a < 32; ++a)
+                for (uint32_t b = 0; b < 32; ++b)
+                    ASSERT_FALSE(world.get(31, a, b) || world.get(0, a, b) || world.get(a, 31, b) || world.get(a, b, 31) || world.get(a, b, 0)) << kind << ' ' << i;
+            // Drawn with blocks of two, it still has about the same volume. A seed is an odd
+            // number of voxels wide, so its sides round up by one.
+            const double fine = measure(world, 1).second, coarse = measure(drawHop(kind, static_cast<HopDrawing>(i), 2), 2).second;
+            EXPECT_NEAR(coarse / fine, 1.0, kind ? 0.4 : 0.25) << kind << ' ' << i;
+            EXPECT_GT(measure(drawHop(kind, static_cast<HopDrawing>(i), 8), 8).second, 0u);
+        }
+        EXPECT_LT(measure(drawHop(kind, Crouch), 1).first, measure(drawHop(kind, Rest), 1).first);
+        EXPECT_GT(measure(drawHop(kind, Leap), 1).first, measure(drawHop(kind, Rest), 1).first);
     }
 }

@@ -167,29 +167,17 @@ namespace voxigen
         return tree;
     }
 
-    float hopForward(float time)
-    {
-        const float air = std::clamp((time - 0.25f) * 2.0f, 0.0f, 1.0f);
-        return air * air * (3 - 2 * air);
-    }
-
-    float hopUp(float time)
-    {
-        const float air = std::clamp((time - 0.25f) * 2.0f, 0.0f, 1.0f);
-        return 36.0f * air * (1 - air);
-    }
-
     namespace
     {
         // The creature standing with its feet at the origin, facing +x
-        Material creature(uint32_t kind, float x, float y, float z, bool tucked)
+        Material creature(uint32_t kind, float x, float y, float z, float reach, bool tucked)
         {
             const float side = std::abs(z);
             const float legs = 3;
             if (y < 0)
                 return 0;
             if (y < legs)
-                return !tucked && side > 1 && side < 3.5f && std::abs(x - 0.5f) < 1.6f ? Ink : 0;
+                return !tucked && side > 1 && side < 3.5f && std::abs(x - 0.5f - reach * (1 - y / legs)) < 1.6f ? Ink : 0;
             const float up = y - legs;
             const float front = kind ? 4.5f : 6.0f;
             const bool face = x > front - 1 && x < front;
@@ -222,42 +210,33 @@ namespace voxigen
         }
     }
 
-    VoxDag drawHop(uint32_t kind, uint32_t drawing, uint32_t drawings)
+    VoxDag drawHop(uint32_t kind, HopDrawing drawing, uint32_t step)
     {
-        const float time = static_cast<float>(drawing % drawings) / drawings;
-        const float before = time - 1.0f / drawings; // Below 0 it was at rest
-        const float dx = (hopForward(time) - hopForward(before)) * HOP_LENGTH;
-        const float dy = hopUp(time) - hopUp(before);
-        const int trail = static_cast<int>(std::lround(std::max(std::abs(dx), std::abs(dy))));
+        if (step >= 32)
+        {
+            VoxDag dot{1};
+            dot.build([](uint32_t, uint32_t, uint32_t)
+                      { return Ink; });
+            return dot;
+        }
+        struct Pose
+        {
+            float tall;  // Against its height at rest
+            float lean;  // How far up the nose is
+            float reach; // How far forward the feet are
+        };
+        static constexpr Pose poses[HopDrawings]{
+            {1.0f, 0, 0}, {0.72f, -0.05f, 0}, {1.16f, 0.28f, -3}, {1.0f, 0.06f, 0}, {1.08f, -0.2f, 2.5f}, {0.68f, 0, 0}, {1.07f, 0.04f, 0}};
+        const Pose pose = poses[drawing % HopDrawings];
+        const float wide = 1 / std::sqrt(pose.tall); // It keeps its volume, so shorter is also wider
 
-        // Crouch, stretch, land. A creature keeps its volume, so shorter is also wider.
-        const bool air = time > 0.25f && time < 0.75f;
-        const float tall = time <= 0.25f ? 1 - 0.28f * time * 4
-                           : air         ? 1.14f - 0.2f * std::abs(time - 0.5f)
-                                         : 0.75f + 0.25f * (time - 0.75f) * 4;
-        const float wide = 1 / std::sqrt(tall);
-        auto body = [&](float x, float y, float z)
-        { return creature(kind, x / wide, y / tall, z / wide, air); };
-
-        VoxDag world{5};
+        VoxDag world{static_cast<uint32_t>(5 - std::lround(std::log2(step)))};
+        const float half = 16;
         world.build([&](uint32_t vx, uint32_t vy, uint32_t vz) -> Material
                     {
-                        const float x = vx + 0.5f - HOP_PIVOT[0], y = vy + 0.5f - HOP_PIVOT[1], z = vz + 0.5f - HOP_PIVOT[2];
-                        if (Material material = body(x, y, z))
-                            return material;
-                        for (int i = 1; i <= trail; ++i)
-                        {
-                            const float back = static_cast<float>(i) / trail;
-                            const float bx = x + dx * back, by = y + dy * back;
-                            const Material material = body(bx, by, z);
-                            if (!material)
-                                continue;
-                            // Each streak has its own length, so the trail breaks up as it goes back
-                            const uint32_t h = scramble(static_cast<int>(std::floor(std::abs(dx) > std::abs(dy) ? by : bx)),
-                                                        static_cast<int>(vz), 5) & 255;
-                            return back < 0.2f + 0.8f * h / 255.0f ? material : 0;
-                        }
-                        return 0; });
+                        const float x = (vx + 0.5f) * step - half, z = (vz + 0.5f) * step - half;
+                        const float y = (vy + 0.5f) * step - pose.lean * x;
+                        return creature(kind, x / wide, y / pose.tall, z / wide, pose.reach, drawing == Float); });
         return world;
     }
 }

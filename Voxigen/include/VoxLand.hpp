@@ -62,17 +62,24 @@ namespace voxigen
     /// A crystal on a stalk, 32 voxels a side. kind is 1 to 4.
     VoxDag growTree(uint32_t kind);
 
-    /**
-     * One drawing of a hopping creature, 32 voxels a side, facing +x. Its feet stand at HOP_PIVOT.
-     * As in hand-drawn animation, the blur is part of the drawing: it trails back to where
-     * the creature was in the drawing before, so few drawings a second are enough.
-     * kind 0 is a slice of cake, 1 is a seed. drawings is how many make up one whole hop.
-     */
-    VoxDag drawHop(uint32_t kind, uint32_t drawing, uint32_t drawings);
+    /// The seven drawings that make up a hop. How long each is held is up to the animator.
+    enum HopDrawing : uint32_t
+    {
+        Rest,
+        Crouch,
+        Leap,  ///< Stretched, nose up, legs trailing
+        Float, ///< At the top of the arc, legs tucked in
+        Fall,  ///< Nose down, legs reaching for the ground
+        Squash,
+        Settle, ///< Springs up a little too far, before resting
+        HopDrawings
+    };
 
-    constexpr int HOP_PIVOT[3]{20, 9, 16};
-    constexpr float HOP_LENGTH = 22.0f;
-    /// How far along the hop, from 0 to 1, and how high in voxels, at a time from 0 to 1.
-    float hopForward(float time);
-    float hopUp(float time);
+    /**
+     * A creature facing +x, in a box 32 voxels a side with its feet at the middle of the floor.
+     * kind 0 is a slice of cake, 1 is a seed. With a step of 2, 4 or 8 it is drawn again
+     * from scratch with blocks that size, like a smaller sprite, so it keeps its proportions.
+     * With a step of 32 it is only a dark dot, two blocks a side.
+     */
+    VoxDag drawHop(uint32_t kind, HopDrawing drawing, uint32_t step = 1);
 }
