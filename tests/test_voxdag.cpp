@@ -10,6 +10,7 @@
 #include "../Voxigen/include/VoxGrowth.hpp"
 #include "../Voxigen/include/VoxLand.hpp"
 #include "../Voxigen/include/VoxMesh.hpp"
+#include "../Voxigen/include/VoxSculpt.hpp"
 
 using namespace voxigen;
 
@@ -398,4 +399,93 @@ TEST(VoxGrowthTest, EveryMaterialUsedHasAColor)
     for (const VoxDag &tree : {growCake(6), growCrystal(5), growRule(5, 30), growTree(1), growGraphilator()})
         for (Material material : tree.grid())
             ASSERT_TRUE(material == 0 || (material < MaterialCount && MATERIAL_COLORS[material]));
+}
+
+static size_t volume(const VoxDag &tree)
+{
+    const auto grid = tree.grid();
+    return grid.size() - std::count(grid.begin(), grid.end(), 0u);
+}
+
+TEST(VoxDagTest, CubeEditsMatchVoxelEdits)
+{
+    std::mt19937 random{2};
+    VoxDag quick = growCake(5), slow = growCake(5);
+    for (int i = 0; i < 60; ++i)
+    {
+        const uint32_t size = 1u << random() % 5, x = random() % 32 / size * size, y = random() % 32 / size * size, z = random() % 32 / size * size;
+        const auto how = static_cast<VoxDag::Edit>(random() % 3);
+        bool empty{true};
+        for (uint32_t k = 0; k < size; ++k)
+            for (uint32_t j = 0; j < size; ++j)
+                for (uint32_t a = 0; a < size; ++a)
+                {
+                    const bool full = slow.get(x + a, y + j, z + k);
+                    empty = empty && !full;
+                    if (how == VoxDag::Edit::Take)
+                        slow.set(x + a, y + j, z + k, 0);
+                    else if (full == (how == VoxDag::Edit::Paint))
+                        slow.set(x + a, y + j, z + k, Ink);
+                }
+        EXPECT_EQ(quick.isEmpty(x, y, z, size), empty);
+        quick.edit(x, y, z, size, how, Ink);
+        ASSERT_EQ(quick.grid(), slow.grid()) << i;
+    }
+    EXPECT_EQ(quick.flatten(), slow.flatten()); // The same tree, not only the same voxels
+    EXPECT_THROW(quick.edit(1, 0, 0, 2, VoxDag::Edit::Take), std::invalid_argument);
+}
+
+TEST(VoxSculptTest, ChiselsTheAskedNumberOfBlocksAndUndoes)
+{
+    for (uint32_t size : {1u, 2u, 4u})
+        for (uint32_t count : {1u, 3u, 10u})
+        {
+            VoxDag tree{5};
+            startBlock(tree, StartBlock::Cube, Stone);
+            const size_t before = volume(tree);
+            EXPECT_EQ(before, 16u * 16 * 16);
+            const Ref root = tree.root();
+            // The top of the cube, in the middle
+            EXPECT_EQ(chisel(tree, 16, 15, 16, 2, {VoxDag::Edit::Take, size, count}, 7), count);
+            EXPECT_EQ(volume(tree), before - count * size * size * size);
+            tree.restore(root);
+            EXPECT_EQ(volume(tree), before);
+            EXPECT_EQ(chisel(tree, 16, 15, 16, 2, {VoxDag::Edit::Add, size, count, Ink}, 7), count);
+            EXPECT_EQ(volume(tree), before + count * size * size * size);
+            tree.restore(root);
+            chisel(tree, 16, 15, 16, 2, {VoxDag::Edit::Paint, size, count, Ink}, 7);
+            EXPECT_EQ(volume(tree), before);
+        }
+    VoxDag empty{5};
+    EXPECT_EQ(chisel(empty, 3, -1, 4, 2, {VoxDag::Edit::Add, 2, 1, Ink, true}, 1), 1u);
+    EXPECT_EQ(volume(empty), 16u); // Two blocks, one on each side
+    EXPECT_EQ(empty.get(2, 0, 4), Ink);
+    EXPECT_EQ(empty.get(29, 1, 5), Ink);
+    EXPECT_EQ(chisel(empty, 31, 0, 4, 0, {VoxDag::Edit::Add, 1, 1, Ink}, 1), 0u); // Off the edge
+}
+
+TEST(VoxSculptTest, MorphsDoWhatTheySay)
+{
+    VoxDag tree{5};
+    startBlock(tree, StartBlock::Cube, Stone);
+    const Ref root = tree.root();
+    morph(tree, Morph::Swell, 1);
+    EXPECT_EQ(volume(tree), 16u * 16 * 16 + 5 * 16 * 16); // Not through the floor
+    tree.restore(root);
+    morph(tree, Morph::Thin, 1);
+    EXPECT_EQ(volume(tree), 14u * 15 * 14);
+    tree.restore(root);
+    EXPECT_GT(morph(tree, Morph::Round, 1), 0u);
+    EXPECT_EQ(tree.get(8, 15, 8), 0u);
+    EXPECT_EQ(tree.get(16, 15, 16), Stone);
+    tree.restore(root);
+    const size_t gone = morph(tree, Morph::Crumble, 1), skin = 16u * 16 * 16 - 14 * 15 * 14;
+    EXPECT_NEAR(static_cast<double>(gone) / skin, 1.0 / 3, 0.05);
+    tree.restore(root);
+    EXPECT_EQ(volume(tree), 16u * 16 * 16);
+    for (uint32_t i = 0; i < 6; ++i)
+    {
+        startBlock(tree, static_cast<StartBlock>(i), Matcha);
+        EXPECT_GT(volume(tree), 0u);
+    }
 }

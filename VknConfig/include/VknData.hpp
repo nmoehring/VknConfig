@@ -208,8 +208,8 @@ namespace vkn
             this->grow(oldSize + length);
             for (/*i=0*/; i < length; ++i)
             {
-                m_data[i] = newElements[i];
-                m_positions[i] = startPos + i;
+                m_data[oldSize + i] = newElements[i];
+                m_positions[oldSize + i] = startPos + i;
             }
             return &m_data[oldSize];
         }
@@ -774,7 +774,7 @@ namespace vkn
             PosSearchResult nextIdxResult{};
             if (m_currentIdx == MAX_POS)
                 nextIdxResult = m_vec->getIdxOfSmallestPos(m_currentPos + 1u, m_lastPos);
-            else if (m_vec->m_positions[m_currentIdx + 1u] == m_currentPos + 1u)
+            else if (m_currentIdx + 1u < m_vec->m_dataSize && m_vec->m_positions[m_currentIdx + 1u] == m_currentPos + 1u)
             {
                 nextIdxResult.pos = m_currentIdx + 1u;
                 nextIdxResult.found = true;
@@ -831,7 +831,7 @@ namespace vkn
             PosSearchResult nextIdxResult{};
             if (m_currentIdx == MAX_POS)
                 nextIdxResult = m_vec->getIdxOfLargestPos(m_currentPos - 1u, m_firstPos);
-            else if (m_vec->m_positions[m_currentIdx - 1u] == m_currentPos - 1u)
+            else if (m_currentIdx > 0u && m_vec->m_positions[m_currentIdx - 1u] == m_currentPos - 1u)
             {
                 nextIdxResult.pos = m_currentIdx - 1u;
                 nextIdxResult.found = true;

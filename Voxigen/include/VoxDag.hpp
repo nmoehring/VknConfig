@@ -44,7 +44,23 @@ namespace voxigen
         /// Replaces the whole world with the result of asking sample() for every voxel.
         void build(const std::function<Material(uint32_t x, uint32_t y, uint32_t z)> &sample);
 
+        /// The same, but the old world can still be gone back to with restore().
+        void remake(const std::function<Material(uint32_t x, uint32_t y, uint32_t z)> &sample);
+
         void set(uint32_t x, uint32_t y, uint32_t z, Material material);
+
+        /// Works on a whole cube at once. The size is a power of two, and the corner a multiple of it.
+        /// Add fills its empty voxels, Take empties it, and Paint changes its full ones.
+        enum class Edit
+        {
+            Add,
+            Take,
+            Paint
+        };
+        void edit(uint32_t x, uint32_t y, uint32_t z, uint32_t size, Edit how, Material material = 0);
+        /// Whether a cube, given the same way, is completely empty
+        bool isEmpty(uint32_t x, uint32_t y, uint32_t z, uint32_t size) const;
+
         Material get(uint32_t x, uint32_t y, uint32_t z) const;
 
         /// Reads the world at reduced detail, stopping after maxDepth levels.
@@ -98,6 +114,9 @@ namespace voxigen
         Ref intern(const Node &node);
         Ref buildRegion(const std::function<Material(uint32_t, uint32_t, uint32_t)> &sample,
                         uint32_t x, uint32_t y, uint32_t z, uint32_t level);
+        Ref editAll(Ref ref, Edit how, Material material, std::unordered_map<Ref, Ref> &done);
+        Ref editIn(Ref ref, uint32_t x, uint32_t y, uint32_t z, uint32_t level, uint32_t size, Edit how, Material material);
+        void checkCube(uint32_t x, uint32_t y, uint32_t z, uint32_t size) const;
         Ref setIn(Ref ref, uint32_t x, uint32_t y, uint32_t z, uint32_t level, Material material);
         Material representative(Ref ref) const;
         Material mostCommon(const Node &node) const;

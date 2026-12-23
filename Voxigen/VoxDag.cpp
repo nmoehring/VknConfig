@@ -89,6 +89,67 @@ namespace voxigen
         m_root = this->buildRegion(sample, 0, 0, 0, m_levels);
     }
 
+    void VoxDag::remake(const std::function<Material(uint32_t, uint32_t, uint32_t)> &sample)
+    {
+        m_root = this->buildRegion(sample, 0, 0, 0, m_levels);
+    }
+
+    void VoxDag::checkCube(uint32_t x, uint32_t y, uint32_t z, uint32_t size) const
+    {
+        this->checkBounds(x, y, z);
+        if (size == 0 || (size & (size - 1)) || size > this->size() || ((x | y | z) & (size - 1)))
+            throw std::invalid_argument("The cube must be a power of two in size, and lined up with it.");
+    }
+
+    bool VoxDag::isEmpty(uint32_t x, uint32_t y, uint32_t z, uint32_t size) const
+    {
+        this->checkCube(x, y, z, size);
+        Ref ref = m_root;
+        for (uint32_t half = this->size() / 2; isNode(ref) && half >= size && half; half /= 2)
+            ref = m_nodes[ref][((x & half) != 0) | ((y & half) != 0) << 1 | ((z & half) != 0) << 2];
+        return ref == EMPTY;
+    }
+
+    void VoxDag::edit(uint32_t x, uint32_t y, uint32_t z, uint32_t size, Edit how, Material material)
+    {
+        this->checkCube(x, y, z, size);
+        m_root = this->editIn(m_root, x, y, z, m_levels, size, how, material);
+    }
+
+    Ref VoxDag::editIn(Ref ref, uint32_t x, uint32_t y, uint32_t z, uint32_t level, uint32_t size, Edit how, Material material)
+    {
+        if ((1u << level) == size)
+        {
+            std::unordered_map<Ref, Ref> done; // Shared blocks only need doing once
+            return this->editAll(ref, how, material, done);
+        }
+        Node node;
+        if (isNode(ref))
+            node = m_nodes[ref];
+        else
+            node.fill(ref);
+        const uint32_t bit = level - 1;
+        const uint32_t child = (x >> bit & 1) | (y >> bit & 1) << 1 | (z >> bit & 1) << 2;
+        node[child] = this->editIn(node[child], x, y, z, bit, size, how, material);
+        return this->intern(node);
+    }
+
+    Ref VoxDag::editAll(Ref ref, Edit how, Material material, std::unordered_map<Ref, Ref> &done)
+    {
+        if (how == Edit::Take)
+            return EMPTY;
+        if (!isNode(ref))
+            return (ref == EMPTY) == (how == Edit::Add) ? leafRef(material) : ref;
+        if (auto found = done.find(ref); found != done.end())
+            return found->second;
+        Node node = m_nodes[ref];
+        for (Ref &child : node)
+            child = this->editAll(child, how, material, done);
+        const Ref result = this->intern(node);
+        done.emplace(ref, result);
+        return result;
+    }
+
     Ref VoxDag::buildRegion(const std::function<Material(uint32_t, uint32_t, uint32_t)> &sample,
                             uint32_t x, uint32_t y, uint32_t z, uint32_t level)
     {
