@@ -82,7 +82,7 @@ namespace voxigen
         const double seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
         PushConstants constants{static_cast<float>(extent.width), static_cast<float>(extent.height),
-                                static_cast<float>(std::fmod(seconds * 0.4, 6.283185307179586)), m_levels};
+                                static_cast<float>(std::fmod(0.785 + seconds * 0.4, 6.283185307179586)), m_levels};
         vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout,
                                 0, 1, &m_set, 0, nullptr);
         vkCmdPushConstants(commandBuffer, layout, VK_SHADER_STAGE_FRAGMENT_BIT,

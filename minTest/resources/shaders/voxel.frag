@@ -12,9 +12,20 @@ layout(push_constant) uniform Push {
 layout(location = 0) out vec4 outColor;
 
 const uint LEAF_BIT = 0x80000000u;
-const vec3 palette[8] = vec3[8](
-    vec3(0.0), vec3(1.00, 0.86, 0.45), vec3(0.98, 0.62, 0.27), vec3(0.90, 0.36, 0.25),
-    vec3(0.70, 0.22, 0.38), vec3(0.42, 0.20, 0.50), vec3(0.20, 0.27, 0.55), vec3(0.12, 0.42, 0.55));
+// Linear colours, in the order of voxigen::CakeMaterial. The screen converts them to sRGB.
+const vec3 palette[12] = vec3[12](
+    vec3(0.000, 0.000, 0.000),
+    vec3(0.891, 0.405, 0.040),
+    vec3(1.000, 0.680, 0.148),
+    vec3(0.488, 0.033, 0.101),
+    vec3(0.875, 0.128, 0.198),
+    vec3(0.005, 0.148, 0.205),
+    vec3(0.046, 0.476, 0.442),
+    vec3(1.000, 0.883, 0.828),
+    vec3(1.000, 0.405, 0.536),
+    vec3(0.812, 0.037, 0.076),
+    vec3(0.632, 0.723, 0.875),
+    vec3(1.000, 1.000, 1.000));
 
 // Finds what fills this voxel, and the size of the cube it belongs to.
 uint lookup(ivec3 cell, out int cubeSize) {
@@ -41,7 +52,7 @@ void main() {
     vec3 dir = normalize(forward * 1.9 + right * uv.x - up * uv.y);
     dir = mix(dir, vec3(1e-5), lessThan(abs(dir), vec3(1e-5)));
 
-    vec3 color = mix(vec3(0.010, 0.012, 0.022), vec3(0.035, 0.045, 0.080), 0.5 - 0.5 * uv.y);
+    vec3 color = vec3(0.812, 0.871, 0.716); // The calculator's screen
 
     vec3 inv = 1.0 / dir;
     vec3 t0 = (vec3(0.0) - eye) * inv;
@@ -62,8 +73,8 @@ void main() {
         uint ref = lookup(cell, cubeSize);
         if (ref != 0u) {
             vec3 light = normalize(vec3(0.5, 0.9, 0.3));
-            float shade = 0.30 + 0.70 * max(dot(normal, light), 0.0) + 0.12 * abs(normal.x);
-            color = palette[(ref & 7u)] * shade;
+            float shade = 0.45 + 0.70 * max(dot(normal, light), 0.0) + 0.12 * abs(normal.x);
+            color = palette[min(ref & ~LEAF_BIT, 11u)] * shade;
             break;
         }
         // Skip the whole empty cube, then step into the cell on the far side.

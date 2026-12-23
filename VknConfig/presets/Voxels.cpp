@@ -77,10 +77,10 @@ namespace vkn
         VknCommandPool *commandPool = device->getCommandPool(QueueType::PRESENT);
         commandPool->createCommandBuffers(swapchain->getNumImages());
 
-        // 64 x 64 x 64 voxels, grown from a single cell by one rule
+        // The Chaos Cake: 128 x 128 x 128 voxels, with a cellular automaton in each layer
         auto renderer = std::make_shared<voxigen::VoxRenderer>(
             *device->getPhysicalDevice()->getVkPhysicalDevice(), *device->getVkDevice(),
-            *setLayout->getVkDescriptorSetLayout(), voxigen::growCrystal(6));
+            *setLayout->getVkDescriptorSetLayout(), voxigen::growCake(7));
         config.addCleanup([renderer]()
                           { renderer->destroy(); });
         pipeline->setBeforeDraw([renderer, layout](VkCommandBuffer commandBuffer, VkExtent2D extent)
