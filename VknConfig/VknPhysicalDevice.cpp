@@ -118,6 +118,9 @@ namespace vkn
             if (deviceCount == 0u)
                 throw std::runtime_error("No GPU's supporting Vulkan found.");
             VknVector<VkPhysicalDevice> *physDevices = &s_engine->getVector<VkPhysicalDevice>();
+            // The list starts with one slot. Make room before Vulkan fills it in.
+            if (physDevices->getSize() < deviceCount)
+                physDevices->getData(deviceCount - physDevices->getSize());
             VknResult res2{vkEnumeratePhysicalDevices(
                                s_engine->getObject<VkInstance>(0u), &deviceCount,
                                physDevices->getData()),
@@ -181,7 +184,23 @@ namespace vkn
         }
 
         if (bestIdx == UINT32_MAX)
-            throw std::runtime_error("Failed to find a suitable GPU that supports presentation to the given surface.");
+        {
+            // List what was found, since this may be the only clue on a phone
+            std::string found{};
+            for (uint32_t i{0}; i < allPhysicalDevices.getSize(); ++i)
+            {
+                found += "\n" + std::string(s_properties(i).deviceName) + " (type " + std::to_string(s_properties(i).deviceType) + ")";
+                for (uint32_t q{s_deviceQueuePropStartPos(i)}; q < s_numQueueFamilies(i) + s_deviceQueuePropStartPos(i); ++q)
+                {
+                    VkBool32 present{VK_FALSE};
+                    VkResult result{VK_SUCCESS};
+                    if (graphicsNeeded)
+                        result = vkGetPhysicalDeviceSurfaceSupportKHR(allPhysicalDevices(i), q, s_engine->getObject<VkSurfaceKHR>(0), &present);
+                    found += ", queue " + std::to_string(q) + " flags " + std::to_string(s_engine->getObject<VkQueueFamilyProperties>(q).queueFlags) + " present " + std::to_string(present) + " result " + std::to_string(result);
+                }
+            }
+            throw std::runtime_error("No GPU here can draw to the screen. Found:" + found);
+        }
 
         m_absIdxs.add<VkPhysicalDevice>(bestIdx); // This is the index in VknEngine's global list
         // m_relIdxs.add<VkPhysicalDevice>(0); // Assuming VknDevice has only one VknPhysicalDevice, its relative index is 0.
