@@ -9,7 +9,7 @@
 
 #include <vector>
 
-#include "VoxDag.hpp"
+#include "VoxMaterial.hpp"
 
 namespace voxigen
 {
@@ -25,14 +25,14 @@ namespace voxigen
         static GrowthRule fromCode(uint32_t code);
     };
 
-    /// Starts from one full cell at the top and grows downwards. Materials 1-7 mark the step.
+    /// Starts from one full cell at the top and grows downwards. The crystal materials mark the step.
     VoxDag growCrystal(uint32_t levels, GrowthRule rule = {});
 
     /// One of the 256 elementary rules, run on a ring of cells. Row 0 is the start.
     std::vector<std::vector<uint8_t>> runRule(uint8_t rule, std::vector<uint8_t> start, uint32_t rows);
 
     /// An elementary rule grown from one cell, laid flat: full cells stand up from a base.
-    /// Materials: 1 the base, 2-7 full cells, changing with each sixth of the steps.
+    /// The base is cream, and the crystal materials change with each sixth of the steps.
     VoxDag growRule(uint32_t levels, uint8_t rule);
 
     /// The Chaos Cake. Each layer is a rule spun around the centre, so a cut shows it.
@@ -45,20 +45,14 @@ namespace voxigen
         uint32_t seed{0};    ///< Changes the starting rows
     };
 
-    enum CakeMaterial : Material
-    {
-        TopDark = 1,
-        TopLight,
-        MiddleDark,
-        MiddleLight,
-        BottomDark,
-        BottomLight,
-        Cream,
-        Icing,
-        SeedCube,
-        Plate
-    };
-
     /// Looks right from 6 levels up; 7 (128 voxels a side) is the intended size.
     VoxDag growCake(uint32_t levels, CakeRecipe recipe = {});
+
+    /// One step of a crystal in three dimensions, starting from whatever is there: an empty
+    /// voxel fills in when exactly one of its six neighbours is full, and takes after it.
+    /// Returns how many voxels appeared.
+    size_t growOnce(VoxDag &tree);
+
+    /// The Graphilator, 128 voxels a side, facing +z.
+    VoxDag growGraphilator();
 }

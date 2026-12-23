@@ -244,8 +244,8 @@ TEST(VoxLandTest, PiecesFitTogetherAndEmptySpaceIsFree)
 {
     Land land{{30, 90, 170, 1, 3}};
     size_t border = 0;
-    for (int px = -2; px <= 1; ++px)
-        for (int pz = -2; pz <= 1; ++pz)
+    for (int px = 2; px <= 5; ++px) // Between cakes, where there are hills
+        for (int pz = 2; pz <= 5; ++pz)
         {
             const VoxDag &piece = land.piece(px, pz);
             for (int i = 0; i < 64; i += 7)
@@ -263,9 +263,9 @@ TEST(VoxLandTest, PiecesFitTogetherAndEmptySpaceIsFree)
     EXPECT_EQ(land.pieces(), 16u);
     EXPECT_LT(land.bytes(), 16u * 64 * 64 * 64 / 4); // Against one byte a voxel
     const size_t before = land.bytes();
-    land.forget(0, 0);
+    land.forget(3, 3);
     EXPECT_LT(land.bytes(), before);
-    land.piece(0, 0);
+    land.piece(3, 3);
     EXPECT_EQ(land.bytes(), before); // It grows back the same
 }
 
@@ -301,4 +301,101 @@ TEST(VoxLandTest, DrawingsFitTheirBoxAndKeepTheirSize)
         EXPECT_LT(measure(drawHop(kind, Crouch), 1).first, measure(drawHop(kind, Rest), 1).first);
         EXPECT_GT(measure(drawHop(kind, Leap), 1).first, measure(drawHop(kind, Rest), 1).first);
     }
+}
+
+TEST(VoxDagTest, LoadsWhatItWroteAndNothingElse)
+{
+    const VoxDag cake = growCake(6);
+    std::vector<uint32_t> words = cake.flatten();
+    VoxDag copy{2};
+    ASSERT_TRUE(copy.load(6, words));
+    EXPECT_EQ(copy.grid(), cake.grid());
+    EXPECT_EQ(copy.reachableNodes(), cake.reachableNodes());
+    copy.set(1, 2, 3, Ink); // It can still be edited
+    EXPECT_EQ(copy.get(1, 2, 3), Ink);
+
+    const std::vector<uint32_t> before = copy.flatten();
+    EXPECT_FALSE(copy.load(3, words)); // Deeper than it says
+    EXPECT_FALSE(copy.load(6, {}));
+    EXPECT_FALSE(copy.load(6, {1, 0, 0, 0, 0, 0, 0, 0})); // Points outside
+    EXPECT_FALSE(copy.load(6, {1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0})); // Contains itself
+    std::mt19937 random{4};
+    for (int i = 0; i < 300; ++i) // Damage must be refused or load safely
+    {
+        std::vector<uint32_t> bad = words;
+        bad[random() % bad.size()] = random() >> random() % 32;
+        VoxDag world{1};
+        if (world.load(6, bad))
+            EXPECT_EQ(world.grid().size(), 64u * 64 * 64);
+    }
+    EXPECT_EQ(copy.flatten(), before);
+    for (uint32_t levels : {1u, 7u})
+    {
+        VoxDag dot{levels};
+        dot.set(1, 0, 1, Ink);
+        ASSERT_TRUE(copy.load(levels, dot.flatten()));
+        EXPECT_EQ(copy.get(1, 0, 1), Ink);
+        ASSERT_TRUE(copy.load(levels, VoxDag{levels}.flatten()));
+        EXPECT_EQ(copy.reachableNodes(), 0u);
+    }
+}
+
+TEST(VoxDagTest, OldRootsAreOldWorlds)
+{
+    VoxDag world{5};
+    world.set(3, 4, 5, Cream);
+    const Ref before = world.root();
+    world.set(3, 4, 5, 0);
+    world.set(9, 9, 9, Ink);
+    world.restore(before);
+    EXPECT_EQ(world.get(3, 4, 5), Cream);
+    EXPECT_EQ(world.get(9, 9, 9), 0u);
+}
+
+TEST(VoxDagTest, RaysFindTheFaceTheyHit)
+{
+    VoxDag world{5};
+    world.set(10, 11, 12, Ink);
+    auto hit = world.trace({10.5f, 60, 12.5f}, {0, -1, 0});
+    ASSERT_TRUE(hit);
+    EXPECT_EQ(hit->y, 11u);
+    EXPECT_EQ(hit->face, 2u);
+    hit = world.trace({-20, 11.5f, 12.5f}, {1, 0, 0});
+    ASSERT_TRUE(hit);
+    EXPECT_EQ(hit->face, 1u);
+    EXPECT_FALSE(world.trace({-20, 11.5f, 14.5f}, {1, 0, 0}));
+    EXPECT_FALSE(world.trace({10.5f, 60, 12.5f}, {0, 1, 0}));
+    // Slanted rays land on a voxel that is full, with nothing in front of the face
+    const VoxDag cake = growCake(6);
+    std::mt19937 random{1};
+    std::uniform_real_distribution<float> spread(-0.4f, 0.4f);
+    int hits = 0;
+    for (int i = 0; i < 500; ++i)
+        if (auto found = cake.trace({90, 80, 100}, {-0.6f + spread(random), -0.5f + spread(random), -0.7f + spread(random)}))
+        {
+            ++hits;
+            EXPECT_NE(cake.get(found->x, found->y, found->z), 0u);
+            int at[3]{static_cast<int>(found->x), static_cast<int>(found->y), static_cast<int>(found->z)};
+            at[found->face / 2] += found->face % 2 ? -1 : 1;
+            if (at[0] >= 0 && at[1] >= 0 && at[2] >= 0 && at[0] < 64 && at[1] < 64 && at[2] < 64)
+                EXPECT_EQ(cake.get(at[0], at[1], at[2]), 0u);
+        }
+    EXPECT_GT(hits, 50);
+}
+
+TEST(VoxGrowthTest, OneCellGrowsIntoACrystal)
+{
+    VoxDag world{4};
+    world.set(8, 8, 8, CrystalFirst);
+    EXPECT_EQ(growOnce(world), 6u);
+    EXPECT_EQ(world.get(9, 8, 8), CrystalFirst + 1);
+    EXPECT_EQ(growOnce(world), 6u); // Only the tips have exactly one neighbour
+    EXPECT_EQ(world.get(9, 9, 8), 0u);
+}
+
+TEST(VoxGrowthTest, EveryMaterialUsedHasAColor)
+{
+    for (const VoxDag &tree : {growCake(6), growCrystal(5), growRule(5, 30), growTree(1), growGraphilator()})
+        for (Material material : tree.grid())
+            ASSERT_TRUE(material == 0 || (material < MaterialCount && MATERIAL_COLORS[material]));
 }

@@ -57,7 +57,7 @@ namespace voxigen
     {
         float h = 0.72f * hills(x, z, 110, m_seed) + 0.28f * hills(x, z, 37, m_seed + 1);
         // Cakes stand on level ground
-        const float level = std::clamp((toCake(x, z) - 135.0f) / 50.0f, 0.0f, 1.0f);
+        const float level = std::clamp((toCake(x, z) - 185.0f) / 50.0f, 0.0f, 1.0f);
         h = 0.5f + (h - 0.5f) * level;
         const int terrace = std::clamp(static_cast<int>(std::floor((h - 0.5f) * 8.0f + 2.5f)), 0, 4);
         return FLOOR + terrace * STEP;
@@ -136,7 +136,7 @@ namespace voxigen
             const int x = px * PIECE + static_cast<int>(h & 63), z = pz * PIECE + static_cast<int>(h >> 6 & 63);
             const int top = this->height(x, z);
             // On dry, level ground, away from cakes
-            if (top < WATER || toCake(x, z) < 165 || h >> 28 < 5 || this->height(x + 5, z) != top ||
+            if (top < WATER || toCake(x, z) < 205 || h >> 28 < 5 || this->height(x + 5, z) != top ||
                 this->height(x - 5, z) != top || this->height(x, z + 5) != top || this->height(x, z - 5) != top)
                 continue;
             things.push_back({static_cast<float>(x), static_cast<float>(top), static_cast<float>(z),
@@ -162,7 +162,7 @@ namespace voxigen
                    {
                        if (y >= 11 && y < 27)
                            if (Material material = crown.get(x, y - 11, z))
-                               return CrystalFirst + material - 1;
+                               return material;
                        return y < 20 && x - 15u < 3 && z - 15u < 3 ? Cream : 0; });
         return tree;
     }

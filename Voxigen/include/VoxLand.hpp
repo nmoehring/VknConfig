@@ -17,12 +17,6 @@
 
 namespace voxigen
 {
-    enum LandMaterial : Material
-    {
-        Ink = 11,
-        CrystalFirst = 16 ///< The seven materials of growCrystal follow from here
-    };
-
     class Land
     {
     public:

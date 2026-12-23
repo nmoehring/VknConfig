@@ -1,6 +1,7 @@
 #include "include/VoxDag.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace voxigen
@@ -197,6 +198,96 @@ namespace voxigen
                 words.push_back(visit(ref));
         }
         return words;
+    }
+
+    bool VoxDag::load(uint32_t levels, const std::vector<uint32_t> &words)
+    {
+        const size_t count = words.size() / 8;
+        if (levels < 1 || levels > 20 || words.size() < 8 || words.size() % 8 || count >= LEAF_BIT)
+            return false;
+        VoxDag fresh{levels};
+        // Builds a node from its children up. A node may be used at several sizes, so what is
+        // remembered is how many levels it needs. A loop would need endless levels.
+        std::vector<Ref> here(count, EMPTY);
+        std::vector<uint32_t> needs(count, 0);
+        const std::function<bool(Ref, uint32_t)> make = [&](Ref n, uint32_t left) -> bool
+        {
+            if (n >= count || left == 0)
+                return false;
+            if (needs[n])
+                return needs[n] <= left;
+            Node node;
+            uint32_t most{0};
+            for (size_t i = 0; i < 8; ++i)
+            {
+                const Ref ref = words[static_cast<size_t>(n) * 8 + i];
+                if (isNode(ref))
+                {
+                    if (!make(ref, left - 1))
+                        return false;
+                    most = std::max(most, needs[ref]);
+                    node[i] = here[ref];
+                }
+                else if (ref == LEAF_BIT || leafMaterial(ref) > 0xFFFF)
+                    return false;
+                else
+                    node[i] = ref;
+            }
+            here[n] = fresh.intern(node);
+            needs[n] = most + 1;
+            return true;
+        };
+        const Ref root = words[0];
+        if (isNode(root) ? !make(root, levels) : root == LEAF_BIT || leafMaterial(root) > 0xFFFF)
+            return false;
+        fresh.m_root = isNode(root) ? here[root] : root;
+        *this = std::move(fresh);
+        return true;
+    }
+
+    std::optional<VoxDag::Hit> VoxDag::trace(std::array<float, 3> from, std::array<float, 3> dir) const
+    {
+        const float size = static_cast<float>(this->size());
+        float t{0}, end{1e30f};
+        int entered{-1};
+        for (int k = 0; k < 3; ++k)
+        {
+            if (std::abs(dir[k]) < 1e-6f)
+                dir[k] = 1e-6f;
+            const float a = -from[k] / dir[k], b = (size - from[k]) / dir[k];
+            if (std::min(a, b) > t)
+            {
+                t = std::min(a, b);
+                entered = k;
+            }
+            end = std::min(end, std::max(a, b));
+        }
+        if (t >= end)
+            return std::nullopt;
+        int cell[3];
+        for (int k = 0; k < 3; ++k)
+            cell[k] = std::clamp(static_cast<int>(std::floor(from[k] + dir[k] * t)), 0, static_cast<int>(size) - 1);
+        if (entered >= 0)
+            cell[entered] = dir[entered] > 0 ? 0 : static_cast<int>(size) - 1;
+        while (true)
+        {
+            const uint32_t x = cell[0], y = cell[1], z = cell[2];
+            if (this->get(x, y, z))
+                return Hit{x, y, z, entered < 0 ? 2u : static_cast<uint32_t>(entered * 2 + (dir[entered] > 0))};
+            float nearest{1e30f};
+            for (int k = 0; k < 3; ++k)
+            {
+                const float next = (static_cast<float>(cell[k] + (dir[k] > 0)) - from[k]) / dir[k];
+                if (next < nearest)
+                {
+                    nearest = next;
+                    entered = k;
+                }
+            }
+            cell[entered] += dir[entered] > 0 ? 1 : -1;
+            if (cell[entered] < 0 || cell[entered] >= static_cast<int>(size))
+                return std::nullopt;
+        }
     }
 
     void VoxDag::compact()

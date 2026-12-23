@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -59,6 +60,25 @@ namespace voxigen
          * Word 0 is the root reference, words 1-7 are padding, node n starts at word n * 8.
          */
         std::vector<uint32_t> flatten() const;
+
+        /**
+         * Replaces the world with one that flatten() wrote, of 2^levels voxels a side.
+         * The words may come from a file, so they are checked first. If anything about
+         * them is wrong this returns false and changes nothing.
+         */
+        bool load(uint32_t levels, const std::vector<uint32_t> &words);
+
+        /// Edits never change existing nodes, so an old root() is still the old world. This goes
+        /// back to it. Roots are forgotten by build(), load() and compact().
+        void restore(Ref root) { m_root = root; }
+
+        struct Hit
+        {
+            uint32_t x, y, z;
+            uint32_t face; ///< 0 to 5: +x, -x, +y, -y, +z, -z
+        };
+        /// The first full voxel along a ray, in voxels from the corner of the world.
+        std::optional<Hit> trace(std::array<float, 3> from, std::array<float, 3> dir) const;
 
         /// Drops nodes that edits have left behind.
         void compact();
