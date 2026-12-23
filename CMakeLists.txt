@@ -60,7 +60,7 @@ include(FetchContent)
 if(ANDROID)
     # The NDK already contains the Vulkan headers and library.
     if(NOT TARGET Vulkan::Vulkan)
-        add_library(Vulkan::Vulkan INTERFACE IMPORTED)
+        add_library(Vulkan::Vulkan INTERFACE IMPORTED GLOBAL)
         set_target_properties(Vulkan::Vulkan PROPERTIES INTERFACE_LINK_LIBRARIES vulkan)
     endif()
 else()
