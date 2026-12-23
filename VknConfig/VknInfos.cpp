@@ -372,11 +372,11 @@ namespace vkn
     }
 
     VkDescriptorSetLayoutCreateInfo *VknInfos::fileDescriptorSetLayoutCreateInfo(
-        VknVector<VkDescriptorSetLayoutBinding> bindings,
+        VknVector<VkDescriptorSetLayoutBinding> &bindings,
         VkDescriptorSetLayoutCreateFlags flags)
     {
         VkDescriptorSetLayoutCreateInfo &info =
-            m_descriptorSetLayoutCreateInfos.append(VkDescriptorSetLayoutCreateInfo{});
+            m_descriptorSetLayoutCreateInfos.emplace_back();
         info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         info.pNext = nullptr;
         info.flags = flags;
@@ -387,7 +387,7 @@ namespace vkn
 
     VkPipelineLayoutCreateInfo *VknInfos::filePipelineLayoutCreateInfo(
         VknIdxs &relIdxs, VknVectorIterator<VkDescriptorSetLayout> setLayouts,
-        VknVector<VkPushConstantRange> pushConstantRanges,
+        VknVector<VkPushConstantRange> &pushConstantRanges,
         VkPipelineLayoutCreateFlags flags)
     {
         VkPipelineLayoutCreateInfo *info =

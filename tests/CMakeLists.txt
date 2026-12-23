@@ -4,7 +4,8 @@ project(VknConfigTests)
 set(TEST_SOURCES
     test_vknvector.cpp
     test_vknvectoriterator.cpp
-    test_vknspace.cpp)
+    test_vknspace.cpp
+    test_voxdag.cpp)
 
 if(ANDROID)
     add_library(VknConfigUnitTests PRIVATE ${TEST_SOURCES})

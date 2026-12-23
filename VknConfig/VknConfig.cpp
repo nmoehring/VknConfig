@@ -184,6 +184,17 @@ namespace vkn
         m_apiVersion = apiVersion;
     }
 
+    void VknConfig::runCleanups()
+    {
+        if (m_cleanups.empty())
+            return;
+        for (auto &device : m_devices)
+            vkDeviceWaitIdle(*device.getVkDevice());
+        for (auto &cleanup : m_cleanups)
+            cleanup();
+        m_cleanups.clear();
+    }
+
     void VknConfig::demolish()
     {
         m_devices.clear();

@@ -87,14 +87,14 @@ namespace vkn
         // Members
         static VknVector<VkPhysicalDeviceProperties> s_properties;
         static std::list<VknQueueFamily> s_queues; // Vector fine, this shouldn't change.
-        static VknVector<uint_fast32_t> s_deviceQueuePropStartPos;
-        static VknVector<uint_fast32_t> s_numQueueFamilies;
+        static VknVector<uint32_t> s_deviceQueuePropStartPos;
+        static VknVector<uint32_t> s_numQueueFamilies;
 
         // State
         bool m_selectedPhysicalDevice{false};
         static bool s_enumeratedPhysicalDevices;
         static bool s_requestedQueues;
-        static uint_fast32_t physDevCount;
+        static uint32_t physDevCount;
         bool m_filedQueueCreateInfos{false};
         bool m_filedQueuePriorities{false};
 

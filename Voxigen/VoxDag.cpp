@@ -1,0 +1,200 @@
+#include "include/VoxDag.hpp"
+
+#include <stdexcept>
+
+namespace voxigen
+{
+    size_t VoxDag::NodeHash::operator()(const Node &node) const
+    {
+        uint64_t hash = 14695981039346656037ull;
+        for (Ref ref : node)
+        {
+            hash ^= ref;
+            hash *= 1099511628211ull;
+            hash ^= hash >> 29;
+        }
+        return static_cast<size_t>(hash);
+    }
+
+    VoxDag::VoxDag(uint32_t levels) : m_levels{levels}
+    {
+        if (levels < 1 || levels > 20)
+            throw std::invalid_argument("VoxDag needs between 1 and 20 levels.");
+        this->clear();
+    }
+
+    void VoxDag::clear()
+    {
+        m_root = EMPTY;
+        m_nodes.assign(1, Node{});
+        m_representative.assign(1, 0u);
+        m_lookup.clear();
+    }
+
+    Ref VoxDag::intern(const Node &node)
+    {
+        // A block made of eight equal cubes is just one larger cube (or empty space).
+        if (!isNode(node[0]))
+        {
+            bool uniform{true};
+            for (Ref ref : node)
+                uniform = uniform && ref == node[0];
+            if (uniform)
+                return node[0];
+        }
+
+        auto found = m_lookup.find(node);
+        if (found != m_lookup.end())
+            return found->second;
+
+        if (m_nodes.size() >= LEAF_BIT)
+            throw std::length_error("VoxDag is out of node indices.");
+        Ref ref = static_cast<Ref>(m_nodes.size());
+        m_nodes.push_back(node);
+        m_representative.push_back(this->mostCommon(node));
+        m_lookup.emplace(node, ref);
+        return ref;
+    }
+
+    Material VoxDag::representative(Ref ref) const
+    {
+        return isNode(ref) ? m_representative[ref] : leafMaterial(ref);
+    }
+
+    // The coarse stand-in for a node is the most common solid material among its children.
+    Material VoxDag::mostCommon(const Node &node) const
+    {
+        Material best{0};
+        int bestCount{0};
+        for (Ref candidate : node)
+        {
+            Material material = this->representative(candidate);
+            int count{0};
+            for (Ref ref : node)
+                count += this->representative(ref) == material;
+            if (material && count > bestCount)
+            {
+                best = material;
+                bestCount = count;
+            }
+        }
+        return best;
+    }
+
+    void VoxDag::build(const std::function<Material(uint32_t, uint32_t, uint32_t)> &sample)
+    {
+        this->clear();
+        m_root = this->buildRegion(sample, 0, 0, 0, m_levels);
+    }
+
+    Ref VoxDag::buildRegion(const std::function<Material(uint32_t, uint32_t, uint32_t)> &sample,
+                            uint32_t x, uint32_t y, uint32_t z, uint32_t level)
+    {
+        if (level == 0)
+            return leafRef(sample(x, y, z));
+        uint32_t half = 1u << (level - 1);
+        Node node{};
+        for (uint32_t i = 0; i < 8; ++i)
+            node[i] = this->buildRegion(sample, x + (i & 1) * half, y + (i >> 1 & 1) * half,
+                                        z + (i >> 2 & 1) * half, level - 1);
+        return this->intern(node);
+    }
+
+    void VoxDag::checkBounds(uint32_t x, uint32_t y, uint32_t z) const
+    {
+        if (x >= this->size() || y >= this->size() || z >= this->size())
+            throw std::out_of_range("Voxel position is outside the world.");
+    }
+
+    void VoxDag::set(uint32_t x, uint32_t y, uint32_t z, Material material)
+    {
+        this->checkBounds(x, y, z);
+        m_root = this->setIn(m_root, x, y, z, m_levels, material);
+    }
+
+    // Shared nodes are never changed. An edit makes new nodes along one path only.
+    Ref VoxDag::setIn(Ref ref, uint32_t x, uint32_t y, uint32_t z, uint32_t level, Material material)
+    {
+        if (level == 0)
+            return leafRef(material);
+        Node node;
+        if (isNode(ref))
+            node = m_nodes[ref];
+        else
+            node.fill(ref); // Split a solid or empty cube
+        uint32_t bit = level - 1;
+        uint32_t child = (x >> bit & 1) | (y >> bit & 1) << 1 | (z >> bit & 1) << 2;
+        node[child] = this->setIn(node[child], x, y, z, bit, material);
+        return this->intern(node);
+    }
+
+    Material VoxDag::get(uint32_t x, uint32_t y, uint32_t z) const
+    {
+        return this->getCoarse(x, y, z, m_levels);
+    }
+
+    Material VoxDag::getCoarse(uint32_t x, uint32_t y, uint32_t z, uint32_t maxDepth) const
+    {
+        this->checkBounds(x, y, z);
+        Ref ref = m_root;
+        for (uint32_t depth = 0; depth < m_levels && depth < maxDepth && isNode(ref); ++depth)
+        {
+            uint32_t bit = m_levels - 1 - depth;
+            ref = m_nodes[ref][(x >> bit & 1) | (y >> bit & 1) << 1 | (z >> bit & 1) << 2];
+        }
+        return this->representative(ref);
+    }
+
+    std::vector<uint32_t> VoxDag::flatten() const
+    {
+        std::vector<Ref> order;                // New index - 1 -> old index, coarse to fine
+        std::unordered_map<Ref, Ref> newIndex; // Old index -> new index
+        auto visit = [&](Ref ref) -> Ref
+        {
+            if (!isNode(ref))
+                return ref;
+            auto [entry, isNew] = newIndex.emplace(ref, static_cast<Ref>(order.size() + 1));
+            if (isNew)
+                order.push_back(ref);
+            return entry->second;
+        };
+
+        std::vector<uint32_t> words(8, 0u);
+        words[0] = visit(m_root);
+        for (size_t i = 0; i < order.size(); ++i) // order grows while we walk it
+        {
+            Node node = m_nodes[order[i]];
+            for (Ref ref : node)
+                words.push_back(visit(ref));
+        }
+        return words;
+    }
+
+    void VoxDag::compact()
+    {
+        std::vector<uint32_t> words = this->flatten();
+        this->clear();
+        m_root = words[0];
+        size_t count = words.size() / 8;
+        m_nodes.resize(count);
+        m_representative.resize(count);
+        for (size_t n = 1; n < count; ++n)
+            for (size_t i = 0; i < 8; ++i)
+                m_nodes[n][i] = words[n * 8 + i];
+
+        // Recompute lookups and stand-ins from the finest nodes upwards.
+        std::vector<char> done(count, 0);
+        done[0] = 1;
+        std::function<void(Ref)> finish = [&](Ref ref)
+        {
+            if (!isNode(ref) || done[ref])
+                return;
+            done[ref] = 1;
+            for (Ref child : m_nodes[ref])
+                finish(child);
+            m_representative[ref] = this->mostCommon(m_nodes[ref]);
+            m_lookup.emplace(m_nodes[ref], ref);
+        };
+        finish(m_root);
+    }
+}

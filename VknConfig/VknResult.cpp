@@ -16,9 +16,9 @@ namespace vkn
 
     void VknResult::evaluate(VkResult result)
     {
+        m_result = result; // Set first, so the error text names the actual result
         if (result != VK_SUCCESS)
-            throw std::runtime_error(this->toErr("Error: "));
-        m_result = result;
+            throw std::runtime_error(this->toErr("Error in \"" + m_opDesc + "\""));
         m_evaluatedErrorState = true;
         s_archive.store(*this);
     }

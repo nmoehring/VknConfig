@@ -1,0 +1,89 @@
+/**
+ * @file VoxDag.hpp
+ * @brief A sparse voxel octree in which identical blocks are stored only once.
+ *
+ * Every node holds eight 32-bit references and nothing else. A node does not know
+ * its position or its parent, so two regions with the same contents are the same
+ * node. Positions are worked out while walking down from the root.
+ *
+ * A reference is one of:
+ *   0                      empty space
+ *   LEAF_BIT | material    a solid cube of one material, at whatever size it occurs
+ *   anything else          the index of a child node
+ */
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <unordered_map>
+#include <vector>
+
+namespace voxigen
+{
+    using Ref = uint32_t;
+    using Material = uint32_t; // 0 is empty space
+
+    constexpr Ref EMPTY = 0u;
+    constexpr Ref LEAF_BIT = 0x80000000u;
+
+    inline bool isNode(Ref ref) { return ref != EMPTY && !(ref & LEAF_BIT); }
+    inline Ref leafRef(Material material) { return material ? (LEAF_BIT | material) : EMPTY; }
+    inline Material leafMaterial(Ref ref) { return ref & ~LEAF_BIT; }
+
+    using Node = std::array<Ref, 8>; // Child index = x | y << 1 | z << 2
+
+    class VoxDag
+    {
+    public:
+        /// The world is a cube with 2^levels voxels on each side.
+        explicit VoxDag(uint32_t levels);
+
+        /// Replaces the whole world with the result of asking sample() for every voxel.
+        void build(const std::function<Material(uint32_t x, uint32_t y, uint32_t z)> &sample);
+
+        void set(uint32_t x, uint32_t y, uint32_t z, Material material);
+        Material get(uint32_t x, uint32_t y, uint32_t z) const;
+
+        /// Reads the world at reduced detail, stopping after maxDepth levels.
+        Material getCoarse(uint32_t x, uint32_t y, uint32_t z, uint32_t maxDepth) const;
+
+        /**
+         * Copies the nodes in use into one flat array for the GPU, eight words per node.
+         * Nodes are ordered from coarse to fine.
+         * Word 0 is the root reference, words 1-7 are padding, node n starts at word n * 8.
+         */
+        std::vector<uint32_t> flatten() const;
+
+        /// Drops nodes that edits have left behind.
+        void compact();
+
+        uint32_t levels() const { return m_levels; }
+        uint32_t size() const { return 1u << m_levels; }
+        Ref root() const { return m_root; }
+        size_t reachableNodes() const { return flatten().size() / 8 - 1; }
+        size_t bytes() const { return reachableNodes() * sizeof(Node); }
+
+    private:
+        struct NodeHash
+        {
+            size_t operator()(const Node &node) const;
+        };
+
+        Ref intern(const Node &node);
+        Ref buildRegion(const std::function<Material(uint32_t, uint32_t, uint32_t)> &sample,
+                        uint32_t x, uint32_t y, uint32_t z, uint32_t level);
+        Ref setIn(Ref ref, uint32_t x, uint32_t y, uint32_t z, uint32_t level, Material material);
+        Material representative(Ref ref) const;
+        Material mostCommon(const Node &node) const;
+        void checkBounds(uint32_t x, uint32_t y, uint32_t z) const;
+        void clear();
+
+        uint32_t m_levels;
+        Ref m_root{EMPTY};
+        std::vector<Node> m_nodes;                          // Index 0 is unused, because 0 means empty
+        std::vector<Material> m_representative;             // Coarse stand-in for each node
+        std::unordered_map<Node, Ref, NodeHash> m_lookup;   // Contents -> existing node
+    };
+}

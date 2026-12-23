@@ -86,6 +86,7 @@ namespace vkn
         uint32_t getNumImages();
         VkExtent2D getActualExtent() { return m_dimensions; }
         bool isSwapchainCreated() { return m_createdSwapchain; }
+        VkFormat getFormat() { return m_surfaceFormat.format; }
         std::optional<uint32_t> getSurfaceIdx() { return m_surfaceIdx; }
 
     private:
@@ -111,6 +112,7 @@ namespace vkn
         bool m_createdSwapchain{false};
         bool m_setSurface{false};
         bool m_setImageCount{false};
+        bool m_setSurfaceFormat{false};
         VknInstanceLock<VknSwapchain> m_instanceLock;
         bool m_createdImageViews{false};
         bool m_gotSwapchainImages{false};
@@ -120,6 +122,8 @@ namespace vkn
         VkSwapchainCreateInfoKHR *fileSwapchainCreateInfo();
 
         void setImageCount();
+        void chooseSurfaceFormat();
+        void chooseCompositeAlpha();
         void setImageDimensions();
     };
 }

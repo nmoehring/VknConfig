@@ -1,4 +1,6 @@
 #include "include/VknSwapchain.hpp"
+#include <algorithm>
+#include <vector>
 
 namespace vkn
 {
@@ -21,11 +23,57 @@ namespace vkn
             s_engine->getObject<VkPhysicalDevice>(m_absIdxs),
             s_engine->getObject<VkSurfaceKHR>(m_surfaceIdx.value()),
             &capabilities);
-        if (capabilities.minImageCount > 2)
-            s_maxFramesInFlight = capabilities.minImageCount;
-        else if (capabilities.maxImageCount < 2)
-            s_maxFramesInFlight = capabilities.maxImageCount;
+        s_maxFramesInFlight = std::max(2u, capabilities.minImageCount);
+        if (capabilities.maxImageCount > 0) // 0 means there is no maximum
+            s_maxFramesInFlight = std::min(s_maxFramesInFlight, capabilities.maxImageCount);
         m_setImageCount = true;
+    }
+
+    // Desktop surfaces usually offer BGRA. Many Android surfaces only offer RGBA.
+    void VknSwapchain::chooseSurfaceFormat()
+    {
+        VkPhysicalDevice physicalDevice = s_engine->getObject<VkPhysicalDevice>(m_absIdxs);
+        VkSurfaceKHR surface = s_engine->getObject<VkSurfaceKHR>(m_surfaceIdx.value());
+        uint32_t count{0};
+        vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, &count, nullptr);
+        std::vector<VkSurfaceFormatKHR> available(count);
+        vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, &count, available.data());
+        if (count == 0)
+            throw std::runtime_error("The surface offers no image formats.");
+
+        const VkFormat preferred[]{VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_R8G8B8A8_SRGB,
+                                   VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM};
+        m_surfaceFormat = available[0];
+        for (VkFormat format : preferred)
+            for (const VkSurfaceFormatKHR &option : available)
+                if (option.format == format && option.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+                {
+                    m_surfaceFormat = option;
+                    m_setSurfaceFormat = true;
+                    return;
+                }
+        m_setSurfaceFormat = true;
+    }
+
+    // Some Android surfaces only support INHERIT.
+    void VknSwapchain::chooseCompositeAlpha()
+    {
+        VkSurfaceCapabilitiesKHR capabilities{};
+        vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
+            s_engine->getObject<VkPhysicalDevice>(m_absIdxs),
+            s_engine->getObject<VkSurfaceKHR>(m_surfaceIdx.value()),
+            &capabilities);
+        if (capabilities.supportedCompositeAlpha & m_compositeAlpha)
+            return;
+        const VkCompositeAlphaFlagBitsKHR options[]{
+            VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+            VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR};
+        for (VkCompositeAlphaFlagBitsKHR option : options)
+            if (capabilities.supportedCompositeAlpha & option)
+            {
+                m_compositeAlpha = option;
+                return;
+            }
     }
 
     void VknSwapchain::setImageDimensions()
@@ -83,6 +131,7 @@ namespace vkn
         if (!formatFound)
             throw std::runtime_error("Surface format not found.");
         m_surfaceFormat = VkSurfaceFormatKHR{format, colorSpace};
+        m_setSurfaceFormat = true;
     }
 
     void VknSwapchain::setNumImageLayers(uint32_t numImageLayers)
@@ -163,6 +212,9 @@ namespace vkn
             this->setImageCount();
         if (!m_setImageDimensions)
             this->setImageDimensions();
+        if (!m_setSurfaceFormat)
+            this->chooseSurfaceFormat();
+        this->chooseCompositeAlpha();
 
         if (m_createdSwapchain)
             throw std::runtime_error("Already created swapchain.");
@@ -187,25 +239,20 @@ namespace vkn
         if (!m_createdSwapchain)
             throw std::runtime_error("Can't get swapchain image views before creating the swapchain.");
 
-        VkImage *imagesPtr{nullptr};
-        if (m_vkSwapchainImages.size() != s_maxFramesInFlight)
-        {
-            m_vkSwapchainImages.clear();
-            imagesPtr = m_vkSwapchainImages.getData(s_maxFramesInFlight);
-        }
-        else
-            imagesPtr = m_vkSwapchainImages.getData();
-
+        // The driver may create more images than were asked for, so use the real number.
         uint32_t imageCount{0};
-        vkGetSwapchainImagesKHR(s_engine->getObject<VkDevice>(m_absIdxs),
-                                s_engine->getObject<VkSwapchainKHR>(m_absIdxs),
-                                &imageCount, VK_NULL_HANDLE);
-
-        if (imageCount != s_maxFramesInFlight)
-            throw std::runtime_error("Swapchain imageCount does not equal what should have been set.");
-        vkGetSwapchainImagesKHR(s_engine->getObject<VkDevice>(m_absIdxs),
-                                s_engine->getObject<VkSwapchainKHR>(m_absIdxs),
-                                &imageCount, imagesPtr);
+        VknResult resCount{
+            vkGetSwapchainImagesKHR(s_engine->getObject<VkDevice>(m_absIdxs),
+                                    s_engine->getObject<VkSwapchainKHR>(m_absIdxs),
+                                    &imageCount, VK_NULL_HANDLE),
+            "Count swapchain images"};
+        s_maxFramesInFlight = imageCount;
+        m_vkSwapchainImages.clear();
+        VknResult resImages{
+            vkGetSwapchainImagesKHR(s_engine->getObject<VkDevice>(m_absIdxs),
+                                    s_engine->getObject<VkSwapchainKHR>(m_absIdxs),
+                                    &imageCount, m_vkSwapchainImages.getData(imageCount)),
+            "Get swapchain images"};
 
         m_gotSwapchainImages = true;
     }

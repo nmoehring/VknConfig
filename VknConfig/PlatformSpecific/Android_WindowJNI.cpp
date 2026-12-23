@@ -6,6 +6,8 @@
 
 namespace vkn
 {
+    ANativeWindow *Android_WindowJNI::s_initialWindow{nullptr};
+
     // Constructor
     Android_WindowJNI::Android_WindowJNI() : m_window(nullptr), m_active(false), m_shouldClose(false)
     {
@@ -23,11 +25,12 @@ namespace vkn
 
     bool Android_WindowJNI::init()
     {
-        // For JNI, initialization is minimal. The window handle comes via onSurfaceAvailable.
-        m_active = false;
+        // createSurface() needs the window handle straight after this, so it must already be set.
+        m_window = s_initialWindow;
+        m_active = m_window != nullptr;
         m_shouldClose = false;
         LOGI_JNI("init called");
-        return true;
+        return m_active;
     }
 
     bool Android_WindowJNI::update()

@@ -43,6 +43,10 @@
  */
 
 #pragma once
+#include <functional>
+#include <optional>
+#include <algorithm>
+#include <cstdint>
 
 #include <functional>
 #include <string>
@@ -339,7 +343,7 @@ namespace vkn
                 m_parentVectors[m_vkTypeStr] = new VknVector<VkParentType>{};
 
             VknVector<VkObjectType> &vkObjectVec = this->getVector<VkObjectType>();
-            uint_fast32_t startPos{vkObjectVec.getDefragPos(count)};
+            uint32_t startPos{vkObjectVec.getDefragPos(count)};
             VknVector<VkParentType *> &vkParentVec = this->getParentVector<VkObjectType, VkParentType>();
             VknIdxs newRelIdxs = relIdxs;
             VknIdxs newAbsIdxs = absIdxs;
@@ -444,7 +448,7 @@ namespace vkn
         }
 
         template <typename VkResourceType>
-        VmaAllocation *getAllocation(uint_fast32_t pos)
+        VmaAllocation *getAllocation(uint32_t pos)
         {
             return &(this->getAllocationVector<VkResourceType>()(pos));
         }
@@ -500,7 +504,7 @@ namespace vkn
         }
 
         template <typename VkObjectType, typename VkParentType>
-        void demolishObjects(std::function<void __stdcall(VkParentType, VkObjectType, const VkAllocationCallbacks *)> func)
+        void demolishObjects(std::function<void(VkParentType, VkObjectType, const VkAllocationCallbacks *)> func)
         {
             if (this->exists<VkObjectType>())
             {
@@ -528,8 +532,8 @@ namespace vkn
         void *m_emptyVec{new VknVector<size_t>()};
 
         // Allocate once, reuse
-        uint_fast32_t m_iter{0};
-        uint_fast32_t m_pos{0};
+        uint32_t m_iter{0};
+        uint32_t m_pos{0};
         std::string m_vkTypeStr{"LongStrNoReallocation!!"};
         std::string m_vkParentTypeStr{"LongStrNoReallocation!!"};
 
@@ -558,7 +562,7 @@ namespace vkn
         }
 
         template <typename VkObjectType>
-        void demolishObject(std::function<void __stdcall(VkObjectType)> func)
+        void demolishObject(std::function<void(VkObjectType)> func)
         {
             if (this->exists<VkObjectType>())
             {

@@ -11,6 +11,7 @@ namespace vkn
     // Forward declarations for the presets
     bool deviceInfoConfig(VknConfig &config);
     bool noInputConfig(VknConfig &config);
+    bool voxelConfig(VknConfig &config);
 
     class VknApp
     {

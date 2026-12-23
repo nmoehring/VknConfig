@@ -20,7 +20,7 @@ namespace vkn
 
         // Config=>Device=>Renderpass
         auto *renderpass = device->addRenderpass(0);
-        renderpass->addAttachment(0);
+        renderpass->addAttachment(0, swapchain->getFormat());
         renderpass->addAttachmentRef(0, 0);
         renderpass->addSubpass(0);
         // Dependency to transition layout for rendering (clear/draw)

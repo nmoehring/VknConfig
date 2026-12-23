@@ -63,12 +63,12 @@ namespace vkn
         VkResult m_presentResult{};
 
         // State
-        uint_fast32_t m_currentFrame = 0;
-        uint_fast32_t m_imageIndex;
+        uint32_t m_currentFrame = 0;
+        uint32_t m_imageIndex;
         std::vector<VkSemaphore> m_signalSemaphores;
         std::vector<VkFence *> m_imagesInFlight; // Fence for each swapchain image
         VknIdxs m_devRelIdxs;
-        uint_fast32_t verticesDrawnLastFrame{0};
+        uint32_t verticesDrawnLastFrame{0};
         bool m_basicConfigLoaded{false};
         bool m_graphicsConfigLoaded{false};
         bool m_computeConfigLoaded{false};

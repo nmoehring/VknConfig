@@ -7,14 +7,16 @@
 
 #if defined(_WIN32) || defined(PLATFORM_LINUX) || defined(PLATFORM_MACOS) || defined(__UNKNOWN_PLATFORM__)
 // Desktop main function
-int main()
+// Pass "triangle" to draw the test triangle instead of the voxels.
+int main(int argc, char **argv)
 {
+    const bool triangle = argc > 1 && std::string(argv[1]) == "triangle";
     vkn::VknApp info_app{};
     info_app.configureWithPreset(vkn::deviceInfoConfig);
     info_app.exit();
 
     vkn::VknApp noInputApp{};
-    noInputApp.configureWithPreset(vkn::noInputConfig); // Configure before run
+    noInputApp.configureWithPreset(triangle ? vkn::noInputConfig : vkn::voxelConfig); // Configure before run
     // If validation layers are desired:
     // noInputApp.enableValidationLayer();
     noInputApp.run();

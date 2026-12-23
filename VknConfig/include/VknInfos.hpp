@@ -43,6 +43,7 @@
  */
 
 #pragma once
+#include <list>
 #include <string>
 
 #include <iostream>
@@ -61,7 +62,7 @@
 
 namespace vkn
 {
-    enum VknAttachmentType : uint_fast32_t
+    enum VknAttachmentType : uint32_t
     {
         COLOR_ATTACHMENT = 0,
         DEPTH_STENCIL_ATTACHMENT = 1,
@@ -235,7 +236,7 @@ namespace vkn
         VkPipelineLayoutCreateInfo *filePipelineLayoutCreateInfo(
             VknIdxs &relIdxs,
             VknVectorIterator<VkDescriptorSetLayout> setLayouts,
-            VknVector<VkPushConstantRange> pushConstantRanges,
+            VknVector<VkPushConstantRange> &pushConstantRanges,
             VkPipelineLayoutCreateFlags flags);
         VkPipelineCacheCreateInfo *filePipelineCacheCreateInfo(
             size_t initialDataSize,
@@ -289,7 +290,7 @@ namespace vkn
             VkPipelineStageFlags dstStageMask,
             VkAccessFlags dstAccessMask);
         VkDescriptorSetLayoutCreateInfo *fileDescriptorSetLayoutCreateInfo(
-            VknVector<VkDescriptorSetLayoutBinding> bindings,
+            VknVector<VkDescriptorSetLayoutBinding> &bindings,
             VkDescriptorSetLayoutCreateFlags flags);
         VkVertexInputBindingDescription *fileVertexInputBindingDescription(
             VknIdxs &relIdxs,
@@ -382,7 +383,7 @@ namespace vkn
         VknSpace<uint32_t> m_preserveAttachments{3u};                                   // Device>Renderpass>Subpass>Attachment#ref
         VknSpace<VkSubpassDescription> m_subpassDescriptions{2u};                       // Device>Renderpass>Subpass#info
         VknSpace<VkSubpassDependency> m_subpassDependencies{2u};                        // Device>Renderpass>Dependency#description
-        VknSpace<VkDescriptorSetLayoutCreateInfo> m_descriptorSetLayoutCreateInfos{3u}; // Device>Renderpass>PipelineLayout>DescriptorSetlayout#info
+        std::list<VkDescriptorSetLayoutCreateInfo> m_descriptorSetLayoutCreateInfos{}; // A list, so addresses stay valid
 
         VknSpace<VkVertexInputBindingDescription> m_vertexInputBindings{3u};     // Device>Renderpass>Subpass>InputBiding#Infos
         VknSpace<VkVertexInputAttributeDescription> m_vertexInputAttributes{3u}; // Device>Renderpass>Subpass>InputAttribute#Infos

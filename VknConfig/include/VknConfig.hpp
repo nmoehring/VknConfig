@@ -95,6 +95,10 @@ namespace vkn
             VkInstance instance, const VkDebugUtilsMessengerCreateInfoEXT *pCreateInfo,
             const VkAllocationCallbacks *pAllocator, VkDebugUtilsMessengerEXT *pDebugMessenger);
         void demolish();
+        /// For objects made outside the engine: runs when the app exits, once the GPU is
+        /// idle and before the device is destroyed.
+        void addCleanup(std::function<void()> cleanup) { m_cleanups.push_back(cleanup); }
+        void runCleanups();
 
         // Getters
         VkInstance *getInstance()
@@ -126,6 +130,7 @@ namespace vkn
 
         // Members
         std::list<VknDevice> m_devices;
+        std::vector<std::function<void()>> m_cleanups{};
 
         // State
         bool m_selectedQueues{false};

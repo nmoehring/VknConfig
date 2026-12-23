@@ -19,6 +19,9 @@ namespace vkn
         void setNativeInterfaceObjectPointer(void *nativeInterfaceObject) override; // Initially for Android, but may be other uses?
         void handleAppCmd(int32_t cmd) override;
 
+        /// Set before configuring an app, because the presets create the window themselves.
+        static void setInitialWindow(ANativeWindow *window) { s_initialWindow = window; }
+
         // Lifecycle functions
         //  Called from JNI when the Java Surface is created/changed
         void onSurfaceAvailable(ANativeWindow *window);
@@ -30,6 +33,7 @@ namespace vkn
         void onAppResume();
 
     private:
+        static ANativeWindow *s_initialWindow;
         ANativeWindow *m_window;
         bool m_active{false};
         bool m_shouldClose{false};

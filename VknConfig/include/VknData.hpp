@@ -1,4 +1,8 @@
 #pragma once
+#include <functional>
+#include <optional>
+#include <algorithm>
+#include <cstdint>
 
 #include <iterator>
 #include <vector>
@@ -11,7 +15,7 @@ namespace vkn
 {
     struct PosSearchResult
     {
-        uint_least32_t pos{0u};
+        uint32_t pos{0u};
         bool found{false};
     };
 
@@ -27,7 +31,7 @@ namespace vkn
     const uint_least16_t MAX_POS = 255u;
 
     template <typename T>
-    T *getListElement(uint_fast32_t idx, std::list<T> &objList)
+    T *getListElement(uint32_t idx, std::list<T> &objList)
     {
         if (idx + 1u > objList.size())
             throw std::runtime_error("Index out of range.");
@@ -44,14 +48,14 @@ namespace vkn
         uint_least16_t m_dataSize{0u};
         uint_least16_t m_posSize{0u};
 
-        uint_fast32_t getNextPosition()
+        uint32_t getNextPosition()
         {
             if (m_posSize > MAX_DATA_SIZE)
                 throw std::runtime_error("Overflow error. VknVector is full.");
             return m_posSize++;
         }
 
-        void setPosition(uint_fast32_t index, uint_fast32_t position)
+        void setPosition(uint32_t index, uint32_t position)
         {
             if (position >= m_posSize)
                 m_posSize = position + 1u;
@@ -72,15 +76,15 @@ namespace vkn
             }
         }
 
-        PosSearchResult getIdxOfSmallestPos(uint_fast32_t minPos, uint_fast32_t maxPos = MAX_POS)
+        PosSearchResult getIdxOfSmallestPos(uint32_t minPos, uint32_t maxPos = MAX_POS)
         {
             PosSearchResult result{};
             if (!m_data || minPos >= m_posSize)
                 return result;
 
-            uint_fast32_t i{0u};
-            uint_fast32_t smallestPos{MAX_POS};
-            uint_fast32_t smallestPosIdx{0u};
+            uint32_t i{0u};
+            uint32_t smallestPos{MAX_POS};
+            uint32_t smallestPosIdx{0u};
             result.found = false;
 
             for (/*i=0*/; i < this->getSize(); ++i)
@@ -100,16 +104,16 @@ namespace vkn
             return result;
         }
 
-        PosSearchResult getIdxOfLargestPos(uint_fast32_t maxPos, uint_fast32_t minPos = MAX_POS)
+        PosSearchResult getIdxOfLargestPos(uint32_t maxPos, uint32_t minPos = MAX_POS)
         {
             PosSearchResult result;
             result.found = false;
             if (!m_data || maxPos >= m_posSize)
                 return result;
 
-            uint_fast32_t i{m_dataSize};
-            uint_fast32_t largestPos{0u};
-            uint_fast32_t largestPosIdx{0u};
+            uint32_t i{m_dataSize};
+            uint32_t largestPos{0u};
+            uint32_t largestPosIdx{0u};
 
             for (/*i = m_dataSize*/; i > 0u; --i)
                 if (m_positions[i - 1u] == maxPos)
@@ -128,16 +132,16 @@ namespace vkn
             return result;
         }
 
-        PosSearchResult getSmallestPos(uint_fast32_t minPos, uint_fast32_t maxPos = MAX_POS)
+        PosSearchResult getSmallestPos(uint32_t minPos, uint32_t maxPos = MAX_POS)
         {
             PosSearchResult result{};
             result.found = false;
             if (!m_data || minPos >= m_posSize)
                 return result;
 
-            uint_fast32_t smallestPos{MAX_POS};
-            uint_fast32_t position{0};
-            uint_fast32_t i{0u};
+            uint32_t smallestPos{MAX_POS};
+            uint32_t position{0};
+            uint32_t i{0u};
 
             for (/*i=0*/; i < m_dataSize; ++i)
             {
@@ -158,16 +162,16 @@ namespace vkn
             return result;
         }
 
-        PosSearchResult getLargestPos(uint_fast32_t maxPos, uint_fast32_t minPos = MAX_POS)
+        PosSearchResult getLargestPos(uint32_t maxPos, uint32_t minPos = MAX_POS)
         {
             PosSearchResult result{};
             result.found = false;
             if (!m_data || maxPos >= m_posSize)
                 return result;
 
-            uint_fast32_t i{0u};
-            uint_fast32_t largestPos{0u};
-            uint_fast32_t position{maxPos};
+            uint32_t i{0u};
+            uint32_t largestPos{0u};
+            uint32_t position{maxPos};
 
             for (/*i=0*/; i < m_dataSize; ++i)
             {
@@ -188,7 +192,7 @@ namespace vkn
             return result;
         }
 
-        VecDataType &_insert(uint_fast32_t pos, VecDataType newElement)
+        VecDataType &_insert(uint32_t pos, VecDataType newElement)
         {
             this->grow(m_dataSize + 1u);
             m_data[m_dataSize - 1u] = newElement;
@@ -196,10 +200,10 @@ namespace vkn
             return m_data[m_dataSize - 1u];
         }
 
-        VecDataType *_insert(uint_fast8_t startPos, VecDataType *newElements, uint_fast32_t length)
+        VecDataType *_insert(uint_fast8_t startPos, VecDataType *newElements, uint32_t length)
         {
-            uint_fast32_t oldSize = m_dataSize;
-            uint_fast32_t i{0};
+            uint32_t oldSize = m_dataSize;
+            uint32_t i{0};
 
             this->grow(oldSize + length);
             for (/*i=0*/; i < length; ++i)
@@ -213,7 +217,7 @@ namespace vkn
     public:
         friend class VknVectorIterator<VecDataType>;
 
-        uint_fast8_t getDefragPos(uint_fast32_t length)
+        uint_fast8_t getDefragPos(uint32_t length)
         {
             if (length == 0)
                 throw std::runtime_error("Cannot get defrag position for length 0.");
@@ -229,7 +233,7 @@ namespace vkn
                     throw std::runtime_error("Due to fragmentation and/or limited capacity, there is no room in the vector for the specified contiguous data.");
             }
 
-            uint_fast32_t i{0u};
+            uint32_t i{0u};
             PosSearchResult smallestPosRes{};
 
             for (/*i=0*/; i <= this->getNumPositions(); ++i) //<= because at the last pos + 1 is a good place to add elements
@@ -261,8 +265,8 @@ namespace vkn
 
             VecDataType *newData = new VecDataType[this->getSize() - 1u];
             uint_least8_t *newPositions = new uint_least8_t[this->getSize() - 1u];
-            uint_fast32_t newIdx{0u};
-            uint_fast32_t oldIdx{0u};
+            uint32_t newIdx{0u};
+            uint32_t oldIdx{0u};
 
             while (oldIdx < this->getSize())
             {
@@ -282,13 +286,13 @@ namespace vkn
                 --m_posSize;
         }
 
-        void remove(uint_fast8_t startPos, uint_fast32_t length)
+        void remove(uint_fast8_t startPos, uint32_t length)
         {
             if (this->isEmpty())
                 throw std::runtime_error("Cannot remove from an empty vector.");
-            uint_fast32_t readIdx{0};
-            uint_fast32_t writeIdx{0};
-            uint_fast32_t highestPos{0};
+            uint32_t readIdx{0};
+            uint32_t writeIdx{0};
+            uint32_t highestPos{0};
 
             while (readIdx < this->getSize())
             {
@@ -326,11 +330,11 @@ namespace vkn
             }
         }
 
-        void grow(uint_fast32_t newSize)
+        void grow(uint32_t newSize)
         {
             if (newSize < this->getSize() || newSize > MAX_DATA_SIZE)
                 throw std::runtime_error("Invalid size for VknVector.");
-            uint_fast32_t i{0u};
+            uint32_t i{0u};
             VecDataType *newData = new VecDataType[newSize];
             uint_least8_t *newPositions = new uint_least8_t[newSize];
 
@@ -377,7 +381,7 @@ namespace vkn
             }
             else
             {
-                uint_fast32_t i{0u};
+                uint32_t i{0u};
                 m_positions = new uint_least8_t[m_dataSize];
                 m_data = new VecDataType[m_dataSize];
 
@@ -391,7 +395,7 @@ namespace vkn
 
         VknVector &operator=(const VknVector &other)
         {
-            uint_fast32_t otherSize{other.getSize()};
+            uint32_t otherSize{other.getSize()};
             this->deleteArrays();
             m_dataSize = other.m_dataSize;
             m_posSize = other.m_posSize;
@@ -403,7 +407,7 @@ namespace vkn
             }
             else
             {
-                uint_fast32_t i{0u};
+                uint32_t i{0u};
                 m_positions = new uint_least8_t[otherSize];
                 m_data = new VecDataType[otherSize];
 
@@ -459,7 +463,7 @@ namespace vkn
             return *this;
         }
 
-        VecDataType &operator()(uint_fast32_t position)
+        VecDataType &operator()(uint32_t position)
         {
             VecDataType *result = this->getElement(position);
             if (!result)
@@ -467,7 +471,7 @@ namespace vkn
             return *result;
         }
 
-        VknVectorIterator<VecDataType> getSlice(uint_fast32_t startPos, uint_fast32_t length)
+        VknVectorIterator<VecDataType> getSlice(uint32_t startPos, uint32_t length)
         {
             if (startPos + length > MAX_DATA_SIZE) // Also catches if startPos is too large
                 throw std::runtime_error("Slice range exceeds maximum data size.");
@@ -486,8 +490,8 @@ namespace vkn
 
         VknVectorIterator<VecDataType> appendVector(VknVector<VecDataType> &newElements)
         {
-            uint_fast32_t i{0u};
-            uint_fast32_t oldSize{this->getSize()};
+            uint32_t i{0u};
+            uint32_t oldSize{this->getSize()};
 
             this->grow(newElements.getSize() + m_dataSize);
             for (/*i = 0u*/; i < newElements.m_dataSize; ++i)
@@ -498,10 +502,10 @@ namespace vkn
             return VknVectorIterator(this, oldSize, m_dataSize - oldSize);
         }
 
-        VecDataType *appendArray(VecDataType *arr, uint_fast32_t length)
+        VecDataType *appendArray(VecDataType *arr, uint32_t length)
         {
-            uint_fast32_t i{0u};
-            uint_fast32_t oldSize{this->getSize()};
+            uint32_t i{0u};
+            uint32_t oldSize{this->getSize()};
 
             this->grow(oldSize + length);
             for (/*i = 0u*/; i < length; ++i)
@@ -512,10 +516,10 @@ namespace vkn
             return &m_data[oldSize];
         }
 
-        VecDataType *appendRepeat(VecDataType value, uint_fast32_t length)
+        VecDataType *appendRepeat(VecDataType value, uint32_t length)
         {
-            uint_fast32_t oldSize{this->getSize()};
-            uint_fast32_t i{oldSize};
+            uint32_t oldSize{this->getSize()};
+            uint32_t i{oldSize};
 
             this->grow(oldSize + length);
             for (/*i = oldSize*/; i < this->getSize(); ++i)
@@ -526,13 +530,13 @@ namespace vkn
             return &m_data[oldSize];
         }
 
-        VecDataType *getElement(uint_fast32_t position)
+        VecDataType *getElement(uint32_t position)
         {
             if (this->getSize() == 0u)
                 return nullptr;
             else if (position > MAX_POS)
                 throw std::runtime_error("Position out of range.");
-            uint_fast32_t i{0u};
+            uint32_t i{0u};
             for (/*i = 0u*/; i < this->getSize(); ++i)
             {
                 if (m_positions[i] == position)
@@ -541,27 +545,27 @@ namespace vkn
             return nullptr;
         }
 
-        uint_fast32_t defragInsert(VecDataType element)
+        uint32_t defragInsert(VecDataType element)
         {
-            uint_fast32_t pos = this->getDefragPos(1);
+            uint32_t pos = this->getDefragPos(1);
             this->_insert(pos, element);
             return pos;
         }
 
-        uint_fast32_t defragInsert(VecDataType *elements, uint_fast32_t length)
+        uint32_t defragInsert(VecDataType *elements, uint32_t length)
         {
-            uint_fast32_t pos = this->getDefragPos(length);
+            uint32_t pos = this->getDefragPos(length);
             this->_insert(pos, elements, length);
             return pos;
         }
 
-        bool exists(uint_fast32_t position)
+        bool exists(uint32_t position)
         {
             if (!m_data)
                 return false;
             else if (position > MAX_POS)
                 throw std::runtime_error("Position out of range!");
-            uint_fast32_t i{0u};
+            uint32_t i{0u};
 
             for (/*i=0*/; i < this->getSize(); ++i)
                 if (m_positions[i] == position)
@@ -569,7 +573,7 @@ namespace vkn
             return false;
         }
 
-        VecDataType &insert(uint_fast32_t position, VecDataType newElement)
+        VecDataType &insert(uint32_t position, VecDataType newElement)
         {
 
             if (!this->exists(position) || !m_data)
@@ -583,23 +587,23 @@ namespace vkn
             return m_data[m_dataSize - 1u];
         }
 
-        VecDataType *insert(uint_fast32_t startPos, VecDataType *newElements, uint_fast32_t length)
+        VecDataType *insert(uint32_t startPos, VecDataType *newElements, uint32_t length)
         {
-            uint_fast32_t i{0u};
+            uint32_t i{0u};
             for (/*i = 0*/; i < length; ++i)
                 if (this->exists(startPos + i))
                     throw std::runtime_error("Tried to insert into a VknVector element that is already assigned.");
             return this->_insert(startPos, newElements, length);
         }
 
-        void swap(uint_fast32_t position1, uint_fast32_t position2)
+        void swap(uint32_t position1, uint32_t position2)
         {
             if (position1 > MAX_POS || position2 > MAX_POS)
                 throw std::runtime_error("Position out of range!");
 
             std::optional<uint_fast8_t> idx1{};
             std::optional<uint_fast8_t> idx2{};
-            uint_fast32_t i{0u};
+            uint32_t i{0u};
 
             for (/*i = 0u*/; i < this->getSize(); ++i)
             {
@@ -615,16 +619,16 @@ namespace vkn
                 m_positions[idx2.value()] = position1;
         }
 
-        VecDataType *getData(uint_fast32_t numNewElements = 0u)
+        VecDataType *getData(uint32_t numNewElements = 0u)
         {
             if (numNewElements != 0u)
             {
                 if (m_dataSize + numNewElements > MAX_DATA_SIZE)
                     throw std::runtime_error("Resizing of internal array causes an overflow error.");
 
-                uint_fast32_t oldSize{this->getSize()};
-                uint_fast32_t i{oldSize};
-                uint_fast32_t startPos = this->getDefragPos(numNewElements);
+                uint32_t oldSize{this->getSize()};
+                uint32_t i{oldSize};
+                uint32_t startPos = this->getDefragPos(numNewElements);
 
                 this->grow(oldSize + numNewElements); // Get defragPos before growing, since there is poorly initialized data from grow()
                 for (/*i = oldSize*/; i < m_dataSize; ++i)
@@ -649,9 +653,9 @@ namespace vkn
         const VecDataType *rend() const { return m_data - 1u; }
 
         bool isEmpty() const { return !m_data; }
-        const uint_fast32_t getSize() const { return m_dataSize; }
-        uint_fast32_t size() const { return this->getSize(); }
-        uint_fast32_t getNumPositions() const { return m_posSize; }
+        const uint32_t getSize() const { return m_dataSize; }
+        uint32_t size() const { return this->getSize(); }
+        uint32_t getNumPositions() const { return m_posSize; }
     };
 
     template <typename IterDataType>
@@ -680,7 +684,7 @@ namespace vkn
     public:
         // TODO: Find out what explicit keyword does
         explicit VknVectorIterator(VknVector<IterDataType> *vknVector,
-                                   uint_least32_t firstPos = 0u, uint_least32_t length = 0u, // Todo
+                                   uint32_t firstPos = 0u, uint32_t length = 0u, // Todo
                                    bool iteratefiledElementsOnly = true)
             : m_vec(vknVector),
               m_iterfiledElements{iteratefiledElementsOnly}
@@ -1007,7 +1011,7 @@ namespace vkn
             }
         }
 
-        uint_fast32_t getSize()
+        uint32_t getSize()
         {
             if (!m_iterfiledElements) // Size is number of positions, even if not filed
                 return (m_lastPos - m_firstPos) + 1u;
@@ -1015,8 +1019,8 @@ namespace vkn
                 return 0u;
             else // Size is number of filed positions, which may be out of order
             {
-                uint_fast32_t idx{0};
-                uint_fast32_t size{0u};
+                uint32_t idx{0};
+                uint32_t size{0u};
                 for (/*idx = 0*/; idx < m_vec->getSize(); ++idx)
                     if (m_vec->m_positions[idx] >= m_firstPos && m_vec->m_positions[idx] <= m_lastPos)
                         ++size;
@@ -1031,7 +1035,7 @@ namespace vkn
             if (m_isEmpty)
                 return nullptr;
             PosSearchResult posSearch{m_vec->getIdxOfSmallestPos(m_firstPos)};
-            uint_least32_t idx{};
+            uint32_t idx{};
             if (posSearch.found)
                 idx = posSearch.pos;
             else
@@ -1039,13 +1043,13 @@ namespace vkn
 
             if (m_vec->m_positions[idx] != m_firstPos)
                 throw std::runtime_error("Cannot getData(). Iterator range is not obviously contiguous.");
-            for (uint_least32_t i = idx; m_vec->m_positions[i] < m_lastPos; ++i)
+            for (uint32_t i = idx; m_vec->m_positions[i] < m_lastPos; ++i)
                 if (m_vec->m_positions[i + 1u] != m_vec->m_positions[i] + 1u)
                     throw std::runtime_error("Cannot getData(). Iterator range is not obviously contiguous.");
             return &m_vec->m_data[idx];
         }
 
-        uint_least32_t getLogicalPosition()
+        uint32_t getLogicalPosition()
         {
             return m_currentPos;
         }
@@ -1059,7 +1063,7 @@ namespace vkn
     template <typename SpaceDataType>
     class VknSpace
     {
-        static constexpr uint_least32_t s_maxDimensions{8};
+        static constexpr uint32_t s_maxDimensions{8};
         VknVector<SpaceDataType> m_data{};
         VknVector<VknSpace<SpaceDataType>> m_subspaces{};
         uint_least8_t m_depth{0u};
@@ -1068,7 +1072,7 @@ namespace vkn
 
     public:
         // VknSpace() = default;
-        VknSpace(uint_fast32_t maxDepth = MAX_POS, uint_fast32_t depth = 0u, bool dataOnLeafsOnly = true)
+        VknSpace(uint32_t maxDepth = MAX_POS, uint32_t depth = 0u, bool dataOnLeafsOnly = true)
             : m_depth(depth), m_maxDepth(maxDepth), m_dataOnLeafsOnly{dataOnLeafsOnly} {}
         ~VknSpace() = default;
 
@@ -1146,7 +1150,7 @@ namespace vkn
             return m_subspaces.getSlice(startPos, length);
         }
 
-        VknSpace<SpaceDataType> &operator[](uint_fast32_t position)
+        VknSpace<SpaceDataType> &operator[](uint32_t position)
         {
             return this->getSubspace(position);
         }
@@ -1163,14 +1167,14 @@ namespace vkn
                 throw std::runtime_error("No data is set at this depth.");
         }
 
-        uint_fast32_t getNumSubspaces() { return m_subspaces.getSize(); }
-        SpaceDataType &operator()(uint_fast32_t position)
+        uint32_t getNumSubspaces() { return m_subspaces.getSize(); }
+        SpaceDataType &operator()(uint32_t position)
         {
             this->dataLeafTest();
             this->dataExistsTest();
             return m_data(position);
         }
-        SpaceDataType *getData(uint_fast32_t newSize = 0u)
+        SpaceDataType *getData(uint32_t newSize = 0u)
         {
             this->dataLeafTest();
             return m_data.getData(newSize);
@@ -1186,18 +1190,18 @@ namespace vkn
             this->dataLeafTest();
             return m_data.appendOne(element);
         }
-        SpaceDataType &insert(SpaceDataType element, uint_fast32_t position)
+        SpaceDataType &insert(SpaceDataType element, uint32_t position)
         {
             this->dataLeafTest();
             return m_data.insert(position, element);
         }
-        uint_fast32_t getDataSize()
+        uint32_t getDataSize()
         {
             this->dataLeafTest();
             return m_data.getSize();
         }
-        uint_fast32_t getDepth() { return m_depth; }
-        uint_fast32_t getMaxDepth() { return m_maxDepth; }
+        uint32_t getDepth() { return m_depth; }
+        uint32_t getMaxDepth() { return m_maxDepth; }
     };
 
     std::vector<char> readBinaryFile(std::filesystem::path filename);

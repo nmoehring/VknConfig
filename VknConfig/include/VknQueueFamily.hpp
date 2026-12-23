@@ -63,7 +63,7 @@ namespace vkn
         // Config
         void setNumSelected(int num);
         void setMemoryProtection();
-        void setFamilyIdx(uint_fast32_t idx) { m_familyIdx = idx; }
+        void setFamilyIdx(uint32_t idx) { m_familyIdx = idx; }
 
         // Getters
         int getNumSelected();
@@ -79,7 +79,7 @@ namespace vkn
     private:
         // Params
         VkDeviceQueueCreateFlags m_createFlags{0};
-        uint_fast32_t m_familyIdx{0};
+        uint32_t m_familyIdx{0};
 
         // State
         int m_numSelected{0};

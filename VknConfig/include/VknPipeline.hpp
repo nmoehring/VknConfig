@@ -47,6 +47,8 @@
 
 #pragma once
 
+#include <functional>
+
 #include <unordered_map>
 
 #include <vulkan/vulkan.h>
@@ -85,12 +87,17 @@ namespace vkn
         void setBasePipelineHandle(VkPipeline basePipelineHandle) { m_basePipelineHandle = basePipelineHandle; }
         void setBasePipelineIndex(int32_t basePipelineIndex) { m_basePipelineIndex = basePipelineIndex; }
         void setCreateFlags(VkPipelineCreateFlags createFlags) { m_createFlags = createFlags; }
-        void setNumHardCodedVertices(uint_fast32_t numVertices) { m_numHardcodedVertices = numVertices; }
+        void setNumHardCodedVertices(uint32_t numVertices) { m_numHardcodedVertices = numVertices; }
+
+        /// Runs each frame after this pipeline is bound and before it draws,
+        /// e.g. to bind descriptor sets and set push constants.
+        void setBeforeDraw(std::function<void(VkCommandBuffer, VkExtent2D)> beforeDraw) { m_beforeDraw = beforeDraw; }
 
         // Create
         VkGraphicsPipelineCreateInfo *_filePipelineCreateInfo();
 
         // Get
+        const std::function<void(VkCommandBuffer, VkExtent2D)> &getBeforeDraw() { return m_beforeDraw; }
         VknShaderStage *getShaderStage(uint32_t shaderIdx);
         std::list<VknShaderStage> *getShaderStages() { return &m_shaderStages; }
         VkPipeline *getVkPipeline() { return &s_engine->getObject<VkPipeline>(m_absIdxs); }
@@ -104,7 +111,7 @@ namespace vkn
         VknPipelineLayout *getPipelineLayout() { return &m_layouts.front(); }
         VknIdxs &getRelIdxs() { return m_relIdxs; }
         VknIdxs &getAbsIdxs() { return m_absIdxs; }
-        uint_fast32_t getNumHardCodedVertices() { return m_numHardcodedVertices; }
+        uint32_t getNumHardCodedVertices() { return m_numHardcodedVertices; }
 
     private:
         //  Members
@@ -123,10 +130,11 @@ namespace vkn
         VkPipeline m_basePipelineHandle{VK_NULL_HANDLE};
         int32_t m_basePipelineIndex{-1};
         VkPipelineCreateFlags m_createFlags{0};
+        std::function<void(VkCommandBuffer, VkExtent2D)> m_beforeDraw{};
 
         // State
         bool m_createdPipeline{false};
-        uint_fast32_t m_numHardcodedVertices{0};
+        uint32_t m_numHardcodedVertices{0};
         VknInstanceLock<VknPipeline> m_instanceLock;
     };
 }

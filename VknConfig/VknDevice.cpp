@@ -94,7 +94,7 @@ namespace vkn
         // This map ensures we only create one command pool per unique queue family index.
         std::map<uint32_t, VknCommandPool *> uniquePools;
 
-        for (uint_fast32_t i = 0; i < NUM_QUEUE_TYPES; ++i)
+        for (uint32_t i = 0; i < NUM_QUEUE_TYPES; ++i)
         {
             QueueType type = static_cast<QueueType>(i);
             uint32_t queueFamilyIdx = findQueueFamily(type);

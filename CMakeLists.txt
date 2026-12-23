@@ -22,10 +22,10 @@ elseif(WIN32)
     set(PLATFORM_PC TRUE)
     set(PLATFORM_DESKTOP TRUE)
     message(" Windows(WIN32) build detected ")
-elseif(MACOS)
+elseif(APPLE)
     message(" MACOS build detected ")
     set(PLATFORM_DESKTOP TRUE)
-elseif(LINUX AND NOT ANDROID)
+elseif(UNIX)
     set(PLATFORM_LINUX TRUE)
     set(PLATFORM_PC TRUE)
     set(PLATFORM_DESKTOP TRUE)
@@ -56,7 +56,16 @@ endif()
 
 # --- DEPENDENCIES ---
 include(FetchContent)
-find_package(Vulkan REQUIRED)
+
+if(ANDROID)
+    # The NDK already contains the Vulkan headers and library.
+    if(NOT TARGET Vulkan::Vulkan)
+        add_library(Vulkan::Vulkan INTERFACE IMPORTED)
+        set_target_properties(Vulkan::Vulkan PROPERTIES INTERFACE_LINK_LIBRARIES vulkan)
+    endif()
+else()
+    find_package(Vulkan REQUIRED)
+endif()
 
 message(STATUS " Vulkan_INCLUDE_DIRS: ${Vulkan_INCLUDE_DIRS} ")
 message(STATUS " Vulkan_LIBRARIES: ${Vulkan_LIBRARIES} ")
@@ -180,7 +189,26 @@ endif()
 
 # --- Single-header libraries
 add_library(vma INTERFACE)
-target_sources(vma INTERFACE single-headers/vma.cpp)
+target_sources(vma INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/single-headers/vma.cpp)
+
+# Use an installed VulkanMemoryAllocator (e.g. from vcpkg) if there is one, or download it.
+find_path(VMA_INCLUDE_DIR vma/vk_mem_alloc.h)
+
+if(NOT VMA_INCLUDE_DIR)
+    set(VMA_DOWNLOAD_DIR ${CMAKE_CURRENT_BINARY_DIR}/vma-download)
+
+    if(NOT EXISTS ${VMA_DOWNLOAD_DIR}/vma/vk_mem_alloc.h)
+        file(DOWNLOAD
+            https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/v3.1.0/include/vk_mem_alloc.h
+            ${VMA_DOWNLOAD_DIR}/vma/vk_mem_alloc.h
+            EXPECTED_HASH SHA256=f063056705f2cd0ddd8d9da034f673b09814ca96aa45a958e9e687bf9f3fed15
+            TLS_VERIFY ON)
+    endif()
+
+    target_include_directories(VknConfig_args INTERFACE ${VMA_DOWNLOAD_DIR})
+else()
+    target_include_directories(VknConfig_args INTERFACE ${VMA_INCLUDE_DIR})
+endif()
 
 # --- subdir ---
 add_subdirectory(VknConfig)

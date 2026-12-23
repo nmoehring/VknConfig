@@ -136,6 +136,9 @@ namespace vkn
                 vkCmdSetScissor(commandBuffer, 0, 1, &viewportState->getVkScissor(0));
             }
 
+            if (pipeline.getBeforeDraw())
+                pipeline.getBeforeDraw()(commandBuffer, m_swapchain->getActualExtent());
+
             // 3. Check how to draw for this pipeline
             VknVertexInputState *vertexInputState = pipeline.getVertexInputState();
             if (vertexInputState && (vertexInputState->getNumBindings() > 0 || vertexInputState->getNumAttributes() > 0))
@@ -237,6 +240,12 @@ namespace vkn
         m_signalSemaphores.clear();
         m_currentFrame = (m_currentFrame + 1) % m_swapchain->getNumImages(); // Move to the next frame
 
+#ifdef __ANDROID__
+        // A rotated Android screen reports SUBOPTIMAL on every frame. The image is still
+        // shown correctly, so don't rebuild the swapchain for it.
+        if (m_presentResult == VK_SUBOPTIMAL_KHR)
+            return true;
+#endif
         if (m_presentResult == VK_ERROR_OUT_OF_DATE_KHR || m_presentResult == VK_SUBOPTIMAL_KHR)
             return this->recoverFromSwapchainError();
         else if (m_presentResult != VK_SUCCESS)

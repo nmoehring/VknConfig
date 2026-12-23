@@ -4,10 +4,10 @@ namespace vkn
 {
     // Static member definitions
     VknVector<VkPhysicalDeviceProperties> VknPhysicalDevice::s_properties{};
-    VknVector<uint_fast32_t> VknPhysicalDevice::s_deviceQueuePropStartPos{};
-    VknVector<uint_fast32_t> VknPhysicalDevice::s_numQueueFamilies{};
+    VknVector<uint32_t> VknPhysicalDevice::s_deviceQueuePropStartPos{};
+    VknVector<uint32_t> VknPhysicalDevice::s_numQueueFamilies{};
     std::list<VknQueueFamily> VknPhysicalDevice::s_queues{};
-    uint_fast32_t s_physDevCount{0u};
+    uint32_t s_physDevCount{0u};
     bool VknPhysicalDevice::s_requestedQueues{false};
     bool VknPhysicalDevice::s_enumeratedPhysicalDevices{false};
 
@@ -46,9 +46,9 @@ namespace vkn
             throw std::runtime_error("Already filed queue priorities.");
         if (!m_selectedPhysicalDevice)
             this->selectPhysicalDevice();
-        uint_fast32_t startPos{s_deviceQueuePropStartPos(m_relIdxs.get<VkPhysicalDevice>())};
+        uint32_t startPos{s_deviceQueuePropStartPos(m_relIdxs.get<VkPhysicalDevice>())};
         VknVector<float> queueFamilyPriorities{};
-        for (uint_fast32_t i = startPos; i < s_numQueueFamilies(m_relIdxs.get<VkPhysicalDevice>()) + startPos; ++i)
+        for (uint32_t i = startPos; i < s_numQueueFamilies(m_relIdxs.get<VkPhysicalDevice>()) + startPos; ++i)
         {
             queueFamilyPriorities.clear();
             queueFamilyPriorities.appendRepeat(1.0f, getListElement<VknQueueFamily>(i, s_queues)->getNumSelected());
@@ -63,9 +63,9 @@ namespace vkn
         if (s_requestedQueues)
             throw std::runtime_error("Queue properties already requested.");
 
-        uint_fast32_t familyPropertyCount{0};
+        uint32_t familyPropertyCount{0};
         VknVector<VkPhysicalDevice> &physDevices = s_engine->getVector<VkPhysicalDevice>();
-        for (uint_fast32_t i = 0; i < physDevices.getSize(); ++i)
+        for (uint32_t i = 0; i < physDevices.getSize(); ++i)
         {
             vkGetPhysicalDeviceQueueFamilyProperties(physDevices(i), &familyPropertyCount, nullptr);
             if (familyPropertyCount == 0)
@@ -83,7 +83,7 @@ namespace vkn
                 &familyPropertyCount,
                 queuesIterator.getData());
 
-            for (uint_fast32_t i{0}; i < s_queues.size(); ++i)
+            for (uint32_t i{0}; i < s_queues.size(); ++i)
             {
                 VknQueueFamily *queue{getListElement(i, s_queues)};
                 queue->setNumSelected(queue->getNumAvailable());
@@ -138,21 +138,21 @@ namespace vkn
         if (!s_requestedQueues)
             this->requestQueueFamilyProperties();
 
-        uint_fast32_t bestScore{0};
-        uint_fast32_t bestIdx{UINT32_MAX};
-        uint_fast32_t score{0};
+        uint32_t bestScore{0};
+        uint32_t bestIdx{UINT32_MAX};
+        uint32_t score{0};
         VknVector<VkPhysicalDevice> &allPhysicalDevices = s_engine->getVector<VkPhysicalDevice>();
         VkPhysicalDevice currentDevice{};
         VkPhysicalDeviceProperties currentProps{};
         bool graphicsNeeded = s_engine->getVectorSize<VkSurfaceKHR>();
-        for (uint_fast32_t i{0}; i < allPhysicalDevices.getSize(); ++i)
+        for (uint32_t i{0}; i < allPhysicalDevices.getSize(); ++i)
         {
             score = 0;
             currentDevice = allPhysicalDevices(i);
             currentProps = s_properties(i);
 
             if (graphicsNeeded)
-                for (uint_fast32_t q_idx{s_deviceQueuePropStartPos(i)}; q_idx < s_numQueueFamilies(i) + s_deviceQueuePropStartPos(i); ++q_idx)
+                for (uint32_t q_idx{s_deviceQueuePropStartPos(i)}; q_idx < s_numQueueFamilies(i) + s_deviceQueuePropStartPos(i); ++q_idx)
                 {
                     if (s_engine->getObject<VkQueueFamilyProperties>(q_idx).queueFlags & VK_QUEUE_GRAPHICS_BIT) // Must support graphics
                     {

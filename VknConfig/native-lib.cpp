@@ -14,6 +14,9 @@ Java_com_nathanielmoehring_vknconfig_MainActivity_stringFromJNI(
 
 // In app/src/main/cpp/native-lib.cpp
 #include <jni.h>
+#include <chrono>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 #include <android/native_window_jni.h> // For ANativeWindow
@@ -33,13 +36,25 @@ Java_com_nathanielmoehring_vknconfig_MainActivity_stringFromJNI(
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
-static vkn::VknApp g_vknApp;
-static vkn::VknConfig &g_vknConfigRef = g_vknApp.getConfig(); // Use a reference
-static vkn::VknCycle &g_vknCycleRef = g_vknApp.getCycle();    // Use a reference
-static bool g_isVulkanConfigured = false;
-static bool g_isNativeWindowSet = false;
+// The engine lives exactly as long as the Android surface does. Rotating the phone or
+// leaving the app destroys the surface, so everything is rebuilt when a new one arrives.
+static std::mutex g_mutex; // The UI thread starts and stops; the render thread draws
+static std::unique_ptr<vkn::VknApp> g_app;
 static ANativeWindow *g_nativeWindow = nullptr;
-AAssetManager *g_assetManager = nullptr; // Removed static for external linkage
+static jobject g_assetManagerRef = nullptr; // Keeps the Java object alive while we use it
+static std::string g_status = "Starting";
+static bool g_failed = false; // After an error the engine can't be restarted in this process
+static uint64_t g_frames = 0;
+static std::chrono::steady_clock::time_point g_startTime;
+AAssetManager *g_assetManager = nullptr; // Not static: VknData.cpp reads shaders through it
+
+static void fail(const char *where, const char *what)
+{
+    LOGE("%s: %s", where, what);
+    g_status = std::string("Error while ") + where + ":\n" + what +
+               "\n\nForce stop the app before trying again.";
+    g_failed = true;
+}
 
 #if GTEST_ENABLED
 // Helper to redirect GTest output to Logcat
@@ -85,208 +100,95 @@ class LogcatPrinter : public ::testing::EmptyTestEventListener
 };
 #endif // VKNCONFIG_WITH_GTEST
 
+/// scene: 0 draws the voxels, 1 draws the test triangle.
 extern "C" JNIEXPORT void JNICALL
-Java_com_nathanielmoehring_vknconfig_NativeBridge_nativeSetAssetManager(JNIEnv *env, jobject /* this */, jobject java_asset_manager)
+Java_com_nathanielmoehring_vknconfig_NativeBridge_nativeStart(
+    JNIEnv *env, jobject /* this */, jobject assets, jobject surface, jint scene)
 {
-    g_assetManager = AAssetManager_fromJava(env, java_asset_manager);
-    if (g_assetManager == nullptr)
-    {
-        LOGE("Failed to get AAssetManager from Java AssetManager");
-    }
-    else
-    {
-        LOGI("AAssetManager successfully obtained: %p", g_assetManager);
-        // You might want to pass this to your VknApp/VknConfig if they need to load assets directly
-        // For example: g_vknApp.getConfig().setAssetManager(g_assetManager);
-        // This requires adding a setAssetManager method to VknConfig and potentially VknEngine
-    }
-}
-
-static vkn::Android_WindowJNI *getJniWindowInstance()
-{
-    if (!g_vknConfigRef.getWindow())
-        return nullptr;
-    // This assumes VKN_NATIVE_ACTIVITY_MODE is 0 for this build
-    return static_cast<vkn::Android_WindowJNI *>(g_vknConfigRef.getWindow());
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_nathanielmoehring_vknconfig_NativeBridge_nativeConfig(JNIEnv *env, jobject /* this */)
-{
-    LOGI("nativeConfig called.");
-    if (!g_isNativeWindowSet)
-    {
-        LOGI("Native window not set before Vulkan configuration.");
+    std::lock_guard<std::mutex> lock{g_mutex};
+    if (g_app || g_failed)
         return;
-    }
-    else if (g_isVulkanConfigured)
+
+    if (!g_assetManagerRef)
     {
-        LOGI("Vulkan already initialized.");
-        return;
+        g_assetManagerRef = env->NewGlobalRef(assets);
+        g_assetManager = AAssetManager_fromJava(env, g_assetManagerRef);
     }
+    g_nativeWindow = ANativeWindow_fromSurface(env, surface);
+    if (!g_nativeWindow)
+        return;
 
     try
     {
-        // Use your noInputConfig preset (ensure it's defined and accessible)
-        g_vknApp.configureWithPreset(vkn::noInputConfig); // Or another suitable preset for Android
-        // This preset should call VknConfig::addWindow(), which in turn calls
-        // Android_WindowJNI::setNativeInterfaceObjectPointer with the ANativeWindow*
-        // Then, the preset calls VknConfig::createSurface() which uses the handle from Android_WindowJNI.
-        // The noInputConfig should set up Vulkan instance, physical device, logical device.
-        // Swapchain and surface-dependent resources will be created when the surface is available.
-        LOGI("VknApp initialized with preset.");
-        g_isVulkanConfigured = true;
+        vkn::Android_WindowJNI::setInitialWindow(g_nativeWindow);
+        g_app = std::make_unique<vkn::VknApp>();
+        g_app->configureWithPreset(scene == 1 ? vkn::noInputConfig : vkn::voxelConfig);
+
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(
+            *g_app->getConfig().getDevice(0)->getPhysicalDevice()->getVkPhysicalDevice(), &properties);
+        g_status = std::string(scene == 1 ? "Triangle" : "Voxels") + " on " + properties.deviceName;
+        g_frames = 0;
+        g_startTime = std::chrono::steady_clock::now();
+        LOGI("%s", g_status.c_str());
     }
     catch (const std::exception &e)
     {
-        LOGE("VknApp nativeInit Error: %s", e.what());
-        g_isVulkanConfigured = false;
+        fail("starting Vulkan", e.what());
     }
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_nathanielmoehring_vknconfig_NativeBridge_nativeSetSurface(JNIEnv *env, jobject /* this */, jobject surface)
+Java_com_nathanielmoehring_vknconfig_NativeBridge_nativeRender(JNIEnv * /* env */, jobject /* this */)
 {
-    LOGI("nativeSetSurface called with surface: %p", surface);
-    if (!g_isVulkanConfigured)
-    {
-        LOGE("Vulkan not initialized in nativeSetSurface.");
+    std::lock_guard<std::mutex> lock{g_mutex};
+    if (!g_app || g_failed)
         return;
+    try
+    {
+        if (g_app->cycleEngine())
+            ++g_frames;
     }
+    catch (const std::exception &e)
+    {
+        fail("drawing", e.what());
+    }
+}
 
+/// Must finish before surfaceDestroyed returns, because the surface is invalid afterwards.
+extern "C" JNIEXPORT void JNICALL
+Java_com_nathanielmoehring_vknconfig_NativeBridge_nativeStop(JNIEnv * /* env */, jobject /* this */)
+{
+    std::lock_guard<std::mutex> lock{g_mutex};
+    if (g_failed)
+        return; // A half-built engine isn't safe to take apart
+    try
+    {
+        if (g_app)
+            g_app->exit();
+        g_app.reset();
+    }
+    catch (const std::exception &e)
+    {
+        fail("stopping", e.what());
+    }
+    vkn::Android_WindowJNI::setInitialWindow(nullptr);
     if (g_nativeWindow)
-    {
-        // Existing window is being replaced or destroyed
         ANativeWindow_release(g_nativeWindow);
-        g_nativeWindow = nullptr;
-        LOGI("Previous ANativeWindow released.");
-        g_isNativeWindowSet = false;
-        if (auto *jniWindow = getJniWindowInstance())
-        {
-            jniWindow->onSurfaceUnavailable(); // Inform the window object
-        }
-    }
-
-    if (surface != nullptr)
-    {
-        g_nativeWindow = ANativeWindow_fromSurface(env, surface);
-        LOGI("ANativeWindow acquired: %p", g_nativeWindow);
-        if (g_nativeWindow == nullptr)
-        {
-            LOGE("Failed to acquire ANativeWindow from surface.");
-            return;
-        }
-        try
-        {
-            if (auto *jniWindow = getJniWindowInstance())
-            {
-                // If VknApp and its window object already exist (e.g., nativeConfig was called),
-                // directly inform the JNI window instance.
-                jniWindow->onSurfaceAvailable(g_nativeWindow);
-                g_isNativeWindowSet = true;
-            }
-            LOGI("ANativeWindow set in VknConfig and/or AndroidWindowJNI.");
-
-            if (g_isVulkanConfigured)
-                g_vknCycleRef.recreateForWindowChange();
-        }
-        catch (const std::exception &e)
-        {
-            LOGE("VknApp nativeSetSurface Error: %s", e.what());
-            if (g_nativeWindow)
-            {
-                ANativeWindow_release(g_nativeWindow);
-                g_nativeWindow = nullptr;
-            }
-        }
-    }
-    else
-    {
-        // Surface is null, meaning it's being destroyed
-        if (auto *jniWindow = getJniWindowInstance())
-            jniWindow->onSurfaceUnavailable();
-        LOGI("Surface is null in nativeSetSurface (likely destroyed).");
-        // g_nativeWindow is already null or will be handled by nativeSurfaceDestroyed
-    }
+    g_nativeWindow = nullptr;
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_nathanielmoehring_vknconfig_NativeBridge_nativeRender(JNIEnv *env, jobject /* this */)
+/// One or more lines of text to show on screen, so problems are visible without a computer.
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_nathanielmoehring_vknconfig_NativeBridge_nativeStatus(JNIEnv *env, jobject /* this */)
 {
-    if (!g_isVulkanConfigured || !g_vknConfigRef.getWindow() || !g_vknConfigRef.getWindow()->isActive())
-    {
-        // LOGI("Vulkan not ready for rendering (init: %d, window: %p)",
-        //      g_isVulkanConfigured, g_nativeWindow);
-        return;
-    }
-    try
-    {
-        if (!g_vknApp.cycleEngine())
-        {
-            // LOGI("VknApp::cycleEngine returned false (e.g. minimized or out of date swapchain)");
-        }
-    }
-    catch (const std::exception &e)
-    {
-        LOGE("VknApp nativeRender Error: %s", e.what());
-        // Consider how to handle critical rendering errors.
-    }
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_nathanielmoehring_vknconfig_NativeBridge_nativeSurfaceDestroyed(JNIEnv *env, jobject /* this */)
-{
-    LOGI("Native surface destroyed callback.");
-    if (g_nativeWindow != nullptr)
-    {
-        if (auto *jniWindow = getJniWindowInstance())
-            jniWindow->onSurfaceUnavailable();
-
-        LOGI("Releasing ANativeWindow: %p", g_nativeWindow);
-        ANativeWindow_release(g_nativeWindow);
-        g_nativeWindow = nullptr;
-        g_isNativeWindowSet = false;
-    }
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_nathanielmoehring_vknconfig_NativeBridge_nativePause(JNIEnv *env, jobject /* this */)
-{
-    LOGI("nativePause called.");
-    if (auto *jniWindow = getJniWindowInstance())
-    {
-        jniWindow->onAppPause();
-    }
-}
-extern "C" JNIEXPORT void JNICALL
-Java_com_nathanielmoehring_vknconfig_NativeBridge_nativeResume(JNIEnv *env, jobject /* this */)
-{
-    LOGI("nativeResume called.");
-    if (auto *jniWindow = getJniWindowInstance())
-    {
-        jniWindow->onAppResume();
-    }
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_nathanielmoehring_vknconfig_NativeBridge_nativeCleanup(JNIEnv *env, jobject /* this */)
-{
-    if (g_isVulkanConfigured)
-    {
-        LOGI("VknApp nativeCleanup called.");
-        // Ensure ANativeWindow is released if it hasn't been already
-        if (g_nativeWindow != nullptr)
-        {
-            // The call to g_vknApp.exit() should handle destroying the VkSurfaceKHR
-            // and other Vulkan resources.
-            ANativeWindow_release(g_nativeWindow);
-            g_nativeWindow = nullptr;
-            g_isNativeWindowSet = false;
-        }
-        g_vknApp.exit(); // This should clean up all Vulkan resources
-        g_isVulkanConfigured = false;
-        LOGI("VknApp cleanup finished.");
-    }
+    std::lock_guard<std::mutex> lock{g_mutex};
+    std::string text = g_status;
+    double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_startTime).count();
+    if (g_app && !g_failed && seconds > 0.0)
+        text += "\n" + std::to_string(g_frames) + " frames, " +
+                std::to_string(static_cast<int>(g_frames / seconds)) + " per second";
+    return env->NewStringUTF(text.c_str());
 }
 
 #if GTEST_ENABLED

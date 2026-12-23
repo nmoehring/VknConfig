@@ -32,4 +32,10 @@ namespace vkn
                 &s_engine->getObject<VkDescriptorSetLayout>(m_absIdxs)),
             "Create descriptor set layout."};
     }
+
+    // Get
+    VkDescriptorSetLayout *VknDescriptorSetLayout::getVkDescriptorSetLayout()
+    {
+        return &s_engine->getObject<VkDescriptorSetLayout>(m_absIdxs);
+    }
 }

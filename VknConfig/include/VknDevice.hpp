@@ -59,7 +59,7 @@
 
 namespace vkn
 {
-    enum QueueType : uint_fast32_t
+    enum QueueType : uint32_t
     {
         GRAPHICS = 0,
         COMPUTE = 1,

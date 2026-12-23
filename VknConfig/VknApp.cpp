@@ -27,6 +27,7 @@ namespace vkn
 
     void VknApp::exit()
     {
+        m_config.runCleanups();
         m_engine->shutdown();
         m_config.demolish();
         --m_numApps;
