@@ -6,6 +6,7 @@
 #include <random>
 #include <vector>
 
+#include "../Voxigen/include/VoxAlgebra.hpp"
 #include "../Voxigen/include/VoxDag.hpp"
 #include "../Voxigen/include/VoxGrowth.hpp"
 #include "../Voxigen/include/VoxLand.hpp"
@@ -488,4 +489,126 @@ TEST(VoxSculptTest, MorphsDoWhatTheySay)
         startBlock(tree, static_cast<StartBlock>(i), Matcha);
         EXPECT_GT(volume(tree), 0u);
     }
+}
+
+static std::string tidy(const std::string &text)
+{
+    const auto f = Algebra::read(text);
+    return f ? f->write() : "?";
+}
+static std::string d(const std::string &text, char by = 'x') { return Algebra::read(text)->derivative(by).write(); }
+static std::string integral(const std::string &text, char by = 'x') { return Algebra::read(text)->integral(by).write(); }
+
+TEST(VoxAlgebraTest, ReadsAndTidies)
+{
+    EXPECT_EQ(tidy("x+x"), "2x");
+    EXPECT_EQ(tidy("x*x^2"), "x^3");
+    EXPECT_EQ(tidy("x+-1x"), "0");
+    EXPECT_EQ(tidy("2(x+1)"), "2x+2");
+    EXPECT_EQ(tidy("6*4^-1"), "3*2^-1"); // Never a fraction
+    EXPECT_EQ(tidy("-x^2"), "-x^2");
+    EXPECT_LT(Algebra::read("-x^2")->at(3, 0), 0);
+    EXPECT_EQ(tidy("x^(2^-1)"), "x^(2^-1)");
+    EXPECT_EQ(tidy("(x^2)^(2^-1)"), "(x^2)^(2^-1)"); // Not x, which can be below zero
+    EXPECT_EQ(tidy("(x+z"), "x+z");
+    for (const char *bad : {"", "+", "x+", "2^", "x)", "y", "2x-1", "()", "x^^2", "99999999999", "log(", "S(x)", "Sx"})
+        EXPECT_EQ(tidy(bad), "?") << bad;
+    EXPECT_EQ(tidy(std::string(500, '(')), "?");
+    EXPECT_NEAR(Algebra::read("x^(3^-1)")->at(-8, 0), -2, 1e-12);
+    EXPECT_TRUE(std::isnan(Algebra::read("x^(2^-1)")->at(-1, 0)));
+}
+
+TEST(VoxAlgebraTest, KnownDerivativesAndIntegrals)
+{
+    EXPECT_EQ(d("x^3"), "3x^2");
+    EXPECT_EQ(d("5"), "0");
+    EXPECT_EQ(d("x^2*z^3", 'z'), "3x^2z^2");
+    EXPECT_EQ(d("x^-1"), "-x^-2");
+    EXPECT_EQ(d("2^x"), "2^xlog(2)");
+    EXPECT_EQ(integral("x^2"), "3^-1x^3");
+    EXPECT_EQ(integral("z"), "xz");
+    EXPECT_EQ(integral("x^-1"), "log(x)");
+    EXPECT_EQ(integral("0"), "0");
+    EXPECT_EQ(integral("2x(x^2+1)^5"), "6^-1(x^2+1)^6");
+    EXPECT_TRUE(Algebra::read("(1+x^4)^(2^-1)")->integral('x').unfinished());
+    EXPECT_EQ(Algebra::read("(1+x^4)^(2^-1)")->integral('x').derivative('x').write(), tidy("(1+x^4)^(2^-1)"));
+}
+
+TEST(VoxAlgebraTest, SlopesAndSumsAgreeWithTheGraph)
+{
+    // Made-up expressions, checked against slopes measured on the graph
+    std::mt19937 random{11};
+    const std::function<std::string(int)> make = [&](int deep) -> std::string
+    {
+        static const char *leaves[]{"x", "z", "2", "3", "x", "-1", "2^-1", "x^2"};
+        if (deep == 0)
+            return leaves[random() % 8];
+        switch (random() % 5)
+        {
+        case 0:
+        case 1: return "(" + make(deep - 1) + "+" + make(deep - 1) + ")";
+        case 2: return "(" + make(deep - 1) + ")(" + make(deep - 1) + ")";
+        case 3: return "(" + make(deep - 1) + ")^" + std::to_string(random() % 4);
+        default: return "(1+(" + make(deep - 1) + ")^2)^(-1*2^-1)";
+        }
+    };
+    int slopes = 0, sums = 0, finished = 0;
+    for (int i = 0; i < 600; ++i)
+    {
+        const std::string text = make(1 + i % 3);
+        const auto f = Algebra::read(text);
+        if (!f)
+            continue; // Numbers too big
+        const auto again = Algebra::read(f->write());
+        ASSERT_TRUE(again) << f->write();
+        EXPECT_EQ(again->write(), f->write()) << text;
+        const double x = 0.3 + (random() % 100) * 0.007, z = 0.4 + (random() % 100) * 0.006, h = 1e-5;
+        for (char by : {'x', 'z'})
+        {
+            auto slope = [&](const Algebra &g)
+            { return by == 'x' ? (g.at(x + h, z) - g.at(x - h, z)) / (2 * h) : (g.at(x, z + h) - g.at(x, z - h)) / (2 * h); };
+            const double measured = slope(*f), size = std::max(1.0, std::abs(measured));
+            if (std::isfinite(measured) && size < 1e6)
+            {
+                ++slopes;
+                EXPECT_NEAR(f->derivative(by).at(x, z) / size, measured / size, 1e-4) << text << " by " << by << " is " << f->derivative(by).write();
+            }
+            // Undoing an integral gives back what it was made from
+            std::optional<Algebra> whole;
+            try
+            {
+                whole = f->integral(by);
+            }
+            catch (const std::runtime_error &)
+            {
+                continue;
+            }
+            const double here = f->at(x, z), back = slope(*whole), much = std::max(1.0, std::abs(here));
+            if (std::isfinite(back) && much < 1e5)
+            {
+                ++sums;
+                finished += !whole->unfinished();
+                EXPECT_NEAR(back / much, here / much, 2e-3) << text << " by " << by << " is " << whole->write();
+            }
+        }
+    }
+    EXPECT_GT(slopes, 900);
+    EXPECT_GT(sums, 900);
+    EXPECT_GT(finished, sums / 2);
+}
+
+TEST(VoxAlgebraTest, DrawsWhereTheFunctionIs)
+{
+    const VoxDag graph = growGraph(6, *Algebra::read("x"), 4, false);
+    EXPECT_NE(graph.get(48, 48, 32), 0u);
+    EXPECT_EQ(graph.get(48, 40, 32), 0u);
+    EXPECT_EQ(graph.get(48, 48, 5), 0u); // Only a band, because there is no z in it
+    EXPECT_EQ(graph.get(32, 60, 32), Ink);
+    EXPECT_NE(growGraph(6, *Algebra::read("x"), 4, true).get(48, 40, 32), 0u);
+    EXPECT_NE(growGraph(6, *Algebra::read("z"), 4, false).get(5, 48, 48), 0u);
+    // The two halves of x^-1 are not joined up
+    const VoxDag broken = growGraph(6, *Algebra::read("x^-1"), 4, false);
+    EXPECT_EQ(broken.get(31, 60, 33), 0u);
+    EXPECT_NE(broken.get(34, 60, 33), 0u);
+    growGraph(6, *Algebra::read("9^(9^x)"), 4, true); // Off the top, and past all numbers
 }
