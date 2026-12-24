@@ -97,12 +97,16 @@ namespace voxigen
             Vec3 on, self; ///< Where it is, from the corner of the tree above and of its own
             double strong{0}, stiff{0}, damp{26};
             Quat aim{};
+            double drag{0}; ///< Turning force against each radian a second, so that light parts don't flap
         };
         struct Corner
         {
             int part{0};
             Vec3 at;
-            double press{0}; ///< How hard it is pressed to the ground, as an average since soften()
+            double press{0}; ///< How hard it is pressed to the ground, as an average over a frame
+            double pressed{0}; ///< And over the frame before
+            Vec3 hold;         ///< The place on the ground it holds on to
+            bool holds{false};
         };
         struct Pose
         {
@@ -125,7 +129,7 @@ namespace voxigen
         Vec3 speed() const;
         /// Puts parts in place, from the first down, with every joint at its aim
         void assemble(Vec3 at, Quat turn);
-        /// Moves time on by one frame
+        /// Moves time on by one frame. Corners keep hold of the ground where they touched it.
         void step(double frame, int substeps, bool lying);
         void push(int part, Vec3 speed, double above);
         /// How something turned next to a part would be sped up by a push

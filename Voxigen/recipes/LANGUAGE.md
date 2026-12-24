@@ -45,13 +45,50 @@ Several numbers on a line are apart by spaces, so write `5-w` or `(5 - w)` to ta
     grow dust 44 3 6          the same with its own number (3), so it differs from others, for 6 steps
     rule cloth 90             one of the 256 elementary automata, a row at a time
 
-Both are flat, 128 by 128, and start again at their edges. Use them with `on(dust, x, z)`. This is what
-makes a place look old, worn, lived in. Every seed grows different blots.
+    rooms lots 0:16 0:16 12 4 if z<5     a ground plan: 12 seeds that spread until they are 4 wide or meet.
+                              on(lots,x,z) is then 0, or the number of the room.
+    map wall edge(lots, x/8, z/8)>0      a map worked out from a formula of x and z, 0 to 255
+
+All of these are flat, 128 by 128, and start again at their edges. Use them with `on(dust, x, z)`. This is what
+makes a place look old, worn, lived in. Every seed grows different ones. `edge(lots, x, z)` is how many of the four
+sides belong to someone else, which is where walls go. `any(6, i, 3)` is a chance from 0 to 5. The same numbers
+in it always give the same chance, so `any(6, on(lots,x,z))` is one choice for a whole house.
+
+## Plants
+
+A plant is made of living tips. Each grows on, bends to the light, and leaves buds behind, which are tips
+themselves. Wood and leaves make shade, and a tip left in the dark dies. That is all, and the numbers do the rest.
+
+    kind oak life 46 bare 14 split 5 angle 58 share 92 leaves 7 thick 6
+    sprout 40 0 64 oak            one at x y z
+    sprout 80 0 64 oak life 30    one that differs from its kind
+
+life: how many voxels the stem can grow. bare: before its first bud. split: from one bud to the next.
+angle: between a bud and its stem. around: round the stem from bud to bud (137 is what most plants do).
+share: the percent of the strength left that a bud gets. Low makes a pine, high an oak.
+up, light, wander: how much it bends upwards (or down, if negative), to the light, and by chance, 0 to 40.
+leaves: how wide a bunch is, 0 to 15. thick: a twig in tenths of a voxel. wood, leaf: materials.
+Those sown one after the other grow at the same time, and compete.
+
+## Rules of your own: a cellular automaton in space
+
+    live 0:128 0:50 0:128 40      in this box, for 40 steps
+      become wood if here==air & at(0,-1,0)==wood & y<30
+      become glass if here==wood & near(air)>20
+    end
+
+In every step each voxel looks at its neighbours, and then all change at once. The first rule that holds decides.
+`here` is what it is now. `at(0,-1,0)` is the one below, and each of the three is -1, 0 or 1. `near(wood)` is how many
+of the 26 around it are wood, and `side(wood)` how many of the 6 that touch it. `step` counts from 0.
+Air with nothing around it stays air, so start from something: a line of wood on the ground can become a wall.
 
 ## Again and again
 
     repeat i 0:5              does the lines up to its end with i as 0, 1, 2, 3, 4
       box i*20 0:9 4 wood
+    end
+    if any(3,i)==0            does the lines up to its end only if this is so
+      box 0 0 0 wood
     end
     make table w              a shape, with any numbers it needs. Its own middle or corner is 0 0 0.
       tube 0 0:8 0 1 chocolate
@@ -72,7 +109,7 @@ You and they can step up 3 voxels. Leave 31 voxels of room above any floor.
 
 ## Limits
 
-24,000 characters, 20,000 steps, 32 things grown, 8 people, and an end to how much work a recipe can
+24,000 characters, 20,000 steps, 32 maps, 64 automata, 400 plants, 8 people, and an end to how much work a recipe can
 ask for. It can't do anything but fill its own cube.
 
 ## A whole one

@@ -1,5 +1,7 @@
 name Dry Gulch
-# One street, a saloon, and more hats than work.
+# One street, and more hats than work. Nobody says where the houses are or what they look
+# like. Lots spread until they meet, and walls grow up from their edges. Grow it again and
+# it is another town.
 world 128
 grow dust 44 3
 grow scrub 38 21
@@ -12,80 +14,56 @@ box 0:128 -1 0:128 crystal2
 box 0:128 -1 0:128 crystal1 if on(dust,x,z)
 box 0:128 -1 0:128 wood if (abs(z-58)<2 | abs(z-70)<2) & on(scrub,x*2,z)
 
-# A house: how wide, how tall, what of, and which side its front is on.
-# 0 has its front at the far end of z, 1 at the near end.
-make house w t m s
-  let f pick(s, 33, 0)
-  let b pick(s, 34, -9)
-  box 0:w -1 0:34 chocolate
-  box 0:w 0:t 0:34 pick(y%5==4, m, chocolate) if x==0 | x==w-1 | z==0 | z==33
-  box 0:w t-5:t-3 0:34 wood                        # Its roof
-  box 0:w t:t+7 f m                                # A front that says more than the house
-  box 0:w t+7 f cream
-  box w/2-7:w/2+7 0:32 f cream                     # The door
-  carve w/2-6:w/2+6 0:31 f
-  repeat i 0:2                                     # Two windows
-    let q 4+i*(w/2+4)
-    box q:q+w/2-12 13:28 f cream
-    carve q+1:q+w/2-13 14:27 f
-  end
-  box 0:w -1 b:b+9 wood                            # A porch to sit on
-  box 0:w 33 b:b+9 pick((x/3)%2, wood, chocolate)
-  repeat p 0:3
-    box p*(w-1)/2 0:33 pick(s, b+8, b) chocolate
-  end
-end
+# --- who owns what: on each side of the street six people claim land, in squares of 8
+rooms north 0:16 2:5 6 4
+rooms south 0:16 11:14 6 4
+map house on(north, x/8, z/8) + (on(south, x/8, z/8)>0) * (6 + on(south, x/8, z/8))
+map wall edge(house, x, z)>0
+map front z==39 | z==88
+# The door is one square in from the corner
+map gate on(front,x,z) & on(house,x,z)>0 & on(house,x-8,z)==on(house,x,z) & on(house,x-16,z)!=on(house,x,z)
+map pane on(wall,x,z) & !on(gate,x,z) & (abs(x%8*2-7)<4 | abs(z%8*2-7)<4) & any(3,x/8,z/8)>0
+map tall (on(house,x,z)>0) * (35 + any(4, on(house,x,z))*4)
+map porch (z>39 & z<48 & on(house,x,39)>0) | (z>79 & z<88 & on(house,x,88)>0)
+map site on(house,x,z)>0 | on(porch,x,z)
 
-put house  14 0 6   40 44 berry 0      # The saloon
-put house  60 0 6   30 38 mint 0       # The bank
-put house  96 0 6   28 42 cream 0      # The hotel
-put house  12 0 88  32 40 teal 1       # The sheriff
-put house  52 0 88  36 46 amber 1      # The store
-put house  94 0 88  30 38 rose 1       # The undertaker
+box 0:128 -1 0:128 chocolate if on(house,x,z)
+box 0:128 -1 0:128 wood if on(porch,x,z)
+# The lowest board of every wall. All else grows from it.
+box 0:128 0 0:128 chocolate if on(wall,x,z) & !on(gate,x,z)
 
-# --- signs, woven by a rule
-box 20:48 46:50 40 pick(on(blanket, x+30, 49-y), butter, ink)
-box 58:82 48:52 87 pick(on(blanket, x-6, 51-y), cream, berry)
+# --- building. Every voxel looks only at the ones it touches.
+live 0:128 0:56 0:128 96
+  become here if here!=air | !on(site,x,z)
+  # Boards on boards, with a gap where a window goes, and higher at the front
+  become pick(y%5==4, pick(on(house,x,z)+any(6), berry, teal, amber, rose, mint, cream), chocolate) if on(wall,x,z) & at(0,-1,0)!=air & y<on(tall,x,z)+on(front,x,z)*8 & !(on(pane,x,z) & y>12 & y<27) & !(on(gate,x,z) & y<32)
+  # Over a door or a window, beams grow in from the sides
+  become cream if on(wall,x,z) & ((on(gate,x,z) & y==32) | (on(pane,x,z) & y==27)) & side(air)<6
+  # The roof spreads from the walls until it is closed
+  become wood if on(house,x,z) & y==on(tall,x,z)-3 & side(air)<6
+  # The porch grows out of the wall, and its posts grow down from it
+  become pick(x/3%2, wood, chocolate) if on(porch,x,z) & y==33 & side(air)<6
+  become chocolate if on(porch,x,z) & (z==47 | z==80) & x%16==1 & y<33 & at(0,1,0)!=air
+end
+# --- signs, woven by a rule, on some of the houses
+box 0:128 37:41 40 pick(on(blanket, x, 42-y), butter, ink) if any(2, on(house,x,39))==0 & on(house,x,39)>0 & edge(house,x,39)<2
+box 0:128 37:41 87 pick(on(blanket, x+40, 42-y), cream, berry) if any(2, on(house,x,88))==0 & on(house,x,88)>0 & edge(house,x,88)<2
 
-# --- inside the saloon: the bar, its bottles, and round tables
-box 18:50 0:12 11:14 chocolate
-box 17:51 12 10:15 wood
-repeat k 0:8
-  tube 20+k*4 16:20 8 0 pick(k%4, matcha, glass, berry, amber)
+# --- what grows by itself, in the yards behind
+kind cactus wood matcha leaves 0 life 34 bare 13 split 10 angle 88 around 180 share 70 up 6 light 0 wander 1 thick 26
+kind scrub wood chocolate leaf crystal7 life 15 bare 2 split 2 angle 65 share 90 up 1 wander 10 leaves 3 thick 5
+repeat i 0:7
+  sprout i*18+4+any(9,i) 0 any(9,i,1)+3 cactus life 20+any(20,i,2) around 90+any(90,i)
+  sprout i*18+6+any(9,i,3) 0 116+any(9,i,4) scrub life 12+any(8,i)
 end
-box 18:50 15 7:10 wood
-make table
-  tube 0 0:8 0 1 chocolate
-  tube 0 8 0 9 wood
-end
-put table 24 0 26
-put table 44 0 26
 
 # --- the street
-make rail
-  box 0 0:9 0 chocolate
-  box 13 0:9 0 chocolate
-  box 0:14 7 0 wood
-end
-put rail 66 0 52
-put rail 30 0 76
-put rail 98 0 76
 make barrel
   tube 0 0:9 0 5 pick(y%4==1, wood, steel)
 end
-put barrel 57 0 51
-put barrel 58 0 45
-put barrel 48 0 82
-make cactus h
-  box 0:3 0:h 0:3 matcha
-  box -5:0 h/2:h/2+2 0:2 matcha
-  box -5:-3 h/2:h-4 0:2 matcha
-  box 3:7 h/3:h/3+2 1:3 matcha
-  box 5:7 h/3:h-8 1:3 matcha
+repeat i 0:6
+  put barrel any(128,i,7) 0 pick(any(2,i,8), 50, 77)
 end
-put cactus 6 0 30  22
-put cactus 120 0 50  26
-put cactus 5 0 96  16
 
 # --- the water tower at the end of the street
 repeat i 0:2
@@ -99,7 +77,7 @@ tube 115 52:55 64 11 chocolate
 
 # --- who is here
 walk 8 64
-person cowboy 46 60  24:100 54:74
-person cowboy 74 70  24:100 54:74
-person cowboy 34 20  24:46 17:22
-person trucker 92 62  24:100 54:74
+person cowboy 46 60  24:100 55:73
+person cowboy 74 70  24:100 55:73
+person cowboy 60 64  24:100 55:73
+person trucker 92 62  24:100 55:73

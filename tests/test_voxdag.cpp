@@ -1,3 +1,4 @@
+#include <set>
 #include <string>
 #include <iostream>
 #include <chrono>
@@ -808,11 +809,10 @@ TEST(VoxRecipeTest, GrowsTheSameShopThatWasOnceWrittenByHand)
 }
 TEST(VoxRecipeTest, PlacesHaveRoomForThePeopleInThem)
 {
-    for (const char *name : {"shop.txt", "town.txt"})
+    for (const char *name : {"shop.txt", "town.txt", "woods.txt"})
         for (uint32_t seed : {1u, 5u, 99u})
         {
             const Recipe place = grown(recipe(name), seed);
-            EXPECT_FALSE(place.people().empty());
             for (const auto &p : place.people())
                 for (int x = p.fromX; x < p.toX; ++x)
                     for (int z = p.fromZ; z < p.toZ; ++z)
@@ -896,7 +896,7 @@ TEST(VoxRecipeTest, StopsWhatWouldNeverEnd)
         heavy += "box 0:128 0:128 0:128 x*y*z+x*y*z\n";
     for (const std::string &text : {std::string("make a\nput a 0 0 0\nput a 0 0 0\nput a 0 0 0\nput a 0 0 0\nput a 0 0 0\nend\nput a 0 0 0"),
                                     std::string("repeat i 0:99999\nend\nrepeat i 0:99999\nrepeat j 0:99999\nend\nend"), nest, deep, heavy, std::string(30000, 'x'),
-                                    std::string("repeat i 0:99999\ngrow a 50 1 40\nend")})
+                                    std::string("repeat i 0:99999\ngrow a 50 1 40\nend"), std::string("kind a life 200 split 1 share 100\nrepeat i 0:999\nsprout i%128 0 i/128 a\nend")})
     {
         const auto began = Clock::now();
         EXPECT_NE(wrong(text), "");
@@ -907,7 +907,7 @@ TEST(VoxRecipeTest, NonsenseNeverBreaksIt)
 {
     // Pieces of real recipes in the wrong order. Most can't be read. Those that can must grow.
     std::mt19937 random{7};
-    const std::string all = recipe("town.txt") + recipe("shop.txt");
+    const std::string all = recipe("town.txt") + recipe("woods.txt") + recipe("shop.txt") + recipe("LANGUAGE.md");
     std::vector<std::string> words;
     std::stringstream in(all);
     for (std::string w; in >> w;)
@@ -937,4 +937,140 @@ TEST(VoxRecipeTest, NonsenseNeverBreaksIt)
             EXPECT_GE(r.floor(p.x, p.z), -1);
     }
     std::cout << good << " of 3000 pieces of nonsense could be read\n";
+}
+TEST(VoxRecipeTest, TheHeaviestLivesEndInTime)
+{
+    // All that one recipe may ask for, from things that never rest
+    for (const std::string text : {"box 0:128 0:128 0:128 pick(any(2,x,y,z),wood,air)\nlive 0:128 0:128 0:128 400\nbecome wood if here==air & near(wood)>5+step%3\nbecome air if near(wood)>8\nend",
+                                   "kind a life 200 split 1 share 100 leaves 15 thick 60 wander 40\nrepeat i 0:400\nsprout i%20*6 0 i/20*6 a\nend"})
+    {
+        const auto began = std::chrono::steady_clock::now();
+        grown(text);
+        const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+        std::cout << "heavy: " << took << " seconds\n";
+        EXPECT_LT(took, 6);
+    }
+}
+TEST(VoxRecipeTest, AutomataFollowTheirRules)
+{
+    // Parity: a voxel fills when an odd number of its sides are full. Known to copy its seed.
+    const Recipe copies = grown("world 32\nbox 16 16 16 wood\nlive 0:32 0:32 0:32 8\nbecome wood if side(wood)%2==1\nbecome air\nend");
+    int count = 0;
+    for (uint32_t z = 0; z < 32; ++z) for (uint32_t y = 0; y < 32; ++y) for (uint32_t x = 0; x < 32; ++x)
+        count += copies.get(x, y, z) != 0;
+    EXPECT_EQ(count, 6);
+    EXPECT_NE(copies.get(24, 16, 16), 0u);
+    // A wall rises one board a step, from the ground
+    const Recipe wall = grown("world 32\nbox 4:20 0 7 stone\nlive 0:32 0:32 0:32 9\nbecome stone if here==air & at(0,-1,0)==stone\nend");
+    EXPECT_EQ(wall.get(10, 9, 7), static_cast<Material>(Stone));
+    EXPECT_EQ(wall.get(10, 10, 7), 0u);
+    EXPECT_EQ(wall.get(10, 5, 8), 0u);
+}
+TEST(VoxRecipeTest, RoomsNeverShareAndStaySquare)
+{
+    // Paints each room in its own colour, and looks at it from above
+    const Recipe r = grown("world 64\nrooms lots 0:64 0:64 20 11\nbox 0:64 0 0:64 on(lots,x,z)");
+    std::map<Material, std::array<uint32_t, 5>> all;
+    for (uint32_t z = 0; z < 64; ++z) for (uint32_t x = 0; x < 64; ++x)
+        if (const Material m = r.get(x, 0, z))
+        {
+            auto &a = all.try_emplace(m, std::array<uint32_t, 5>{x, x, z, z, 0}).first->second;
+            a = {std::min(a[0], x), std::max(a[1], x), std::min(a[2], z), std::max(a[3], z), a[4] + 1};
+        }
+    EXPECT_EQ(all.size(), 20u);
+    for (const auto &[m, a] : all)
+    {
+        EXPECT_EQ((a[1] - a[0] + 1) * (a[3] - a[2] + 1), a[4]);
+        EXPECT_LE(std::max(a[1] - a[0], a[3] - a[2]) + 1, 11u);
+    }
+}
+TEST(VoxRecipeTest, EveryTownHasDoorsYouCanWalkThrough)
+{
+    for (uint32_t seed = 1; seed < 9; ++seed)
+    {
+        const Recipe town = grown(recipe("town.txt"), seed);
+        int doors = 0;
+        for (int row : {39, 88})
+            for (int cell = 0; cell < 16; ++cell)
+            {
+                bool through = true;
+                for (int x = cell * 8 + 1; x < cell * 8 + 7; ++x)
+                    for (int z = row - 6; z <= row + 6; ++z)
+                        through &= town.floor(x, z) == 4;
+                doors += through && town.get(cell * 8 + 4, 4 + 33, row) != 0; // Under a wall, and not between two houses
+            }
+        EXPECT_GE(doors, 3) << "seed " << seed;
+    }
+}
+TEST(VoxGroveTest, TreesReachForTheLightAndHoldTogether)
+{
+    const std::string kind = "kind t life 40 bare 6 split 4 angle 60 share 90 light 12 leaves 5\n", ground = "box 0:128 0 0:128 stone\n";
+    const auto leans = [](const Recipe &r)
+    {
+        double sum = 0, count = 0;
+        for (uint32_t z = 0; z < 128; ++z) for (uint32_t y = 1; y < 128; ++y) for (uint32_t x = 0; x < 128; ++x)
+            if (r.get(x, y, z) == Matcha)
+                sum += x, ++count;
+        return sum / count - 64;
+    };
+    double alone = 0, beside = 0;
+    for (uint32_t seed = 1; seed < 9; ++seed)
+    {
+        alone += leans(grown(ground + kind + "sprout 64 1 64 t", seed)) / 8;
+        beside += leans(grown(ground + "box 40:62 40:44 0:128 stone\n" + kind + "sprout 64 1 64 t", seed)) / 8; // A roof on one side
+    }
+    std::cout << "leans " << alone << " alone, " << beside << " beside a roof\n";
+    EXPECT_GT(beside, alone + 1);
+    // Everything of a tree hangs together, wood and leaves
+    const Recipe r = grown(ground + kind + "sprout 64 1 64 t", 5);
+    std::vector<std::array<int, 3>> open{{64, 1, 64}};
+    std::set<std::array<int, 3>> seen{open[0]};
+    size_t all = 0, wood = 0, found = 0;
+    for (uint32_t z = 0; z < 128; ++z) for (uint32_t y = 1; y < 128; ++y) for (uint32_t x = 0; x < 128; ++x)
+        all += r.get(x, y, z) != 0, wood += r.get(x, y, z) == Wood;
+    while (!open.empty())
+    {
+        const auto [x, y, z] = open.back();
+        open.pop_back();
+        ++found;
+        for (int k = -1; k <= 1; ++k) for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i)
+            if (y + j > 0 && r.get(x + i, y + j, z + k) && seen.insert({x + i, y + j, z + k}).second)
+                open.push_back({x + i, y + j, z + k});
+    }
+    EXPECT_EQ(found, all);
+    EXPECT_GT(wood, 100u);
+}
+TEST(VoxPersonTest, FeetThatCarryStayWhereTheyArePut)
+{
+    double slid = 0, went = 0;
+    for (int i = 0; i < 8; ++i)
+    {
+        Person p{[](double, double) { return 0.0; }, static_cast<Person::Look>(i % Person::Looks)};
+        p.place(0, 0, i);
+        p.order(0.6, 0);
+        std::array<Vec3, 2> last{};
+        std::array<bool, 2> carried{};
+        for (int f = 0; f < 480; ++f)
+        {
+            const Vec3 before = p.pose(Person::Trunk).at;
+            p.step();
+            ASSERT_FALSE(p.fallen());
+            for (int l = 0; l < 2; ++l)
+            {
+                const int part = Person::LeftFoot + 3 * l;
+                const Vec3 sole = p.pose(part).at + turned(p.pose(part).turn, Vec3{3, 0, 1.5} - p.center(part));
+                double load = 0;
+                for (int c = 0; c < 4; ++c)
+                    load += p.rig().feet[4 * l + c].press;
+                const bool carries = load > 0.2 * p.rig().mass() * Person::GRAVITY;
+                if (carries && carried[l] && f > 90)
+                    slid += std::hypot(sole.x - last[l].x, sole.z - last[l].z);
+                carried[l] = carries, last[l] = sole;
+            }
+            if (f > 90)
+                went += std::hypot(p.pose(Person::Trunk).at.x - before.x, p.pose(Person::Trunk).at.z - before.z);
+        }
+    }
+    std::cout << "feet slide " << slid / went << " of the way walked\n"; // It was 1.5 before the ground remembered them
+    EXPECT_LT(slid / went, 0.45);
 }

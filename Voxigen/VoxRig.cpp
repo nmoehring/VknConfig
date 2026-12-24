@@ -78,6 +78,9 @@ namespace voxigen
     {
         parts[0].at = at;
         parts[0].turn = turn;
+        for (auto *corners : {&feet, &rest})
+            for (Corner &c : *corners)
+                c.press = c.pressed = 0, c.holds = false;
         for (size_t i = 0; i < parts.size(); ++i)
         {
             Part &p = parts[i];
@@ -98,7 +101,7 @@ namespace voxigen
     void Rig::step(double frame, int substeps, bool lying)
     {
         for (Corner &c : feet)
-            c.press = 0;
+            c.pressed = c.press, c.press = 0;
         for (int i = 0; i < substeps; ++i)
             substep(frame / substeps, lying);
         for (Corner &c : feet)
@@ -114,7 +117,10 @@ namespace voxigen
         const Vec3 now = p.at + r;
         const double deep = ground(now.x, now.z) - now.y;
         if (deep <= 0)
+        {
+            c.holds = c.holds && deep > -0.06; // Rests are full of tiny hops
             return;
+        }
         const auto shove = [&](Vec3 n, double most, double far)
         {
             const Vec3 a = cross(r, n);
@@ -126,12 +132,16 @@ namespace voxigen
         };
         const double held = shove({0, 1, 0}, 1e30, std::min(deep, 40 * dt));
         c.press += held / (dt * dt);
+        // It holds on to the place where it touched down, and not only to where it was a moment ago,
+        // or it would creep. Pulled harder than friction can hold, it slides, and holds on again there.
+        if (!c.holds)
+            c.hold = p.oldAt + turned(p.oldTurn, corner - p.center), c.holds = true;
         r = turned(p.turn, corner - p.center);
-        Vec3 slid = p.at + r - (p.oldAt + turned(p.oldTurn, corner - p.center));
+        Vec3 slid = p.at + r - c.hold;
         slid.y = 0;
-        const double far = length(slid);
-        if (far > 1e-9)
-            shove(slid * (-1 / far), GRIP * held, far);
+        const double far = length(slid), most = GRIP * std::max(held, 0.5 * (held + c.pressed * dt * dt));
+        if (far > 1e-9 && shove(slid * (-1 / far), most, far) >= most)
+            c.hold = p.at + turned(p.turn, corner - p.center);
     }
 
     // Extended position-based dynamics: move everything as if it were loose, put right what that
@@ -199,7 +209,9 @@ namespace voxigen
             const double fast = length(off);
             if (fast < 1e-9)
                 continue;
-            const Vec3 n = off * (1 / fast), by = n * (std::min(fast * joints[i].damp * dt, fast) / (dot(n, ease(a, n)) + dot(n, ease(b, n))));
+            const Vec3 n = off * (1 / fast);
+            const double loose = dot(n, ease(a, n)) + dot(n, ease(b, n));
+            const Vec3 by = n * (std::min(fast * std::min(1.0, joints[i].damp * dt) / loose + std::min(fast * joints[i].drag, joints[i].strong) * dt, fast / loose));
             a.spin = a.spin + ease(a, by);
             b.spin = b.spin - ease(b, by);
         }

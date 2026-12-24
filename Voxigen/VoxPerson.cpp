@@ -117,8 +117,8 @@ namespace voxigen
             const int thigh = LeftThigh + 3 * l;
             const double z = 4 + (l ? HIP_WIDE : -HIP_WIDE);
             m_rig.joints[thigh] = {Trunk, {2.5, 0, z}, {1.5, 5, 1.5}, 900000, 6000000, 30};
-            m_rig.joints[thigh + 1] = {thigh, {1.5, 0, 1.5}, {1.5, 5, 1.5}, 800000, 6000000, 30};
-            m_rig.joints[thigh + 2] = {thigh + 1, {1.5, 0, 1.5}, {2, 2, 1.5}, 380000, 4000000, 30};
+            m_rig.joints[thigh + 1] = {thigh, {1.5, 0, 1.5}, {1.5, 5, 1.5}, 800000, 6000000, 30, {}, 40000};
+            m_rig.joints[thigh + 2] = {thigh + 1, {1.5, 0, 1.5}, {2, 2, 1.5}, 380000, 4000000, 30, {}, 40000};
             m_rig.joints[LeftArm + l] = {Trunk, {2.5, 9, l ? 9.0 : -1.0}, {1, 8, 1}, 60000, 150000, 14};
             for (int c = 0; c < 4; ++c)
                 m_rig.feet.push_back({thigh + 2, {c & 1 ? 6.0 : 0.0, 0, c & 2 ? 3.0 : 0.0}});
@@ -140,6 +140,7 @@ namespace voxigen
         m_going = m_turning = m_beat = m_shift = m_rested = m_arms = 0;
         m_stepping = false;
         m_press = {0.5, 0.5};
+        m_planted = {way, way};
         m_along = m_across = {};
         for (Rig::Joint &j : m_rig.joints)
             j.aim = {};
@@ -163,6 +164,15 @@ namespace voxigen
         const double actual = way();
         m_facing = actual + std::clamp(wrapped(m_facing + 2.0 * m_turning * FRAME - actual), -0.5, 0.5);
         const Quat facing = about(Y, -m_facing), home = back(facing);
+        // A foot that carries stays as it was put down, and the hip turns over it
+        std::array<Quat, 2> planted;
+        for (int l = 0; l < 2; ++l)
+        {
+            const Vec3 toe = turned(m_rig.parts[LeftFoot + 3 * l].turn, X);
+            if (m_press[l] < 0.1)
+                m_planted[l] = std::atan2(toe.z, toe.x);
+            planted[l] = about(Y, -m_planted[l]);
+        }
 
         // What they feel, as seen from the way they face
         const Vec3 up = turned(home, turned(trunk.turn, Y)), spin = turned(home, trunk.spin);
@@ -264,7 +274,7 @@ namespace voxigen
                 const double toZ = side * habit(7, 1.6, 1.0) + habit(8, 0.75, 0.4) * speed.z * swayTime;
                 const double reach = std::clamp(toX / (LEG + 1), -0.75, 0.8), wide = std::clamp((toZ - side * 0.0) / (LEG + 1) - side * HIP_WIDE / (LEG + 1), -0.7, 0.7);
                 const double t = smooth(u / habit(9, 0.75, 0.15)), lift = std::sin(PI * std::min(1.0, u / 0.9));
-                const double bend = habit(10, 0.85, 0.4) * lift + 0.08 + 0.35 * fix[2];
+                const double bend = habit(10, 1.25, 0.4) * lift + 0.08 + 0.35 * fix[2];
                 const double pitch = m_from[l] + (reach - m_from[l]) * t + 0.5 * std::max(0.0, bend) + 0.4 * fix[0];
                 const double out = m_fromOut[l] + (wide - m_fromOut[l]) * t + 0.3 * fix[1] * side;
                 const Quat leg = facing * about(X, -out) * about(Z, pitch);
@@ -281,7 +291,7 @@ namespace voxigen
                 // The sole rests flat. Pressing its front or its edge moves where the weight is.
                 const double along = std::clamp(habit(13, 0.10, 0.15) * (foot[l].x + 0.5 - catchX) / 3 + 0.25 * fix[3], -0.35, 0.35);
                 const double across = std::clamp(habit(14, 0.10, 0.15) * (catchZ - foot[l].z) / 2 + 0.25 * fix[4] * side, -0.3, 0.3);
-                sole = back(m_rig.parts[thigh + 1].turn) * facing * about(Z, along - push) * about(X, across);
+                sole = back(m_rig.parts[thigh + 1].turn) * planted[l] * about(Z, along - push) * about(X, across);
             }
         }
 

@@ -1,6 +1,7 @@
 #include "include/VoxRecipe.hpp"
 
 #include <algorithm>
+#include <tuple>
 #include <stdexcept>
 
 #include "include/VoxMaterial.hpp"
@@ -15,7 +16,7 @@ namespace voxigen
         {
             Number, X, Y, Z,
             Add, Subtract, Times, Divide, Rest, Less, More, LessSame, MoreSame, Same, Differs, And, Or, Not, Minus,
-            On, Pick, Least, Most, Size
+            On, Pick, Least, Most, Size, Edge, Any, Here, Near, Side, At, Moment
         };
 
         // Whole numbers that wrap instead of overflowing, so that every device agrees
@@ -30,9 +31,9 @@ namespace voxigen
         int32_t rest(int32_t a, int32_t b) { return b == 0 ? 0 : wrap(a - static_cast<int64_t>(down(a, b)) * b); }
 
         // Noise that follows the majority around it until it settles into blots
-        std::vector<bool> blots(uint32_t seed, int percent, int steps)
+        std::vector<uint8_t> blots(uint32_t seed, int percent, int steps)
         {
-            std::vector<bool> now(MAP * MAP), next(MAP * MAP);
+            std::vector<uint8_t> now(MAP * MAP), next(MAP * MAP);
             for (int i = 0; i < MAP * MAP; ++i)
             {
                 seed = seed * 1664525 + 1013904223;
@@ -54,10 +55,10 @@ namespace voxigen
             return now;
         }
         // One of the 256 elementary rules, each row growing from the one before
-        std::vector<bool> stripes(int rule)
+        std::vector<uint8_t> stripes(int rule)
         {
-            std::vector<bool> out(MAP * MAP);
-            out[MAP / 2] = true;
+            std::vector<uint8_t> out(MAP * MAP);
+            out[MAP / 2] = 1;
             for (int y = 1; y < MAP; ++y)
                 for (int x = 0; x < MAP; ++x)
                 {
@@ -67,7 +68,66 @@ namespace voxigen
             return out;
         }
 
-        const std::vector<std::string> VERBS{"world", "let", "grow", "rule", "origin", "box", "ball", "tube", "carve", "repeat", "make", "put", "end", "person", "stand", "walk", "grill"};
+        uint32_t mix(uint32_t h, uint32_t v)
+        {
+            h = (h ^ v) * 0x9E3779B1u;
+            return (h ^ (h >> 15)) * 0x85EBCA77u;
+        }
+        // Rooms spread from seeds, one side at a time, until they are wide enough or meet something
+        std::vector<uint8_t> rooms(uint32_t seed, std::vector<uint8_t> free, std::array<int, 4> in, int count, int widest)
+        {
+            struct Room { int x0, x1, z0, z1; };
+            std::vector<uint8_t> out(MAP * MAP);
+            std::vector<Room> all;
+            const auto next = [&] { seed = seed * 1664525 + 1013904223; return static_cast<int>(seed >> 14); };
+            const auto open = [&](int x0, int x1, int z0, int z1)
+            {
+                if (x0 < in[0] || z0 < in[2] || x1 > in[1] || z1 > in[3])
+                    return false;
+                for (int z = z0; z < z1; ++z)
+                    for (int x = x0; x < x1; ++x)
+                        if (!free[z * MAP + x] || out[z * MAP + x])
+                            return false;
+                return true;
+            };
+            const auto take = [&](int x0, int x1, int z0, int z1, int who)
+            {
+                for (int z = z0; z < z1; ++z)
+                    for (int x = x0; x < x1; ++x)
+                        out[z * MAP + x] = static_cast<uint8_t>(who);
+            };
+            for (int tries = 0; tries < 40 * count && static_cast<int>(all.size()) < count; ++tries)
+            {
+                const int x = in[0] + next() % std::max(1, in[1] - in[0]), z = in[2] + next() % std::max(1, in[3] - in[2]);
+                if (open(x, x + 1, z, z + 1))
+                    all.push_back({x, x + 1, z, z + 1}), take(x, x + 1, z, z + 1, static_cast<int>(all.size()));
+            }
+            for (bool grew = true; grew;)
+            {
+                grew = false;
+                for (size_t i = 0; i < all.size(); ++i)
+                    for (int k = 0, first = next() % 4; k < 4; ++k)
+                    {
+                        Room &r = all[i], w = r;
+                        const int way = (first + k) % 4;
+                        if ((way < 2 ? r.x1 - r.x0 : r.z1 - r.z0) >= widest)
+                            continue;
+                        if (way == 0) w = {r.x0 - 1, r.x0, r.z0, r.z1};
+                        if (way == 1) w = {r.x1, r.x1 + 1, r.z0, r.z1};
+                        if (way == 2) w = {r.x0, r.x1, r.z0 - 1, r.z0};
+                        if (way == 3) w = {r.x0, r.x1, r.z1, r.z1 + 1};
+                        if (!open(w.x0, w.x1, w.z0, w.z1))
+                            continue;
+                        take(w.x0, w.x1, w.z0, w.z1, static_cast<int>(i) + 1);
+                        r = {std::min(r.x0, w.x0), std::max(r.x1, w.x1), std::min(r.z0, w.z0), std::max(r.z1, w.z1)};
+                        grew = true;
+                        break;
+                    }
+            }
+            return out;
+        }
+
+        const std::vector<std::string> VERBS{"kind", "map", "sprout", "live", "become", "rooms", "here", "step", "world", "let", "grow", "rule", "origin", "box", "ball", "tube", "carve", "repeat", "make", "put", "end", "person", "stand", "walk", "grill"};
     }
 
     const std::vector<std::string> &Recipe::materials()
@@ -83,7 +143,7 @@ namespace voxigen
         return names;
     }
 
-    int32_t Recipe::run(const Code &code, int x, int y, int z, const std::vector<std::vector<bool>> &maps)
+    int32_t Recipe::run(const Code &code, const Where &w) const
     {
         std::array<int32_t, 64> stack; // The reader has checked that this is enough
         int top = 0;
@@ -93,9 +153,9 @@ namespace voxigen
             switch (op.code)
             {
             case Number: stack[top++] = op.value; break;
-            case X: stack[top++] = x; break;
-            case Y: stack[top++] = y; break;
-            case Z: stack[top++] = z; break;
+            case X: stack[top++] = w.x; break;
+            case Y: stack[top++] = w.y; break;
+            case Z: stack[top++] = w.z; break;
             case Add: two([](int64_t a, int64_t b) { return wrap(a + b); }); break;
             case Subtract: two([](int64_t a, int64_t b) { return wrap(a - b); }); break;
             case Times: two([](int64_t a, int64_t b) { return wrap(a * b); }); break;
@@ -114,7 +174,43 @@ namespace voxigen
             case Not: stack[top - 1] = !stack[top - 1]; break;
             case Minus: stack[top - 1] = wrap(-static_cast<int64_t>(stack[top - 1])); break;
             case Size: stack[top - 1] = stack[top - 1] < 0 ? wrap(-static_cast<int64_t>(stack[top - 1])) : stack[top - 1]; break;
-            case On: two([&](int a, int b) { return static_cast<int>(maps[op.value][(b & (MAP - 1)) * MAP + (a & (MAP - 1))]); }); break;
+            case On: two([&](int a, int b) { return static_cast<int>(m_maps[op.value][(b & (MAP - 1)) * MAP + (a & (MAP - 1))]); }); break;
+            case Edge: // How many of its four sides are another's
+                two([&](int a, int b)
+                {
+                    const std::vector<uint8_t> &m = m_maps[op.value];
+                    const auto of = [&](int i, int j) { return m[((b + j) & (MAP - 1)) * MAP + ((a + i) & (MAP - 1))]; };
+                    const int own = of(0, 0);
+                    return own ? (of(1, 0) != own) + (of(-1, 0) != own) + (of(0, 1) != own) + (of(0, -1) != own) : 0;
+                });
+                break;
+            case Any: // The same things always give the same chance
+            {
+                top -= op.value - 1;
+                uint32_t h = m_seed;
+                for (int i = 0; i < op.value - 1; ++i)
+                    h = mix(h, static_cast<uint32_t>(stack[top + i]));
+                stack[top - 1] = stack[top - 1] > 0 ? static_cast<int32_t>((h >> 7) % static_cast<uint32_t>(stack[top - 1])) : 0;
+                break;
+            }
+            case Here: stack[top++] = voxel(w.x + w.origin[0], w.y + w.origin[1], w.z + w.origin[2]); break;
+            case Moment: stack[top++] = w.moment; break;
+            case At:
+                top -= 2;
+                stack[top - 1] = voxel(w.x + w.origin[0] + std::clamp(stack[top - 1], -1, 1), w.y + w.origin[1] + std::clamp(stack[top], -1, 1), w.z + w.origin[2] + std::clamp(stack[top + 1], -1, 1));
+                break;
+            case Near: // How many of the 26 around it, or of the 6 at its sides, are this
+            case Side:
+            {
+                int sum = 0;
+                for (int k = -1; k <= 1; ++k)
+                    for (int j = -1; j <= 1; ++j)
+                        for (int i = -1; i <= 1; ++i)
+                            if (const int off = i * i + j * j + k * k; off && (op.code == Near || off == 1))
+                                sum += voxel(w.x + w.origin[0] + i, w.y + w.origin[1] + j, w.z + w.origin[2] + k) == stack[top - 1];
+                stack[top - 1] = sum;
+                break;
+            }
             case Pick: // Which one, and then what there is to pick from
             {
                 top -= op.value;
@@ -149,7 +245,7 @@ namespace voxigen
             {
                 r.m_line = static_cast<int>(i) + 1;
                 const std::string &verb = m_lines[i][0].text;
-                if (verb == "repeat" || verb == "make")
+                if (verb == "repeat" || verb == "make" || verb == "if" || verb == "live")
                     open.push_back(i);
                 if (verb == "end")
                 {
@@ -170,6 +266,7 @@ namespace voxigen
             for (size_t i = 0; i < materials.size(); ++i)
                 scope.names[materials[i]] = static_cast<int32_t>(i);
             block(0, m_lines.size(), scope, 0);
+            closeGrove();
         }
 
     private:
@@ -338,14 +435,14 @@ namespace voxigen
             {
                 ++m_at;
                 int32_t map = 0;
-                if (word == "on")
+                if (word == "on" || word == "edge")
                 {
                     const auto known = m_maps.find((*m_line)[m_at].text);
                     if (known == m_maps.end())
                         fail("Nothing called " + (*m_line)[m_at].text + " has been grown.");
                     map = known->second;
                     ++m_at;
-                    need(",", "on needs a map and two numbers, like on(worn, x, z).");
+                    need(",", word + " needs a map and two numbers, like " + word + "(worn, x, z).");
                 }
                 int count = 0;
                 const bool spaced = m_spaced;
@@ -355,18 +452,28 @@ namespace voxigen
                 while (eat(","));
                 m_spaced = spaced;
                 need(")", "A bracket is still open here.");
-                if (word == "on" && count == 2)
-                    return put(c, On, map, -1);
+                if ((word == "on" || word == "edge") && count == 2)
+                    return put(c, word == "on" ? On : Edge, map, -1);
+                if (word == "any")
+                    return put(c, Any, count, 1 - count);
+                if ((word == "near" || word == "side") && count == 1)
+                    return put(c, word == "near" ? Near : Side, 0, 0);
+                if (word == "at" && count == 3)
+                    return put(c, At, 0, -2);
                 if ((word == "min" || word == "max") && count == 2)
                     return put(c, word == "min" ? Least : Most, 0, -1);
                 if (word == "abs" && count == 1)
                     return put(c, Size, 0, 0);
                 if (word == "pick" && count > 1)
                     return put(c, Pick, count - 1, 1 - count);
-                fail(word == "on" || word == "min" || word == "max" || word == "abs" || word == "pick" ? word + " has the wrong number of things in it." : "I don't know how to work out " + word + "().");
+                fail(word == "on" || word == "edge" || word == "near" || word == "side" || word == "at" || word == "min" || word == "max" || word == "abs" || word == "pick" ? word + " has the wrong number of things in it." : "I don't know how to work out " + word + "().");
             }
             if (m_voxel && (word == "x" || word == "y" || word == "z"))
                 return put(c, static_cast<uint8_t>(word == "x" ? X : word == "y" ? Y : Z), 0, 1);
+            if (m_voxel && word == "here")
+                return put(c, Here, 0, 1);
+            if (m_voxel && word == "step")
+                return put(c, Moment, 0, 1);
             const auto known = m_scope->names.find(word);
             if (known == m_scope->names.end())
                 fail("I don't know what " + word + " is.");
@@ -384,7 +491,7 @@ namespace voxigen
         {
             const Code c = code(false);
             work(c.size());
-            return Recipe::run(c, 0, 0, 0, r.m_maps);
+            return r.run(c, {});
         }
         // A number for one voxel, or from:to, which doesn't include the last. Several stand side by
         // side on a line, so a minus with a space only before it starts the next one.
@@ -419,7 +526,7 @@ namespace voxigen
 
         void paint(std::array<int, 3> from, std::array<int, 3> to, const Scope &scope, bool carve, const Code &extra = {})
         {
-            Recipe::Step step;
+            Recipe::Step step{};
             step.origin = scope.origin;
             step.paint = carve ? Code{{Number, 0}} : code(true);
             if (eat("if"))
@@ -438,12 +545,50 @@ namespace voxigen
                 step.to[a] = std::clamp(to[a] + scope.origin[a], 0, static_cast<int>(r.m_size));
                 voxels *= static_cast<uint64_t>(std::max(0, step.to[a] - step.from[a]));
             }
+            closeGrove();
             work(voxels * (step.when.size() + (step.paint.size() > 1 ? step.paint.size() : 0) + 4) / 6);
             if (voxels == 0)
                 return;
             if (r.m_steps.size() >= Recipe::MOST_STEPS)
                 fail("This has too many steps.");
             r.m_steps.push_back(std::move(step));
+        }
+        // Plants that are sown one after the other grow together
+        void closeGrove()
+        {
+            if (!m_sown)
+                return;
+            m_sown = false;
+            int longest = 0;
+            for (const auto &p : r.m_plants.back())
+                longest = std::max(longest, p.genes.life + 1);
+            moments(Recipe::Step::Sprout, static_cast<int>(r.m_plants.size()) - 1, longest);
+        }
+        void moments(Recipe::Step::Kind kind, int which, int count)
+        {
+            if (r.m_steps.size() + static_cast<size_t>(count) > Recipe::MOST_STEPS)
+                fail("This has too many steps.");
+            for (int i = 0; i < count; ++i)
+            {
+                Recipe::Step step{};
+                step.kind = kind, step.which = which, step.moment = i;
+                r.m_steps.push_back(std::move(step));
+            }
+        }
+        void genes(Genes &g) // Words with a number each, in any order
+        {
+            static const std::vector<std::tuple<const char *, int Genes::*, int, int>> KNOWN{
+                {"wood", &Genes::wood, 0, 255}, {"leaf", &Genes::leaf, 0, 255}, {"life", &Genes::life, 1, 200}, {"bare", &Genes::bare, 1, 200}, {"split", &Genes::split, 1, 100},
+                {"angle", &Genes::angle, 0, 180}, {"around", &Genes::around, -360, 360}, {"share", &Genes::share, 0, 100}, {"up", &Genes::up, -40, 40},
+                {"light", &Genes::light, -40, 40}, {"wander", &Genes::wander, 0, 40}, {"leaves", &Genes::leaves, 0, 15}, {"thick", &Genes::thick, 5, 60}};
+            while ((*m_line)[m_at].kind != 'e')
+            {
+                const std::string name = word("the name of a gene, like life 60");
+                const auto known = std::find_if(KNOWN.begin(), KNOWN.end(), [&](const auto &k) { return name == std::get<0>(k); });
+                if (known == KNOWN.end())
+                    fail("Plants have no gene called " + name + ".");
+                g.*std::get<1>(*known) = std::clamp(number(), std::get<2>(*known), std::get<3>(*known));
+            }
         }
         static void push(Code &c, uint8_t op, int v = 0) { c.push_back({op, v}); }
         // (2x - a)^2, for round things. Twice the size, so that a middle can be between two voxels.
@@ -485,6 +630,59 @@ namespace voxigen
                         block(i + 1, m_ends[i], scope, deep + 1);
                     }
                     if (had) scope.names[name] = before; else scope.names.erase(name);
+                    i = m_ends[i];
+                    continue;
+                }
+                if (verb == "if")
+                {
+                    m_spaced = false;
+                    const bool so = number();
+                    done();
+                    if (so)
+                        block(i + 1, m_ends[i], scope, deep + 1);
+                    i = m_ends[i];
+                    continue;
+                }
+                if (verb == "live")
+                {
+                    Recipe::Life life;
+                    life.origin = scope.origin;
+                    m_spaced = true;
+                    for (int a = 0; a < 3; ++a)
+                    {
+                        range(life.from[a], life.to[a]);
+                        life.from[a] = std::clamp(life.from[a] + scope.origin[a], 0, static_cast<int>(r.m_size));
+                        life.to[a] = std::clamp(life.to[a] + scope.origin[a], life.from[a], static_cast<int>(r.m_size));
+                    }
+                    const int steps = std::clamp(number(), 0, 400);
+                    done();
+                    closeGrove();
+                    if (r.m_lives.size() >= 64)
+                        fail("That is more than 64 automata.");
+                    for (size_t j = i + 1; j < m_ends[i]; ++j)
+                    {
+                        r.m_line = static_cast<int>(j) + 1;
+                        m_line = &m_lines[j];
+                        m_at = 0;
+                        m_spaced = false;
+                        if ((*m_line)[0].kind == 'e')
+                            continue;
+                        if (word("a rule, like become wood if near(wood)==1") != "become")
+                            fail("Only rules go in here, like: become wood if near(wood)==1");
+                        Code what = code(true), when;
+                        if (eat("if"))
+                            when = code(true);
+                        done();
+                        work(what.size() + when.size());
+                        life.rules.emplace_back(std::move(what), std::move(when));
+                    }
+                    work(static_cast<uint64_t>(life.to[0] - life.from[0]) * (life.to[1] - life.from[1]) * (life.to[2] - life.from[2]));
+                    for (const auto &[what, when] : life.rules)
+                        for (const auto *c : {&what, &when})
+                            for (const auto &op : *c)
+                                life.restless |= op.code == Moment;
+                    r.m_lives.push_back(std::move(life));
+                    moments(Recipe::Step::Live, static_cast<int>(r.m_lives.size()) - 1, steps);
                     i = m_ends[i];
                     continue;
                 }
@@ -565,6 +763,70 @@ namespace voxigen
                 for (int a : {0, 2})
                     from[a] = at[a] - wide / 2, to[a] = at[a] + wide / 2 + 1;
                 paint(from, to, scope, false, round);
+            }
+            else if (verb == "map") // map walls edge(house, x, z)>0
+            {
+                const std::string name = newWord("a name for the map");
+                m_spaced = false;
+                const Code c = code(true);
+                work(MAP * MAP * c.size() / 6);
+                if (r.m_maps.size() >= 32)
+                    fail("That is more than 32 things grown.");
+                std::vector<uint8_t> out(MAP * MAP);
+                for (int z = 0; z < MAP; ++z)
+                    for (int x = 0; x < MAP; ++x)
+                        out[z * MAP + x] = static_cast<uint8_t>(std::clamp(r.run(c, {x, 0, z, {}, 0}), 0, 255));
+                r.m_maps.push_back(std::move(out));
+                m_maps[name] = static_cast<int32_t>(r.m_maps.size()) - 1;
+            }
+            else if (verb == "kind") // kind pine life 70 angle 80 ...
+            {
+                const std::string name = newWord("a name for a kind of plant");
+                Genes g;
+                g.wood = scope.names["wood"], g.leaf = scope.names["matcha"];
+                genes(g);
+                m_kinds[name] = g;
+            }
+            else if (verb == "sprout") // sprout x y z pine, and any genes of its own
+            {
+                Recipe::Plant p;
+                p.x = std::clamp(number() + scope.origin[0], -999, 999), p.y = std::clamp(number() + scope.origin[1], -999, 999), p.z = std::clamp(number() + scope.origin[2], -999, 999);
+                const std::string name = word("a kind of plant, like sprout 40 0 64 pine");
+                const auto known = m_kinds.find(name);
+                if (known == m_kinds.end())
+                    fail("There is no kind of plant called " + name + " yet. Say what it is like first: kind " + name + " life 60");
+                p.genes = known->second;
+                genes(p.genes);
+                if (!m_sown)
+                    r.m_plants.emplace_back(), m_sown = true;
+                if (++m_plants > 400)
+                    fail("That is more than 400 plants.");
+                work(150000);
+                r.m_plants.back().push_back(p);
+            }
+            else if (verb == "rooms") // rooms name x0:x1 z0:z1 count widest, and where they may be
+            {
+                const std::string name = newWord("a name for the plan");
+                std::array<int, 4> in{};
+                range(in[0], in[1]), range(in[2], in[3]);
+                for (int &v : in)
+                    v = std::clamp(v, 0, MAP);
+                const int count = std::clamp(number(), 0, 255), widest = std::clamp(number(), 1, MAP);
+                std::vector<uint8_t> free(MAP * MAP, 1);
+                m_spaced = false;
+                if (eat("if"))
+                {
+                    const Code c = code(true);
+                    work(MAP * MAP * c.size() / 6);
+                    for (int z = 0; z < MAP; ++z)
+                        for (int x = 0; x < MAP; ++x)
+                            free[z * MAP + x] = r.run(c, {x, 0, z, {}, 0}) != 0;
+                }
+                if (r.m_maps.size() >= 32)
+                    fail("That is more than 32 things grown.");
+                work(1500000);
+                r.m_maps.push_back(rooms(m_seed + static_cast<uint32_t>(r.m_maps.size()) * 7919, std::move(free), in, count, widest));
+                m_maps[name] = static_cast<int32_t>(r.m_maps.size()) - 1;
             }
             else if (verb == "world")
             {
@@ -658,6 +920,9 @@ namespace voxigen
         std::vector<size_t> m_ends;
         std::map<std::string, int32_t> m_maps;
         std::map<std::string, Shape> m_shapes;
+        std::map<std::string, Genes> m_kinds;
+        bool m_sown{false};
+        int m_plants{0};
         const std::vector<Token> *m_line{nullptr};
         const Scope *m_scope{nullptr};
         size_t m_at{0};
@@ -666,7 +931,7 @@ namespace voxigen
         bool m_voxel{false}, m_spaced{false};
     };
 
-    Recipe::Recipe(std::string_view text, uint32_t seed)
+    Recipe::Recipe(std::string_view text, uint32_t seed) : m_seed(seed)
     {
         try
         {
@@ -693,6 +958,25 @@ namespace voxigen
         for (; m_done < std::min(step, m_steps.size()); ++m_done)
         {
             const Step &s = m_steps[m_done];
+            if (s.kind == Step::Live)
+            {
+                live(m_lives[s.which], s.moment);
+                continue;
+            }
+            if (s.kind == Step::Sprout)
+            {
+                if (s.moment == 0)
+                {
+                    m_groves.emplace_back(static_cast<int>(m_size), mix(m_seed, static_cast<uint32_t>(s.which)));
+                    for (const Plant &p : m_plants[s.which])
+                        m_groves.back().plant(p.x, p.y, p.z, p.genes);
+                }
+                const int n = static_cast<int>(m_size);
+                const auto inside = [n](int x, int y, int z) { return x >= 0 && y >= 0 && z >= 0 && x < n && y < n && z < n; };
+                m_groves.back().grow([&](int x, int y, int z) { return inside(x, y, z) ? voxel(x, y, z) : -1; },
+                                     [&](int x, int y, int z, int m) { if (inside(x, y, z) && m < static_cast<int>(materials().size())) m_voxels[(static_cast<size_t>(z) * n + y) * n + x] = static_cast<uint8_t>(m); });
+                continue;
+            }
             const bool plain = s.paint.size() == 1 && s.paint[0].code == Number;
             const int most = static_cast<int>(materials().size());
             for (int z = s.from[2]; z < s.to[2]; ++z)
@@ -700,11 +984,77 @@ namespace voxigen
                     for (int x = s.from[0]; x < s.to[0]; ++x)
                     {
                         const int u = x - s.origin[0], v = y - s.origin[1], w = z - s.origin[2];
-                        if (!s.when.empty() && !run(s.when, u, v, w, m_maps))
+                        const Where at{u, v, w, s.origin, 0};
+                        if (!s.when.empty() && !run(s.when, at))
                             continue;
-                        const int m = plain ? s.paint[0].value : run(s.paint, u, v, w, m_maps);
+                        const int m = plain ? s.paint[0].value : run(s.paint, at);
                         m_voxels[(z * m_size + y) * m_size + x] = static_cast<uint8_t>(m >= 0 && m < most ? m : 0);
                     }
+        }
+    }
+
+    // Every voxel looks around, and then all of them change at once. Empty space far from anything
+    // is not asked, so nothing comes from nothing.
+    void Recipe::live(const Life &life, int moment)
+    {
+        const int n = static_cast<int>(m_size);
+        const auto open = [&](int at) // The voxels around this one, that have something next to them now
+        {
+            const int x = at % n, y = at / n % n, z = at / n / n;
+            for (int k = std::max(z - 1, life.from[2]); k <= std::min(z + 1, life.to[2] - 1); ++k)
+                for (int j = std::max(y - 1, life.from[1]); j <= std::min(y + 1, life.to[1] - 1); ++j)
+                    for (int i = std::max(x - 1, life.from[0]); i <= std::min(x + 1, life.to[0] - 1); ++i)
+                        if (uint8_t &seen = m_seen[(k * n + j) * n + i]; !seen)
+                            seen = 1, m_close.push_back((k * n + j) * n + i);
+        };
+        if (moment == 0)
+        {
+            m_close.clear();
+            m_seen.assign(m_voxels.size(), 0);
+            for (int z = std::max(0, life.from[2] - 1); z < std::min(n, life.to[2] + 1); ++z)
+                for (int y = std::max(0, life.from[1] - 1); y < std::min(n, life.to[1] + 1); ++y)
+                    for (int x = std::max(0, life.from[0] - 1); x < std::min(n, life.to[0] + 1); ++x)
+                        if (m_voxels[(z * n + y) * n + x])
+                            open((z * n + y) * n + x);
+        }
+        else if (!life.restless)
+        { // The rules only feel what is next to them. Where nothing has changed, nothing will.
+            for (int at : m_close)
+                m_seen[at] = 0;
+            m_close.clear();
+            for (int at : m_changed)
+                open(at);
+        }
+        std::vector<std::pair<int, uint8_t>> changes;
+        for (int at : m_close)
+        {
+            const Where w{at % n - life.origin[0], at / n % n - life.origin[1], at / n / n - life.origin[2], life.origin, moment};
+            for (const auto &[what, when] : life.rules)
+            {
+                m_life -= static_cast<int64_t>(when.size() + 2);
+                for (const Op &op : when)
+                    m_life -= op.code == Near || op.code == Side ? 25 : 0;
+                if (!when.empty() && !run(when, w))
+                    continue;
+                const int m = run(what, w);
+                const auto become = static_cast<uint8_t>(m >= 0 && m < static_cast<int>(materials().size()) ? m : 0);
+                if (become != m_voxels[at])
+                    changes.emplace_back(at, become);
+                break;
+            }
+            if (m_life < 0) // It has used up what one place may ask for, and stays as it is
+            {
+                m_changed.clear();
+                return;
+            }
+        }
+        m_changed.clear();
+        for (const auto &[at, m] : changes)
+        {
+            m_voxels[at] = m;
+            m_changed.push_back(at);
+            if (m && life.restless)
+                open(at);
         }
     }
 

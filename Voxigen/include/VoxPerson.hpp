@@ -76,6 +76,7 @@ namespace voxigen
         double m_facing{0}, m_beat{0}, m_favourite{1}, m_shift{0}, m_rested{0}, m_stay{4}, m_effort{0}, m_arms{0};
         bool m_stepping{false};
         std::array<double, 2> m_press{}, m_along{}, m_across{}; // Weight on each foot, and where on it
+        std::array<double, 2> m_planted{};                      // The way each foot pointed when it was put down
         std::array<double, 2> m_from{}, m_fromOut{};            // Where a leg began its swing
     };
 }
