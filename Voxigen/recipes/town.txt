@@ -1,0 +1,105 @@
+name Dry Gulch
+# One street, a saloon, and more hats than work.
+world 128
+grow dust 44 3
+grow scrub 38 21
+rule blanket 90
+origin 0 4 0            # Heights are from the ground
+
+# --- the ground, and the ruts of many wagons
+box 0:128 -4:0 0:128 wood
+box 0:128 -1 0:128 crystal2
+box 0:128 -1 0:128 crystal1 if on(dust,x,z)
+box 0:128 -1 0:128 wood if (abs(z-58)<2 | abs(z-70)<2) & on(scrub,x*2,z)
+
+# A house: how wide, how tall, what of, and which side its front is on.
+# 0 has its front at the far end of z, 1 at the near end.
+make house w t m s
+  let f pick(s, 33, 0)
+  let b pick(s, 34, -9)
+  box 0:w -1 0:34 chocolate
+  box 0:w 0:t 0:34 pick(y%5==4, m, chocolate) if x==0 | x==w-1 | z==0 | z==33
+  box 0:w t-5:t-3 0:34 wood                        # Its roof
+  box 0:w t:t+7 f m                                # A front that says more than the house
+  box 0:w t+7 f cream
+  box w/2-7:w/2+7 0:32 f cream                     # The door
+  carve w/2-6:w/2+6 0:31 f
+  repeat i 0:2                                     # Two windows
+    let q 4+i*(w/2+4)
+    box q:q+w/2-12 13:28 f cream
+    carve q+1:q+w/2-13 14:27 f
+  end
+  box 0:w -1 b:b+9 wood                            # A porch to sit on
+  box 0:w 33 b:b+9 pick((x/3)%2, wood, chocolate)
+  repeat p 0:3
+    box p*(w-1)/2 0:33 pick(s, b+8, b) chocolate
+  end
+end
+
+put house  14 0 6   40 44 berry 0      # The saloon
+put house  60 0 6   30 38 mint 0       # The bank
+put house  96 0 6   28 42 cream 0      # The hotel
+put house  12 0 88  32 40 teal 1       # The sheriff
+put house  52 0 88  36 46 amber 1      # The store
+put house  94 0 88  30 38 rose 1       # The undertaker
+
+# --- signs, woven by a rule
+box 20:48 46:50 40 pick(on(blanket, x+30, 49-y), butter, ink)
+box 58:82 48:52 87 pick(on(blanket, x-6, 51-y), cream, berry)
+
+# --- inside the saloon: the bar, its bottles, and round tables
+box 18:50 0:12 11:14 chocolate
+box 17:51 12 10:15 wood
+repeat k 0:8
+  tube 20+k*4 16:20 8 0 pick(k%4, matcha, glass, berry, amber)
+end
+box 18:50 15 7:10 wood
+make table
+  tube 0 0:8 0 1 chocolate
+  tube 0 8 0 9 wood
+end
+put table 24 0 26
+put table 44 0 26
+
+# --- the street
+make rail
+  box 0 0:9 0 chocolate
+  box 13 0:9 0 chocolate
+  box 0:14 7 0 wood
+end
+put rail 66 0 52
+put rail 30 0 76
+put rail 98 0 76
+make barrel
+  tube 0 0:9 0 5 pick(y%4==1, wood, steel)
+end
+put barrel 57 0 51
+put barrel 58 0 45
+put barrel 48 0 82
+make cactus h
+  box 0:3 0:h 0:3 matcha
+  box -5:0 h/2:h/2+2 0:2 matcha
+  box -5:-3 h/2:h-4 0:2 matcha
+  box 3:7 h/3:h/3+2 1:3 matcha
+  box 5:7 h/3:h-8 1:3 matcha
+end
+put cactus 6 0 30  22
+put cactus 120 0 50  26
+put cactus 5 0 96  16
+
+# --- the water tower at the end of the street
+repeat i 0:2
+  repeat j 0:2
+    box 108+i*13 0:34 57+j*13 wood
+  end
+end
+tube 115 34:50 64 17 pick(y%6==0, wood, steel)
+tube 115 50:52 64 19 chocolate
+tube 115 52:55 64 11 chocolate
+
+# --- who is here
+walk 8 64
+person cowboy 46 60  24:100 54:74
+person cowboy 74 70  24:100 54:74
+person cowboy 34 20  24:46 17:22
+person trucker 92 62  24:100 54:74

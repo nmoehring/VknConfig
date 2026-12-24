@@ -35,6 +35,7 @@ namespace voxigen
             Manager,
             Trucker,
             Student,
+            Cowboy,
             Looks
         };
         static constexpr double GRAVITY = 140, FRAME = 1.0 / 60, PACE = 17; ///< PACE is the speed when told to go at 1

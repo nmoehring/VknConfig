@@ -1,0 +1,90 @@
+# Recipes
+
+A recipe is a short text that a whole place is grown from. The same text and the same seed grow
+the same place on every device, voxel for voxel. Anyone can write one, by hand or by thinking of
+one and letting someone else write it down.
+
+Each line is one step. Later lines paint over earlier ones. Everything after a `#` is a note.
+Small and capital letters are the same.
+
+## Where things are
+
+`x` goes away from you, `y` goes up, `z` goes to your right. All numbers are whole. A voxel is about
+6 cm: people are 28 tall, and to walk through a door they need it 31 tall and 9 wide.
+
+    name Burger shop          what it is called
+    world 128                 how many voxels wide it is: 16, 32, 64 or 128
+    origin 0 4 0              count from here from now on, so that y 0 can be the floor
+
+## Painting
+
+A place is `from:to`, which leaves out the last one, so `0:4` is 0, 1, 2, 3. One number is one voxel.
+
+    box 0:128 0:4 0:128 wood                         x, y, z, and what it is made of
+    carve 10:20 0:31 5                               makes it empty again
+    ball 40 20 40 9                                  its middle, and how wide it is
+    tube 40 0:12 40 9 steel                          a standing one: x, from:to, z, how wide
+    box 0:128 3 0:128 stone if x%8==0 | z%8==0       only the voxels where this is so
+    box 0:9 0:9 0:9 pick((x+z)%2, cream, red)        a different material for each voxel
+
+Materials: air amber butter berry rose teal mint cream icing red plate ink matcha chocolate stone
+paper crystal1 to crystal7 (yellow, orange, coral, pink, purple, blue, teal) skin hair denim steel wood glass
+
+## Numbers
+
+`+ - * / %` with division always rounding down, `< > <= >= == !=`, `&` and, `|` or, `!` not, brackets,
+`min(a,b)`, `max(a,b)`, `abs(a)`, `pick(which, a, b, c...)`, which counts from 0 and starts again at the end.
+Inside a painting step, `x y z` are the voxel being painted, counted from the origin.
+Several numbers on a line are apart by spaces, so write `5-w` or `(5 - w)` to take away: ` -w` starts a new number.
+
+    let tall 34 + h*37%29     a name for a number. seed is one that is always there.
+
+## Things that grow
+
+    grow dust 44              blots: noise, 44% full, that follows its neighbours until it settles
+    grow dust 44 3 6          the same with its own number (3), so it differs from others, for 6 steps
+    rule cloth 90             one of the 256 elementary automata, a row at a time
+
+Both are flat, 128 by 128, and start again at their edges. Use them with `on(dust, x, z)`. This is what
+makes a place look old, worn, lived in. Every seed grows different blots.
+
+## Again and again
+
+    repeat i 0:5              does the lines up to its end with i as 0, 1, 2, 3, 4
+      box i*20 0:9 4 wood
+    end
+    make table w              a shape, with any numbers it needs. Its own middle or corner is 0 0 0.
+      tube 0 0:8 0 1 chocolate
+      tube 0 8 0 w wood
+    end
+    put table 24 0 26  9      puts one there: x y z, then its numbers. Shapes must be made first.
+
+## Being there
+
+    walk 8 64 0               you start at x z, facing this way in degrees (0 is along x), and can walk
+    stand 4 30 64 0           or you stay at x y z, and only look around. y is the height of your eyes.
+                              Without either, you walk in from the middle of the near side.
+    person cowboy 46 60       someone at x z: manager, trucker, student or cowboy. Up to 8.
+    person cowboy 46 60  24:100 54:74       and where they may go, x and z. Keep it clear of furniture.
+    grill 23 15 65            a hot plate with patties on it, on top of what is at x y z
+
+You and they can step up 3 voxels. Leave 31 voxels of room above any floor.
+
+## Limits
+
+24,000 characters, 20,000 steps, 32 things grown, 8 people, and an end to how much work a recipe can
+ask for. It can't do anything but fill its own cube.
+
+## A whole one
+
+    name Pond
+    world 64
+    grow reeds 47
+    origin 0 6 0
+    box 0:64 -6:0 0:64 matcha
+    ball 32 0 32 31 wood
+    ball 32 0 32 27 glass
+    carve 0:64 0:20 0:64
+    repeat i 0:40
+      box i*23%64 0:3+i*7%5 i*37%64 mint if on(reeds,x,z)
+    end

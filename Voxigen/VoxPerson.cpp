@@ -30,7 +30,7 @@ namespace voxigen
 
     VoxDag Person::growPart(int part, Look look)
     {
-        const Material shirt = look == Manager ? Paper : look == Trucker ? SeedCube : BottomLight;
+        const Material shirt = look == Manager ? Paper : look == Trucker ? SeedCube : look == Cowboy ? TopDark : BottomLight;
         const Material sleeve = look == Trucker ? static_cast<Material>(MiddleDark) : shirt, hair = look == Student ? TopDark : Hair;
         const Material trousers = look == Manager ? static_cast<Material>(Ink) : Denim;
         VoxDag tree{4};
@@ -72,6 +72,13 @@ namespace voxigen
                     return y == 7 ? SeedCube : Cream;
                 if (look == Trucker && ((y == 7 && x < 6 && z > 0 && z < 6) || (y == 6 && x > 6 && x < 9 && z > 0 && z < 6)))
                     return Matcha;
+                if (look == Cowboy) // His hat is hollow, or he would be top-heavy and fall over
+                {
+                    const bool brim = y == 7 && x < 9 && z < 7 && !((x == 0 || x == 8) && (z == 0 || z == 6)) && (x < 2 || x > 4 || z < 2 || z > 4);
+                    const bool side = (x == 1 || x == 5 || z == 1 || z == 5) && y < 10, top = y == 10 && z != 3, dent = y == 9 && z == 3;
+                    if (brim || (x > 0 && x < 6 && z > 0 && z < 6 && y > 7 && (side || top || dent)))
+                        return y == 8 ? Cream : MiddleLight;
+                }
                 if (look == Student && y == 7 && x < 5 && z > 0 && z < 6)
                     return TopLight;
                 return 0;
@@ -88,6 +95,8 @@ namespace voxigen
                 return y == 9 ? static_cast<Material>(Paper) : static_cast<Material>(SeedCube); // His tie
             if (look == Trucker && (y + z) % 4 == 0)
                 return MiddleDark;
+            if (look == Cowboy && (z < 2 || z > 5 || x == 0)) // A waistcoat
+                return Hair;
             if (look == Student && (y == 5 || y == 6))
                 return Cream;
             return x > 0 && x < 4 && z > 0 && z < 7 ? static_cast<Material>(Skin) : shirt;

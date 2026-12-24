@@ -1,3 +1,8 @@
+#include <string>
+#include <iostream>
+#include <chrono>
+#include <sstream>
+#include <fstream>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -14,7 +19,8 @@
 #include "../Voxigen/include/VoxSculpt.hpp"
 #include "../Voxigen/include/VoxMaterial.hpp"
 #include "../Voxigen/include/VoxPerson.hpp"
-#include "../Voxigen/include/VoxShop.hpp"
+#include "../Voxigen/include/VoxRecipe.hpp"
+#include "../Voxigen/include/VoxMaterial.hpp"
 #include "../Voxigen/include/VoxWalker.hpp"
 
 using namespace voxigen;
@@ -766,15 +772,169 @@ TEST(VoxPersonTest, WalksAndCatchesThemselvesByReflex)
     EXPECT_GT(far / std::max(1, with), 20);
 }
 
-TEST(VoxShopTest, HasRoomToWalkBehindTheCounterAndGrowsTheSameFromASeed)
+// --- Recipes: places grown from a short text
+
+static std::string recipe(const std::string &name)
 {
-    const VoxDag shop = Shop::grow(3), again = Shop::grow(3), other = Shop::grow(4);
-    EXPECT_EQ(shop.flatten(), again.flatten());
-    EXPECT_NE(shop.flatten(), other.flatten());
-    for (uint32_t x = 32; x < 46; ++x)
-        for (uint32_t z = 14; z < 112; ++z)
+    const std::string here = __FILE__;
+    std::ifstream file(here.substr(0, here.find_last_of("/\\") + 1) + "../Voxigen/recipes/" + name);
+    std::stringstream text;
+    text << file.rdbuf();
+    return text.str();
+}
+static Recipe grown(const std::string &text, uint32_t seed = 3)
+{
+    Recipe r(text, seed);
+    EXPECT_TRUE(r.good()) << "line " << r.line() << ": " << r.error();
+    r.grow(r.steps());
+    return r;
+}
+static std::string wrong(const std::string &text) // "line: why"
+{
+    const Recipe r(text, 1);
+    return r.good() ? "" : std::to_string(r.line()) + ": " + r.error();
+}
+
+TEST(VoxRecipeTest, GrowsTheSameShopThatWasOnceWrittenByHand)
+{
+    // The sum was taken from the shop as it was in C++, from seed 3
+    uint64_t sum = 1469598103934665603u;
+    const Recipe shop = grown(recipe("shop.txt"));
+    for (uint32_t z = 0; z < 128; ++z)
+        for (uint32_t y = 0; y < 128; ++y)
+            for (uint32_t x = 0; x < 128; ++x)
+                sum = (sum ^ shop.get(x, y, z)) * 1099511628211u;
+    EXPECT_EQ(sum, 350775346007759490u);
+}
+TEST(VoxRecipeTest, PlacesHaveRoomForThePeopleInThem)
+{
+    for (const char *name : {"shop.txt", "town.txt"})
+        for (uint32_t seed : {1u, 5u, 99u})
         {
-            EXPECT_NE(shop.get(x, Shop::FLOOR - 1, z), 0u);
-            EXPECT_EQ(shop.get(x, Shop::FLOOR + 5, z), 0u);
+            const Recipe place = grown(recipe(name), seed);
+            EXPECT_FALSE(place.people().empty());
+            for (const auto &p : place.people())
+                for (int x = p.fromX; x < p.toX; ++x)
+                    for (int z = p.fromZ; z < p.toZ; ++z)
+                        ASSERT_EQ(place.floor(x, z), 4) << name << " at " << x << ", " << z;
         }
+}
+TEST(VoxRecipeTest, GrowingInPiecesGivesTheSame)
+{
+    const Recipe whole = grown(recipe("town.txt"));
+    Recipe pieces(recipe("town.txt"), 3);
+    for (size_t i = 0; i <= pieces.steps(); i += 7)
+        pieces.grow(i);
+    pieces.grow(pieces.steps());
+    EXPECT_EQ(whole.tree().flatten(), pieces.tree().flatten());
+    EXPECT_NE(whole.tree().flatten(), grown(recipe("town.txt"), 4).tree().flatten());
+}
+TEST(VoxRecipeTest, TheGuideTellsTheTruth)
+{
+    const std::string guide = recipe("LANGUAGE.md");
+    grown(guide.substr(guide.find("## A whole one") + 15));
+    for (const std::string &name : Recipe::materials())
+        if (name.rfind("crystal", 0) != 0)
+            EXPECT_NE(guide.find(name), std::string::npos) << name;
+    for (const std::string &name : Recipe::looks())
+        EXPECT_NE(guide.find(name), std::string::npos) << name;
+}
+TEST(VoxRecipeTest, WorksThingsOutTheUsualWay)
+{
+    const auto at = [](const std::string &what) { return grown("world 16\nbox 5 7 9 " + what).get(5, 7, 9); };
+    EXPECT_EQ(at("1+2*3"), 7u);
+    EXPECT_EQ(at("(1+2)*3"), 9u);
+    EXPECT_EQ(at("9-2-3"), 4u);
+    EXPECT_EQ(at("-7/2+8"), 4u); // Down, not towards 0
+    EXPECT_EQ(at("-7%5"), 3u);
+    EXPECT_EQ(at("4/0"), 0u);
+    EXPECT_EQ(at("x+z-y"), 7u);
+    EXPECT_EQ(at("1<2 & 3>=3 | 0"), 1u);
+    EXPECT_EQ(at("pick(5, amber, butter, berry)"), 3u);
+    EXPECT_EQ(at("pick(-1, 7, 8, 9)"), 9u);
+    EXPECT_EQ(at("min(3, 9) + abs(-4) - max(1, 2)"), 5u);
+    EXPECT_EQ(at("1000"), 0u); // No such material
+    EXPECT_EQ(grown("world 16\nlet a 9\nbox a-3 (a - 2) 5 red").get(6, 7, 5), static_cast<Material>(SeedCube));
+    EXPECT_EQ(grown("world 16\norigin 4 4 4\nbox 1 -2 -3 red").get(5, 2, 1), static_cast<Material>(SeedCube));
+}
+TEST(VoxRecipeTest, RoundThingsAreAsWideAsTheySay)
+{
+    for (int wide = 1; wide <= 9; ++wide)
+    {
+        const Recipe r = grown("world 32\nball 16 16 16 " + std::to_string(wide) + " red");
+        int across = 0;
+        for (uint32_t x = 0; x < 32; ++x)
+            across += r.get(x, 16 - (wide % 2 == 0), 16) != 0;
+        EXPECT_EQ(across, wide);
+    }
+}
+TEST(VoxRecipeTest, SaysWhatIsWrongAndWhere)
+{
+    EXPECT_EQ(wrong("box 0:4 0:4 0:4 red\nbix 0"), "2: I don't know how to bix.");
+    EXPECT_EQ(wrong("box 0:4 0:4 0:4 rde"), "1: I don't know what rde is.");
+    EXPECT_EQ(wrong("box 0:4 0:4 0:4"), "1: Something is missing at the end of this line.");
+    EXPECT_EQ(wrong("\nrepeat i 0:4\nbox i 0 0 red"), "2: This repeat needs an end.");
+    EXPECT_EQ(wrong("end"), "1: This end has nothing to end.");
+    EXPECT_EQ(wrong("put tree 0 0 0"), "1: No shape called tree has been made yet.");
+    EXPECT_EQ(wrong("box 0 0 0 (1+2"), "1: A bracket is still open here.");
+    EXPECT_EQ(wrong("let red 5"), "1: red already means something. Choose another name.");
+    EXPECT_NE(wrong(""), "");
+}
+TEST(VoxRecipeTest, StopsWhatWouldNeverEnd)
+{
+    using Clock = std::chrono::steady_clock;
+    std::string deep = "box 0 0 0 ", nest;
+    for (int i = 0; i < 5000; ++i)
+        deep += "(";
+    for (int i = 0; i < 10; ++i)
+        nest += "repeat a" + std::to_string(i) + " 0:99999\n";
+    nest += "box 0 0 0 red\n";
+    for (int i = 0; i < 10; ++i)
+        nest += "end\n";
+    std::string heavy;
+    for (int i = 0; i < 500; ++i)
+        heavy += "box 0:128 0:128 0:128 x*y*z+x*y*z\n";
+    for (const std::string &text : {std::string("make a\nput a 0 0 0\nput a 0 0 0\nput a 0 0 0\nput a 0 0 0\nput a 0 0 0\nend\nput a 0 0 0"),
+                                    std::string("repeat i 0:99999\nend\nrepeat i 0:99999\nrepeat j 0:99999\nend\nend"), nest, deep, heavy, std::string(30000, 'x'),
+                                    std::string("repeat i 0:99999\ngrow a 50 1 40\nend")})
+    {
+        const auto began = Clock::now();
+        EXPECT_NE(wrong(text), "");
+        EXPECT_LT(std::chrono::duration<double>(Clock::now() - began).count(), 3);
+    }
+}
+TEST(VoxRecipeTest, NonsenseNeverBreaksIt)
+{
+    // Pieces of real recipes in the wrong order. Most can't be read. Those that can must grow.
+    std::mt19937 random{7};
+    const std::string all = recipe("town.txt") + recipe("shop.txt");
+    std::vector<std::string> words;
+    std::stringstream in(all);
+    for (std::string w; in >> w;)
+        words.push_back(w);
+    std::vector<std::string> lines;
+    std::stringstream again(all);
+    for (std::string l; std::getline(again, l);)
+        lines.push_back(l);
+    int good = 0;
+    for (int i = 0; i < 3000; ++i)
+    {
+        std::string text = "world 16\n";
+        for (int l = random() % 12; l >= 0; --l)
+        {
+            std::string line = lines[random() % lines.size()];
+            for (int n = random() % 3; n > 0 && !line.empty(); --n)
+                if (random() % 2)
+                    line[random() % line.size()] = "0123456789-+*/%()<>&|!,:= xyzaoif\t#"[random() % 35];
+                else
+                    line += " " + words[random() % words.size()];
+            text += line + "\n";
+        }
+        Recipe r(text, i);
+        r.grow(r.steps());
+        good += r.good();
+        for (const auto &p : r.people())
+            EXPECT_GE(r.floor(p.x, p.z), -1);
+    }
+    std::cout << good << " of 3000 pieces of nonsense could be read\n";
 }
