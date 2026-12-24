@@ -488,6 +488,76 @@ namespace voxigen
             return std::numeric_limits<double>::quiet_NaN();
         }
 
+        std::string show(const Link &p, bool raised);
+
+        // Side by side, with a sign between only where two would run together
+        std::string showProduct(const std::vector<Link> &parts, bool raised)
+        {
+            std::string out;
+            for (const Link &p : parts)
+            {
+                const std::string next = p->kind == Part::Sum ? "(" + show(p, raised) + ")" : show(p, raised);
+                if (!out.empty() && (std::isdigit(static_cast<unsigned char>(next[0])) || next[0] == '-'))
+                    out += "*";
+                out += next;
+            }
+            return out.empty() ? "1" : out;
+        }
+
+        // raised: inside an exponent, where fractions are allowed
+        std::string show(const Link &p, bool raised)
+        {
+            switch (p->kind)
+            {
+            case Part::Variable:
+                return p->text;
+            case Part::Log:
+                return "log(" + show(p->parts[0], raised) + ")";
+            case Part::Integral:
+                return std::string("S") + p->name + "(" + show(p->parts[0], raised) + ")";
+            case Part::Sum:
+            {
+                std::string out;
+                for (const Link &q : p->parts)
+                    out += (out.empty() ? "" : "+") + show(q, raised);
+                return out;
+            }
+            case Part::Power:
+            {
+                const Link &base = p->parts[0];
+                const bool bare = simple(base) && !(base->kind == Part::Number && base->number.top < 0);
+                if (raised && p->parts[1]->kind == Part::Number && p->parts[1]->number.top < 0)
+                    break; // Something divided, as below
+                return (bare ? show(base, raised) : "(" + show(base, raised) + ")") + "^(" + show(p->parts[1], true) + ")";
+            }
+            default:
+                break;
+            }
+            if (p->kind == Part::Number && p->number.under == 1)
+                return std::to_string(p->number.top);
+
+            // A fraction or a product, sorted into what multiplies and what divides
+            const std::vector<Link> parts = p->kind == Part::Product ? p->parts : std::vector<Link>{p};
+            std::vector<Link> over, under;
+            bool negative{false};
+            for (const Link &q : parts)
+                if (q->kind == Part::Number)
+                {
+                    const Ratio n = q->number;
+                    negative = n.top < 0;
+                    if (std::abs(n.top) != 1 || (n.under == 1 && parts.size() == 1))
+                        over.push_back(number(std::abs(n.top)));
+                    if (n.under != 1)
+                        (raised ? under : over).push_back(raised ? number(n.under) : finish({Part::Power, {}, 0, {number(n.under), number(-1)}}));
+                }
+                else if (raised && q->kind == Part::Power && q->parts[1]->kind == Part::Number && q->parts[1]->number.top < 0)
+                    under.push_back(raise(q->parts[0], number(Ratio{-q->parts[1]->number.top, q->parts[1]->number.under})));
+                else
+                    over.push_back(q);
+            const std::string top = showProduct(over, raised);
+            return (negative ? "-" : "") + (under.empty() ? top : "[" + top + "|" + showProduct(under, raised) + "]");
+        }
+
         // Reading: a sum of products of powers of atoms
         struct Reader
         {
@@ -516,7 +586,7 @@ namespace voxigen
                 --deep;
                 return add(terms);
             }
-            bool starts() const { return std::isdigit(static_cast<unsigned char>(this->now())) || std::string("xz(lS").find(this->now()) != std::string::npos; }
+            bool starts() const { return std::isdigit(static_cast<unsigned char>(this->now())) || std::string("xz(l[S").find(this->now()) != std::string::npos; }
             Link product()
             {
                 std::vector<Link> factors{this->power()};
@@ -546,6 +616,16 @@ namespace voxigen
             {
                 if (this->eat('('))
                     return this->close(this->sum());
+                if (this->eat('['))
+                {
+                    const Link over = this->sum();
+                    if (!this->eat('|'))
+                        this->fail();
+                    const Link under = this->sum();
+                    if (!this->eat(']'))
+                        this->fail();
+                    return multiply({over, inverse(under)});
+                }
                 if (this->eat('x'))
                     return variable('x');
                 if (this->eat('z'))
@@ -604,6 +684,7 @@ namespace voxigen
     }
 
     std::string Algebra::write() const { return m_part->text; }
+    std::string Algebra::show() const { return voxigen::show(m_part, false); }
     Algebra Algebra::derivative(char by) const { return Algebra{derive(m_part, by)}; }
     Algebra Algebra::integral(char by) const { return Algebra{integrate(m_part, by, 0)}; }
     double Algebra::at(double x, double z) const { return evaluate(m_part, x, z); }

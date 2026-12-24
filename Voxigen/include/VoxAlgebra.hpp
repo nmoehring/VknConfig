@@ -8,6 +8,9 @@
  *     x + -1        x 2^-1        x^(2^-1)
  * Integrals can bring in log(...), and one that has no answer in this language stays an integral.
  *
+ * The one exception is for the eye. Roots are easier to read as fractions, so inside an exponent
+ * [a|b] stands for a over b. It means a b^-1, and can be read anywhere.
+ *
  * As text, x^2 is a power and numbers may start with the sign '-'. Things side by side are
  * multiplied. "Sx(...)" is an integral over x that is still to be done.
  */
@@ -29,6 +32,9 @@ namespace voxigen
 
         /// Tidied up: like terms gathered, products of numbers done. Reading it gives the same thing.
         std::string write() const;
+        /// The same, for people to look at and edit: every exponent is in brackets, x^(2), and
+        /// inside them whatever is divided is a fraction, x^([1|2]).
+        std::string show() const;
 
         Algebra derivative(char by) const;
         /// Leaves out the constant, which could be anything.

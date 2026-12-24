@@ -562,6 +562,9 @@ TEST(VoxAlgebraTest, SlopesAndSumsAgreeWithTheGraph)
         const auto again = Algebra::read(f->write());
         ASSERT_TRUE(again) << f->write();
         EXPECT_EQ(again->write(), f->write()) << text;
+        const auto shown = Algebra::read(f->show());
+        ASSERT_TRUE(shown) << f->show();
+        EXPECT_EQ(shown->write(), f->write()) << f->show();
         const double x = 0.3 + (random() % 100) * 0.007, z = 0.4 + (random() % 100) * 0.006, h = 1e-5;
         for (char by : {'x', 'z'})
         {
@@ -611,4 +614,23 @@ TEST(VoxAlgebraTest, DrawsWhereTheFunctionIs)
     EXPECT_EQ(broken.get(31, 60, 33), 0u);
     EXPECT_NE(broken.get(34, 60, 33), 0u);
     growGraph(6, *Algebra::read("9^(9^x)"), 4, true); // Off the top, and past all numbers
+}
+
+TEST(VoxAlgebraTest, ShowsFractionsOnlyInExponents)
+{
+    auto show = [](const std::string &text)
+    { return Algebra::read(text)->show(); };
+    EXPECT_EQ(show("x^(2^-1)"), "x^([1|2])");
+    EXPECT_EQ(show("x^(3*2^-1)"), "x^([3|2])");
+    EXPECT_EQ(show("x^(-1*2^-1)"), "x^(-[1|2])");
+    EXPECT_EQ(show("2^-1x^3"), "2^(-1)x^(3)");
+    EXPECT_EQ(show("3*2^-1x"), "3*2^(-1)x");
+    EXPECT_EQ(show("-2^-1x"), "-2^(-1)x");
+    EXPECT_EQ(show("2^(x*z^-2+1)"), "2^(1+[x|z^(2)])");
+    EXPECT_EQ(show("2^(x^-1)"), "2^([1|x])");
+    EXPECT_EQ(show("-1"), "-1");
+    EXPECT_EQ(Algebra::read("x^([1|3])")->write(), "x^(3^-1)");
+    EXPECT_EQ(Algebra::read("x^([z+1|2])")->write(), "x^(2^-1z+2^-1)");
+    for (const char *bad : {"[1]", "[1|", "[|2]", "[1|2", "x^()"})
+        EXPECT_FALSE(Algebra::read(bad)) << bad;
 }
