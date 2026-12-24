@@ -11,7 +11,6 @@
 using namespace voxigen;
 
     bool fell{false};
-};
 Result live(const LegNetwork &network, uint32_t seed, double hard, bool reflexes = true, int frames = 360)
 {
     std::mt19937 random{seed};
