@@ -19,26 +19,13 @@
 #include <functional>
 #include <vector>
 
-#include "VoxDag.hpp"
+#include "VoxRig.hpp"
 
 namespace voxigen
 {
-    struct Vec3
-    {
-        double x{0}, y{0}, z{0};
-    };
-    struct Quat
-    {
-        double w{1}, x{0}, y{0}, z{0};
-    };
-
     /// The reflex: 18 senses, 12 neurons, 3 muscles
-    struct LegNetwork
+    struct LegNetwork : SmallNetwork<18, 12, 3>
     {
-        static constexpr int SENSES = 18, NEURONS = 12, MUSCLES = 3;
-        static constexpr int SIZE = (SENSES + 1) * NEURONS + (NEURONS + 1) * MUSCLES;
-        std::array<float, SIZE> weights{};
-        std::array<double, MUSCLES> think(const std::array<double, SENSES> &senses) const;
         /// The one that was trained
         static const LegNetwork &learned();
     };
@@ -74,18 +61,13 @@ namespace voxigen
         /// Moves time on by one FRAME
         void step();
 
-        struct Pose
-        {
-            Vec3 at; ///< Where the part's centre of mass is
-            Quat turn;
-        };
-        Pose pose(int part) const { return {m_parts[part].at, m_parts[part].turn}; }
+        Rig::Pose pose(int part) const { return {m_rig.parts[part].at, m_rig.parts[part].turn}; }
         /// Where the part balances, in voxels from the corner of its tree
-        Vec3 center(int part) const { return m_parts[part].center; }
+        Vec3 center(int part) const { return m_rig.parts[part].center; }
         double mass() const;
-        Vec3 speed() const { return m_parts[0].speed; }
-        Vec3 spin() const { return m_parts[0].spin; }
-        double speedOf(int part) const { return std::sqrt(m_parts[part].speed.x * m_parts[part].speed.x + m_parts[part].speed.y * m_parts[part].speed.y + m_parts[part].speed.z * m_parts[part].speed.z); }
+        Vec3 speed() const { return m_rig.parts[0].speed; }
+        Vec3 spin() const { return m_rig.parts[0].spin; }
+        double speedOf(int part) const { return std::sqrt(m_rig.parts[part].speed.x * m_rig.parts[part].speed.x + m_rig.parts[part].speed.y * m_rig.parts[part].speed.y + m_rig.parts[part].speed.z * m_rig.parts[part].speed.z); }
         double upright() const; ///< 1 when level, 0 on its side, -1 on its back
         double height() const;  ///< Of its middle, above the ground
         double way() const;
@@ -99,24 +81,10 @@ namespace voxigen
         bool reflexes{true};
 
     private:
-        struct Part
-        {
-            Vec3 at, speed, spin, center;
-            Quat turn;
-            double lighter{0};                 // 1 / mass
-            std::array<double, 6> inertia{}, ease{}; // And its inverse, in the part's own directions
-            Vec3 oldAt;
-            Quat oldTurn;
-        };
-        void weigh(int part, Load load);
         void decide();
-        void substep(double dt);
-        void pushApart(Part &part, const Vec3 &corner, double dt, bool *touched);
 
-        std::function<double(double, double)> m_ground;
         LegNetwork m_network;
-        std::array<Part, PARTS> m_parts;
-        std::array<Quat, PARTS> m_aim; // What each muscle aims for, next to the part above
+        Rig m_rig;
         std::array<bool, 4> m_touch{};
         double m_forward{0}, m_turn{0}, m_going{0}, m_turning{0}, m_beat{0}, m_jump{-1}, m_gather{0}, m_effort{0};
     };

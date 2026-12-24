@@ -1,0 +1,96 @@
+// Teaches the network and the habits in VoxPerson.hpp, and writes them to VoxPersonNetwork.hpp.
+//
+//   g++ -std=c++20 -Ofast -march=native -I../include train_person.cpp ../VoxPerson.cpp ../VoxRig.cpp ../VoxDag.cpp -pthread -o train
+//   ./train <minutes> <file to write> [the file to go on from]
+//
+// See evolve.hpp for how. In a life someone is told to stand, walk and turn, on ground that may be
+// uneven, with more weight on one side, and is pushed now and then.
+#include "VoxPerson.hpp"
+#include "evolve.hpp"
+
+using namespace voxigen;
+
+Result live(const BalanceNetwork &network, uint32_t seed, double hard, bool reflexes, int frames = 420)
+{
+    std::mt19937 random{seed};
+    const auto between = [&](double a, double b) { return a + (b - a) * (random() % 100001) / 100000.0; };
+    const double bumps = random() % 3 == 0 ? between(0, 1.2) * hard : 0;
+    const uint32_t land = random();
+    const auto post = [&](int x, int z) { uint32_t h = (x * 73856093u) ^ (z * 19349663u) ^ land; h = (h ^ (h >> 13)) * 1274126177u; return bumps * ((h >> 8) % 1000) / 1000.0; };
+    Person p{[&](double x, double z)
+    {
+        if (bumps == 0) return 0.0;
+        x /= 6, z /= 6;
+        const int ix = static_cast<int>(std::floor(x)), iz = static_cast<int>(std::floor(z));
+        const double u = x - ix, v = z - iz;
+        return (post(ix, iz) * (1 - u) + post(ix + 1, iz) * u) * (1 - v) + (post(ix, iz + 1) * (1 - u) + post(ix + 1, iz + 1) * u) * v;
+    }, static_cast<Person::Look>(random() % Person::Looks), network};
+    p.reflexes = reflexes;
+    p.unbalance(between(0.9, 1 + 0.3 * hard), {between(-0.5, 0.5) * hard, between(-0.5, 0.5) * hard, between(-0.7, 0.7) * hard});
+    p.place(0, 0, between(-3, 3));
+
+    Result out;
+    double forward = 0, turn = 0, along = 0, across = 0, turning = 0, lastWay = p.way(), settled = 0;
+    int next = 20 + random() % 40, shove = 80 + random() % 100;
+    const auto near = [](double off, double wide) { return std::exp(-off * off / (wide * wide)); };
+    for (int i = 0; i < frames; ++i)
+    {
+        if (i == next)
+        {
+            next += 80 + random() % 120;
+            const uint32_t what = random() % 10;
+            forward = what < 3 ? 0 : what < 8 ? between(0.35, 1) : 0;
+            turn = what == 7 || what == 9 ? between(-1, 1) : what == 8 ? between(-0.5, 0.5) : 0;
+            p.order(forward, turn);
+            settled = 0;
+        }
+        if (i == shove)
+        {
+            shove += 120 + random() % 120;
+            const double a = between(0, 6.283), fast = between(4, 10 + 22 * hard);
+            p.push({fast * std::cos(a), 0, fast * std::sin(a)}, between(-1, 4));
+            settled = 0;
+        }
+        p.step();
+        if (p.fallen())
+        {
+            out.fell = true;
+            break;
+        }
+        settled += Person::FRAME;
+        const double way = p.way(), c = std::cos(way), s = std::sin(way);
+        double d = way - lastWay;
+        lastWay = way;
+        d -= std::round(d / 6.283185) * 6.283185;
+        const Vec3 v = p.rig().speed();
+        along += (v.x * c + v.z * s - along) * 0.08;
+        across += (v.z * c - v.x * s - across) * 0.08;
+        turning += (d * 60 - turning) * 0.08;
+        // Without the second part it learns to march on the spot, which is the safest way not to fall
+        const double told = Person::PACE * forward, kept = told > 0 ? std::clamp(along / told, -0.5, 1.0) : near(along, 4);
+        out.reward += 0.6 + 1.0 * near(along - told, 6) + 2.2 * kept + 0.4 * near(across, 4) + 0.7 * near(turning - 1.6 * turn, 0.7) + 0.6 * near(1 - p.upright(), 0.06)
+            + 0.6 * near(p.height() - 16.2, 1.2) - 0.3 * p.effort();
+        const Vec3 spin = p.rig().parts[0].spin;
+        out.reward -= 0.03 * std::min(10.0, length(spin));
+        if (forward == 0 && turn == 0 && settled > 1.2) // At rest: feet still, and most of the weight on one of them
+        {
+            out.reward += (p.stepping() ? -0.4 : 0.3) + 0.4 * near(p.weightOn(p.favourite() > 0) - 0.75, 0.2);
+            for (int foot : {Person::LeftFoot, Person::RightFoot})
+                out.reward -= 0.05 * std::min(4.0, length(p.rig().parts[foot].speed));
+        }
+    }
+    return out;
+}
+
+int main(int count, char **args)
+{
+    return evolve(count, args, BalanceNetwork::SIZE + BalanceNetwork::HABITS, "LEARNED_BALANCE", "train_person.cpp", 0.05,
+                  [](const std::vector<double> &w)
+                  {
+                      BalanceNetwork n;
+                      std::copy_n(w.begin(), BalanceNetwork::SIZE, n.weights.begin());
+                      std::copy_n(w.begin() + BalanceNetwork::SIZE, BalanceNetwork::HABITS, n.habits.begin());
+                      return n;
+                  },
+                  [](const BalanceNetwork &n, uint32_t seed, double hard, bool reflexes) { return live(n, seed, hard, reflexes); });
+}

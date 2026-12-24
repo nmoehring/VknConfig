@@ -13,6 +13,8 @@
 #include "../Voxigen/include/VoxMesh.hpp"
 #include "../Voxigen/include/VoxSculpt.hpp"
 #include "../Voxigen/include/VoxMaterial.hpp"
+#include "../Voxigen/include/VoxPerson.hpp"
+#include "../Voxigen/include/VoxShop.hpp"
 #include "../Voxigen/include/VoxWalker.hpp"
 
 using namespace voxigen;
@@ -715,4 +717,64 @@ TEST(VoxWalkerTest, WalksWhereItIsToldAndJumps)
     }
     EXPECT_GT(top, 12); // It stands at about 9
     EXPECT_FALSE(w.fallen());
+}
+
+TEST(VoxPersonTest, RestsOnOneLegAndThenTheOther)
+{
+    Person p{[](double, double) { return 0.0; }};
+    double left = 0, right = 0;
+    for (int t = 0; t < 1800; ++t) // Half a minute
+    {
+        p.step();
+        ASSERT_FALSE(p.fallen());
+        left = std::max(left, p.weightOn(0));
+        right = std::max(right, p.weightOn(1));
+    }
+    EXPECT_GT(left, 0.65);
+    EXPECT_GT(right, 0.65);
+    EXPECT_NEAR(p.weightOn(0) + p.weightOn(1), 1, 0.3); // All of it is on the ground
+}
+
+TEST(VoxPersonTest, WalksAndCatchesThemselvesByReflex)
+{
+    int with = 0, without = 0, lives = 0;
+    double far = 0;
+    for (int look = 0; look < Person::Looks; ++look)
+        for (int i = 0; i < 12; ++i, ++lives)
+            for (bool reflexes : {true, false})
+            {
+                Person p{[](double, double) { return 0.0; }, static_cast<Person::Look>(look)};
+                p.reflexes = reflexes;
+                p.place(0, 0, i);
+                const double a = i * 0.55;
+                bool fell = false;
+                for (int t = 0; t < 300 && !fell; ++t)
+                {
+                    p.order(t > 30 ? 0.7 : 0, 0);
+                    if (t == 150)
+                        p.push({12 * std::cos(a), 0, 12 * std::sin(a)}, 1);
+                    p.step();
+                    fell = p.fallen();
+                    ASSERT_TRUE(std::isfinite(p.height()));
+                }
+                if (reflexes && !fell)
+                    far += std::hypot(p.pose(0).at.x, p.pose(0).at.z);
+                (reflexes ? with : without) += !fell;
+            }
+    std::cout << with << " of " << lives << " people stand with reflexes, " << without << " without, " << far / std::max(1, with) << " voxels walked\n";
+    EXPECT_GE(with, lives * 7 / 10);
+    EXPECT_GT(far / std::max(1, with), 20);
+}
+
+TEST(VoxShopTest, HasRoomToWalkBehindTheCounterAndGrowsTheSameFromASeed)
+{
+    const VoxDag shop = Shop::grow(3), again = Shop::grow(3), other = Shop::grow(4);
+    EXPECT_EQ(shop.flatten(), again.flatten());
+    EXPECT_NE(shop.flatten(), other.flatten());
+    for (uint32_t x = 32; x < 46; ++x)
+        for (uint32_t z = 14; z < 112; ++z)
+        {
+            EXPECT_NE(shop.get(x, Shop::FLOOR - 1, z), 0u);
+            EXPECT_EQ(shop.get(x, Shop::FLOOR + 5, z), 0u);
+        }
 }

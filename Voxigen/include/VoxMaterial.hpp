@@ -32,6 +32,12 @@ namespace voxigen
         Paper,
         CrystalFirst, ///< Seven in a row, from the oldest growth to the newest
         CrystalLast = CrystalFirst + 6,
+        Skin = CrystalLast + 1,
+        Hair,
+        Denim,
+        Steel,
+        Wood,
+        Glass,
         MaterialCount
     };
 
@@ -39,13 +45,15 @@ namespace voxigen
     constexpr std::array<uint32_t, MaterialCount> MATERIAL_COLORS{
         0x000000, 0xf2a93b, 0xffd66b, 0xb8365a, 0xf0647a, 0x176b7c, 0x3fb6b0, 0xfff1ea,
         0xffa9c0, 0xe8394f, 0xcfdcf0, 0x3a1530, 0x8fbf5a, 0x6b4030, 0x9a97a8, 0xe9f0dc,
-        0xffe08a, 0xffc05a, 0xf58a5b, 0xe85d75, 0xb8478f, 0x6f4aa8, 0x2f7fa3};
+        0xffe08a, 0xffc05a, 0xf58a5b, 0xe85d75, 0xb8478f, 0x6f4aa8, 0x2f7fa3,
+        0xe0a07c, 0x4a2c2a, 0x3d5a94, 0xb4bccb, 0xb9794c, 0x9fd0e6};
 
     /// How heavy each is, next to the same amount of water. A voxel has no weight of its own, only
     /// what it is made of does.
     constexpr std::array<double, MaterialCount> MATERIAL_DENSITY{
         0.0, 0.45, 0.35, 0.6, 0.5, 0.8, 0.7, 0.3,
         0.6, 0.65, 2.3, 1.0, 0.4, 1.3, 2.6, 0.8,
-        2.2, 2.2, 2.2, 2.2, 2.2, 2.2, 2.2};
+        2.2, 2.2, 2.2, 2.2, 2.2, 2.2, 2.2,
+        1.0, 0.4, 1.0, 3.0, 0.7, 2.5};
     inline double densityOf(Material material) { return material < MATERIAL_DENSITY.size() ? MATERIAL_DENSITY[material] : 1.0; }
 }

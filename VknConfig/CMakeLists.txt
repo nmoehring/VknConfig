@@ -12,7 +12,7 @@ add_library(VknConfig STATIC VknConfig.cpp VknDevice.cpp VknInfos.cpp
     presets/NoInput.cpp presets/DeviceInfo.cpp VknDynamicState.cpp
     VknPlatforms.cpp VknBuffer.cpp VknObject.cpp
     presets/Voxels.cpp
-    ../Voxigen/VoxDag.cpp ../Voxigen/VoxGrowth.cpp ../Voxigen/VoxMesh.cpp ../Voxigen/VoxLand.cpp ../Voxigen/VoxSculpt.cpp ../Voxigen/VoxAlgebra.cpp ../Voxigen/VoxWalker.cpp
+    ../Voxigen/VoxDag.cpp ../Voxigen/VoxGrowth.cpp ../Voxigen/VoxMesh.cpp ../Voxigen/VoxLand.cpp ../Voxigen/VoxSculpt.cpp ../Voxigen/VoxAlgebra.cpp ../Voxigen/VoxWalker.cpp ../Voxigen/VoxRig.cpp ../Voxigen/VoxPerson.cpp ../Voxigen/VoxShop.cpp
     ../Voxigen/VoxRenderer.cpp)
 
 if(ANDROID)
