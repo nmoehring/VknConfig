@@ -12,6 +12,8 @@
 #include "../Voxigen/include/VoxLand.hpp"
 #include "../Voxigen/include/VoxMesh.hpp"
 #include "../Voxigen/include/VoxSculpt.hpp"
+#include "../Voxigen/include/VoxMaterial.hpp"
+#include "../Voxigen/include/VoxWalker.hpp"
 
 using namespace voxigen;
 
@@ -633,4 +635,84 @@ TEST(VoxAlgebraTest, ShowsFractionsOnlyInExponents)
     EXPECT_EQ(Algebra::read("x^([z+1|2])")->write(), "x^(2^-1z+2^-1)");
     for (const char *bad : {"[1]", "[1|", "[|2]", "[1|2", "x^()"})
         EXPECT_FALSE(Algebra::read(bad)) << bad;
+}
+
+TEST(VoxWalkerTest, WeighsTheSameAsEveryVoxelAddedUp)
+{
+    const VoxDag tree = Walker::growPart(0, Walker::Stone);
+    const Moments m = tree.weigh(densityOf);
+    double mass = 0, first[3]{}, spin = 0, product = 0;
+    for (uint32_t z = 0; z < 16; ++z)
+        for (uint32_t y = 0; y < 16; ++y)
+            for (uint32_t x = 0; x < 16; ++x)
+            {
+                const double d = densityOf(tree.get(x, y, z));
+                mass += d, first[0] += d * (x + 0.5), first[1] += d * (y + 0.5), first[2] += d * (z + 0.5);
+            }
+    const auto c = m.center();
+    for (uint32_t z = 0; z < 16; ++z)
+        for (uint32_t y = 0; y < 16; ++y)
+            for (uint32_t x = 0; x < 16; ++x)
+            {
+                const double d = densityOf(tree.get(x, y, z)), a = y + 0.5 - c[1], b = z + 0.5 - c[2];
+                spin += d * (a * a + b * b + 1.0 / 6), product -= d * a * b;
+            }
+    EXPECT_NEAR(m.mass, mass, 1e-6);
+    for (int i = 0; i < 3; ++i)
+        EXPECT_NEAR(c[i], first[i] / mass, 1e-9);
+    EXPECT_NEAR(m.inertia()[0], spin, 1e-6);
+    EXPECT_NEAR(m.inertia()[4], product, 1e-6);
+    EXPECT_GT(c[2], 9); // The stone pulls it over to its side
+}
+
+TEST(VoxWalkerTest, StaysOnItsFeetByItsReflexes)
+{
+    int with = 0, without = 0, lives = 0;
+    for (int load = 0; load < Walker::Loads; ++load)
+        for (int i = 0; i < 12; ++i, ++lives)
+            for (bool reflexes : {true, false})
+            {
+                Walker w{[](double, double) { return 0.0; }};
+                w.reflexes = reflexes;
+                w.setLoad(static_cast<Walker::Load>(load));
+                w.place(0, 0, i);
+                const double a = i * 0.55;
+                bool fell = false;
+                for (int t = 0; t < 300 && !fell; ++t)
+                {
+                    w.order(t > 60 ? 0.8 : 0, 0);
+                    if (t == 90)
+                        w.push({14 * std::cos(a), 0, 14 * std::sin(a)}, 1);
+                    w.step();
+                    fell = w.fallen();
+                    ASSERT_TRUE(std::isfinite(w.height()));
+                }
+                (reflexes ? with : without) += !fell;
+            }
+    std::cout << with << " of " << lives << " stand with reflexes, " << without << " without\n";
+    EXPECT_GE(with, lives * 8 / 10);
+    EXPECT_LE(without, lives / 4);
+}
+
+TEST(VoxWalkerTest, WalksWhereItIsToldAndJumps)
+{
+    Walker w{[](double, double) { return 0.0; }};
+    w.order(1, 0);
+    for (int t = 0; t < 240; ++t)
+        w.step();
+    const double far = std::hypot(w.pose(0).at.x, w.pose(0).at.z);
+    std::cout << "walked " << far << " voxels in 4 seconds\n";
+    EXPECT_GT(far, 30);
+    w.order(0, 0);
+    for (int t = 0; t < 60; ++t)
+        w.step();
+    w.jump();
+    double top = 0;
+    for (int t = 0; t < 180; ++t)
+    {
+        w.step();
+        top = std::max(top, w.height());
+    }
+    EXPECT_GT(top, 12); // It stands at about 9
+    EXPECT_FALSE(w.fallen());
 }

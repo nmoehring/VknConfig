@@ -35,6 +35,21 @@ namespace voxigen
 
     using Node = std::array<Ref, 8>; // Child index = x | y << 1 | z << 2
 
+    /// What something weighs, and how that is spread out: the sums over all of it of its mass, of
+    /// mass times position, and of mass times position times position (xx, yy, zz, xy, yz, zx).
+    /// Positions are in voxels from the corner of the tree.
+    struct Moments
+    {
+        double mass{0};
+        std::array<double, 3> first{};
+        std::array<double, 6> second{};
+
+        /// Where it balances
+        std::array<double, 3> center() const;
+        /// How hard it is to turn about that point (xx, yy, zz, xy, yz, zx of the inertia tensor)
+        std::array<double, 6> inertia() const;
+    };
+
     class VoxDag
     {
     public:
@@ -95,6 +110,10 @@ namespace voxigen
         };
         /// The first full voxel along a ray, in voxels from the corner of the world.
         std::optional<Hit> trace(std::array<float, 3> from, std::array<float, 3> dir) const;
+
+        /// Weighs everything. density() is the mass of one voxel of a material. Each different block
+        /// is only weighed once, however often it occurs.
+        Moments weigh(const std::function<double(Material)> &density) const;
 
         /// Drops nodes that edits have left behind.
         void compact();

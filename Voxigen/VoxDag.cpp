@@ -1,5 +1,6 @@
 #include "include/VoxDag.hpp"
 
+#include <map>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -377,5 +378,57 @@ namespace voxigen
             m_lookup.emplace(m_nodes[ref], ref);
         };
         finish(m_root);
+    }
+
+    std::array<double, 3> Moments::center() const
+    {
+        return mass > 0 ? std::array<double, 3>{first[0] / mass, first[1] / mass, first[2] / mass} : std::array<double, 3>{};
+    }
+
+    std::array<double, 6> Moments::inertia() const
+    {
+        const auto c = center();
+        const double xx = second[0] - mass * c[0] * c[0], yy = second[1] - mass * c[1] * c[1], zz = second[2] - mass * c[2] * c[2];
+        return {yy + zz, xx + zz, xx + yy, mass * c[0] * c[1] - second[3], mass * c[1] * c[2] - second[4], mass * c[2] * c[0] - second[5]};
+    }
+
+    Moments VoxDag::weigh(const std::function<double(Material)> &density) const
+    {
+        std::map<std::pair<Ref, uint32_t>, Moments> done;
+        const std::function<Moments(Ref, uint32_t)> of = [&](Ref ref, uint32_t level) -> Moments
+        {
+            if (ref == EMPTY)
+                return {};
+            const auto known = done.find({ref, level});
+            if (known != done.end())
+                return known->second;
+            Moments sum;
+            const double size = static_cast<double>(uint64_t{1} << level);
+            if (!isNode(ref)) // A solid cube
+            {
+                const double m = density(leafMaterial(ref)) * size * size * size, square = m * size * size;
+                sum.mass = m;
+                sum.first.fill(m * size / 2);
+                sum.second = {square / 3, square / 3, square / 3, square / 4, square / 4, square / 4};
+            }
+            else
+                for (uint32_t i = 0; i < 8; ++i)
+                {
+                    const Moments part = of(m_nodes[ref][i], level - 1);
+                    if (part.mass == 0)
+                        continue;
+                    const double at[3]{(i & 1) * size / 2, (i >> 1 & 1) * size / 2, (i >> 2 & 1) * size / 2};
+                    sum.mass += part.mass;
+                    for (int a = 0; a < 3; ++a)
+                    {
+                        const int b = (a + 1) % 3;
+                        sum.first[a] += part.first[a] + part.mass * at[a];
+                        sum.second[a] += part.second[a] + 2 * at[a] * part.first[a] + part.mass * at[a] * at[a];
+                        sum.second[3 + a] += part.second[3 + a] + at[a] * part.first[b] + at[b] * part.first[a] + part.mass * at[a] * at[b];
+                    }
+                }
+            return done[{ref, level}] = sum;
+        };
+        return of(m_root, m_levels);
     }
 }
