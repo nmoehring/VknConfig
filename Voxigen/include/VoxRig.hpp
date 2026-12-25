@@ -121,7 +121,8 @@ namespace voxigen
         std::function<double(double x, double z)> ground;
         double gravity{70};
 
-        void weigh(int part, const VoxDag &voxels);
+        /// How large the part's voxels are, next to the world's, is the scale. Nothing on it is heavier than heaviest.
+        void weigh(int part, const VoxDag &voxels, double scale = 1, double heaviest = 1e9);
         /// Makes a part heavier and moves where it balances
         void unbalance(int part, double heavier, Vec3 shift);
         double mass() const;

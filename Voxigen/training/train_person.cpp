@@ -71,22 +71,22 @@ Result live(const BalanceNetwork &network, uint32_t seed, double hard, bool refl
         // Without the second part it learns to march on the spot, which is the safest way not to fall
         const double told = Person::PACE * forward, kept = told > 0 ? std::clamp(along / told, -0.5, 1.0) : near(along, 4);
         out.reward += 0.6 + 1.0 * near(along - told, 6) + 2.2 * kept + 0.4 * near(across, 4) + 0.7 * near(turning - 1.6 * turn, 0.7) + 0.6 * near(1 - p.upright(), 0.06)
-            + 0.6 * near(p.height() - 16.2, 1.2) - 0.3 * p.effort();
+            + 0.6 * near(p.height() / p.tall() - 0.98, 0.07) - 0.3 * p.effort();
         // Feet that carry stay where they are, and feet that don't are lifted clear
         for (int l = 0; l < 2; ++l)
         {
-            const int f = Person::LeftFoot + 3 * l;
+            const int f = Person::LeftFoot + Person::LEG * l;
             const auto &foot = p.rig().parts[f];
-            const Vec3 sole = foot.at + turned(foot.turn, Vec3{3, 0, 1.5} - foot.center);
+            const Vec3 sole = foot.at + turned(foot.turn, p.rig().feet[Person::CORNERS * l + 1].at - foot.center);
             double load = 0;
-            for (int k = 0; k < 4; ++k)
-                load += p.rig().feet[4 * l + k].press;
+            for (int k = 0; k < Person::CORNERS; ++k)
+                load += p.rig().feet[Person::CORNERS * l + k].press;
             const bool carries = load > 0.2 * p.rig().mass() * Person::GRAVITY;
             if (carries && carried[l])
                 out.reward -= 0.05 * std::min(12.0, std::hypot(sole.x - soles[l].x, sole.z - soles[l].z) * 60) + 0.08 * std::min(5.0, std::abs(foot.spin.y));
             carried[l] = carries, soles[l] = sole;
         }
-        const Vec3 spin = p.rig().parts[0].spin;
+        const Vec3 spin = p.rig().parts[Person::Chest].spin;
         out.reward -= 0.03 * std::min(10.0, length(spin));
         if (forward == 0 && turn == 0 && settled > 1.2) // At rest: feet still, and most of the weight on one of them
         {

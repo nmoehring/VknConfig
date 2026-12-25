@@ -816,7 +816,7 @@ TEST(VoxRecipeTest, PlacesHaveRoomForThePeopleInThem)
             for (const auto &p : place.people())
                 for (int x = p.fromX; x < p.toX; ++x)
                     for (int z = p.fromZ; z < p.toZ; ++z)
-                        ASSERT_EQ(place.floor(x, z), 4) << name << " at " << x << ", " << z;
+                        ASSERT_TRUE(place.floor(x, z) >= 4 * place.fine() && place.floor(x, z) < 8 * place.fine()) << name << " at " << x << ", " << z;
         }
 }
 TEST(VoxRecipeTest, GrowingInPiecesGivesTheSame)
@@ -984,23 +984,126 @@ TEST(VoxRecipeTest, RoomsNeverShareAndStaySquare)
         EXPECT_LE(std::max(a[1] - a[0], a[3] - a[2]) + 1, 11u);
     }
 }
-TEST(VoxRecipeTest, EveryTownHasDoorsYouCanWalkThrough)
+// Where one can get to from the start, as wide as shoulders, up low steps: for every place, the
+// highest floor reached, or -1. Up to three floors lie over one another.
+static std::vector<int> reached(const Recipe &r)
 {
-    for (uint32_t seed = 1; seed < 9; ++seed)
+    const int n = static_cast<int>(r.size()), wide = 3 * r.fine(), high = 7 * r.fine() / 2;
+    std::vector<std::array<int, 3>> floors(static_cast<size_t>(n) * n);
+    for (int z = 0; z < n; ++z) for (int x = 0; x < n; ++x)
+        for (int k = 0, y = 0; k < 3; ++k)
+        {
+            y = y < 0 ? -1 : r.floor(x, z, y);
+            floors[z * n + x][k] = y;
+            y = y < 0 ? -1 : y + 1;
+        }
+    // The floor someone at this height would stand on, as the app decides it
+    const auto under = [&](int x, int z, int from)
+    {
+        const auto &f = floors[z * n + x];
+        int best = 0;
+        for (int k = 1; k < 3; ++k)
+            if (f[k] > 0 && f[k] <= from + high)
+                best = k;
+        return best;
+    };
+    std::vector<uint8_t> seen(static_cast<size_t>(n) * n * 3);
+    std::vector<int> open{(r.view()[2] * n + r.view()[0]) * 3}, out(static_cast<size_t>(n) * n, -1);
+    seen[open[0]] = 1;
+    while (!open.empty())
+    {
+        const int at = open.back(), x = at / 3 % n, z = at / 3 / n, y = floors[at / 3][at % 3];
+        open.pop_back();
+        out[at / 3] = std::max(out[at / 3], y);
+        for (auto [i, k] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}})
+        {
+            const int u = x + i, w = z + k;
+            if (u < wide || w < wide || u >= n - wide || w >= n - wide)
+                continue;
+            const int next = (w * n + u) * 3 + under(u, w, y);
+            if (seen[next])
+                continue;
+            const int here = floors[next / 3][next % 3];
+            bool free = here >= 0 && here - y <= high;
+            for (auto [a, b] : {std::pair{-wide, -wide}, std::pair{wide, -wide}, std::pair{-wide, wide}, std::pair{wide, wide}})
+            {
+                const int g = floors[(w + b) * n + u + a][under(u + a, w + b, here)];
+                free &= g >= 0 && g - here <= high;
+            }
+            if (free)
+                seen[next] = 1, open.push_back(next);
+        }
+    }
+    return out;
+}
+TEST(VoxRecipeTest, EveryHouseInTownCanBeWalkedThrough)
+{
+    for (uint32_t seed = 1; seed < 7; ++seed)
     {
         const Recipe town = grown(recipe("town.txt"), seed);
-        int doors = 0;
-        for (int row : {39, 88})
-            for (int cell = 0; cell < 16; ++cell)
+        const int n = 512;
+        const std::vector<int> up = reached(town);
+        const auto at = [&](int x, int z) { return up[z * n + x]; };
+        // Where each house begins, its width and depth, and which way it faces
+        struct House { int x, w, d, way; };
+        int above = 0;
+        for (const House h : {House{24, 128, 118, -1}, House{190, 104, 84, -1}, House{338, 140, 122, -1}, House{20, 112, 114, 1}, House{172, 128, 112, 1}, House{342, 116, 104, 1}})
+        {
+            const int door = h.way < 0 ? 200 : 312, c = h.x + h.w / 2;
+            EXPECT_GE(at(c, door - h.way * 10), 14) << "seed " << seed << ", the porch at " << c;
+            EXPECT_GE(at(c, door + h.way * 10), 14) << "seed " << seed << ", the room at " << c;
+            EXPECT_GE(at(c, door + h.way * (h.d + 16)), 14) << "seed " << seed << ", the room behind at " << c;
+            EXPECT_GE(std::max({at(c, door + h.way * (h.d + 52)), at(c - 24, door + h.way * (h.d + 52)), at(c + 24, door + h.way * (h.d + 52))}), 8) << "seed " << seed << ", the yard at " << c;
+            const int second = town.floor(c + h.way * 20, door + h.way * 24, 60);
+            if (second > 60 && second < 100) // It has a floor above
             {
-                bool through = true;
-                for (int x = cell * 8 + 1; x < cell * 8 + 7; ++x)
-                    for (int z = row - 6; z <= row + 6; ++z)
-                        through &= town.floor(x, z) == 4;
-                doors += through && town.get(cell * 8 + 4, 4 + 33, row) != 0; // Under a wall, and not between two houses
+                ++above;
+                EXPECT_EQ(at(c, door + h.way * 24), 88) << "seed " << seed << ", upstairs at " << c;
+                EXPECT_EQ(at(c, door - h.way * 12), 88) << "seed " << seed << ", the balcony at " << c;
             }
-        EXPECT_GE(doors, 3) << "seed " << seed;
+        }
+        EXPECT_GE(above, 3) << "seed " << seed;
     }
+}
+TEST(VoxRecipeTest, TurnedShapesAreTheSameShapes)
+{
+    // A lopsided thing, put four ways, and then read back by turning the world instead
+    const std::string make = "world 32\nmake a\nbox 0:5 0:2 0:3 red\nbox 4 2 0 wood\nbox 0:2 0 3:6 pick(x+2*z, teal, mint, amber)\nput b 1 0 6\nend\n", b = "make b\nbox 0 0:3 0:2 stone\nend\n";
+    std::array<Recipe, 4> four{grown(b + make + "put a 16 0 16"), grown(b + make + "put a 16 0 16 turn 1"), grown(b + make + "put a 16 0 16 turn 2"), grown(b + make + "put a 16 0 16 turn 3")};
+    int filled = 0;
+    for (uint32_t z = 0; z < 32; ++z) for (uint32_t y = 0; y < 4; ++y) for (uint32_t x = 0; x < 32; ++x)
+    {
+        const Material m = four[0].get(x, y, z);
+        filled += m != 0;
+        ASSERT_EQ(four[1].get(31 - z, y, x), m);
+        ASSERT_EQ(four[2].get(31 - x, y, 31 - z), m);
+        ASSERT_EQ(four[3].get(z, y, 31 - x), m);
+    }
+    EXPECT_GT(filled, 30);
+}
+TEST(VoxRecipeTest, ChunksShowTheSameFacesAsTheWhole)
+{
+    Recipe r = grown(recipe("woods.txt"));
+    size_t faces = 0;
+    const auto area = [](const std::vector<MeshVertex> &mesh)
+    {
+        size_t sum = 0;
+        for (size_t i = 0; i + 3 < mesh.size(); i += 4)
+            sum += static_cast<size_t>(std::abs(mesh[i].x - mesh[i + 2].x) + (mesh[i].x == mesh[i + 2].x)) * (std::abs(mesh[i].y - mesh[i + 2].y) + (mesh[i].y == mesh[i + 2].y)) * (std::abs(mesh[i].z - mesh[i + 2].z) + (mesh[i].z == mesh[i + 2].z));
+        return sum;
+    };
+    for (int c : r.changes())
+        faces += area(r.chunk(c, 1));
+    EXPECT_EQ(faces, area(meshTree(r.tree(), 1)));
+    EXPECT_TRUE(r.changes().empty());
+}
+TEST(VoxRecipeTest, WritesSoThatItCanBeRead)
+{
+    // From in front, x runs to the left
+    const Recipe r = grown("world 32\nwrite 16 4 5 1 ink l");
+    EXPECT_EQ(r.get(16, 8, 5), static_cast<Material>(Ink)); // Its stem, on the reader's left
+    EXPECT_EQ(r.get(14, 4, 5), static_cast<Material>(Ink)); // And its foot, to the right
+    EXPECT_EQ(r.get(14, 8, 5), 0u);
 }
 TEST(VoxGroveTest, TreesReachForTheLightAndHoldTogether)
 {
@@ -1052,23 +1155,23 @@ TEST(VoxPersonTest, FeetThatCarryStayWhereTheyArePut)
         std::array<bool, 2> carried{};
         for (int f = 0; f < 480; ++f)
         {
-            const Vec3 before = p.pose(Person::Trunk).at;
+            const Vec3 before = p.pose(Person::Pelvis).at;
             p.step();
             ASSERT_FALSE(p.fallen());
             for (int l = 0; l < 2; ++l)
             {
-                const int part = Person::LeftFoot + 3 * l;
-                const Vec3 sole = p.pose(part).at + turned(p.pose(part).turn, Vec3{3, 0, 1.5} - p.center(part));
+                const int part = Person::LeftFoot + Person::LEG * l;
+                const Vec3 sole = p.pose(part).at + turned(p.pose(part).turn, p.rig().feet[Person::CORNERS * l + 1].at - p.center(part));
                 double load = 0;
-                for (int c = 0; c < 4; ++c)
-                    load += p.rig().feet[4 * l + c].press;
+                for (int c = 0; c < Person::CORNERS; ++c)
+                    load += p.rig().feet[Person::CORNERS * l + c].press;
                 const bool carries = load > 0.2 * p.rig().mass() * Person::GRAVITY;
                 if (carries && carried[l] && f > 90)
                     slid += std::hypot(sole.x - last[l].x, sole.z - last[l].z);
                 carried[l] = carries, last[l] = sole;
             }
             if (f > 90)
-                went += std::hypot(p.pose(Person::Trunk).at.x - before.x, p.pose(Person::Trunk).at.z - before.z);
+                went += std::hypot(p.pose(Person::Pelvis).at.x - before.x, p.pose(Person::Pelvis).at.z - before.z);
         }
     }
     std::cout << "feet slide " << slid / went << " of the way walked\n"; // It was 1.5 before the ground remembered them

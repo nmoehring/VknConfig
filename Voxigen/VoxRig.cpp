@@ -33,14 +33,16 @@ namespace voxigen
 
     Vec3 Rig::easily(const Part &p, Vec3 v) { return ease(p, v); }
 
-    void Rig::weigh(int part, const VoxDag &voxels)
+    void Rig::weigh(int part, const VoxDag &voxels, double scale, double heaviest)
     {
-        const Moments m = voxels.weigh(densityOf);
+        const Moments m = voxels.weigh([heaviest](Material material) { return std::min(densityOf(material), heaviest); });
         const auto c = m.center();
         Part &p = parts[part];
-        p.center = {c[0], c[1], c[2]};
-        p.lighter = 1 / m.mass;
+        p.center = {c[0] * scale, c[1] * scale, c[2] * scale};
+        p.lighter = 1 / (m.mass * scale * scale * scale);
         p.inertia = m.inertia();
+        for (double &i : p.inertia)
+            i *= scale * scale * scale * scale * scale;
         p.ease = inverse(p.inertia);
     }
     void Rig::unbalance(int part, double heavier, Vec3 shift)

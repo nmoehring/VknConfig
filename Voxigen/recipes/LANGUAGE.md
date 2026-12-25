@@ -13,7 +13,9 @@ Small and capital letters are the same.
 6 cm: people are 28 tall, and to walk through a door they need it 31 tall and 9 wide.
 
     name Burger shop          what it is called
-    world 128                 how many voxels wide it is: 16, 32, 64 or 128
+    world 128                 how many voxels wide it is: 16, 32, 64, 128, 256 or 512
+    world 256 fine 2          with voxels half as long, for detail. Then all lengths here are twice as many.
+    world 512 fine 2 tall 160     and how high, if less than it is wide. At most 67 million voxels in all.
     origin 0 4 0              count from here from now on, so that y 0 can be the floor
 
 ## Painting
@@ -28,7 +30,8 @@ A place is `from:to`, which leaves out the last one, so `0:4` is 0, 1, 2, 3. One
     box 0:9 0:9 0:9 pick((x+z)%2, cream, red)        a different material for each voxel
 
 Materials: air amber butter berry rose teal mint cream icing red plate ink matcha chocolate stone
-paper crystal1 to crystal7 (yellow, orange, coral, pink, purple, blue, teal) skin hair denim steel wood glass
+paper crystal1 to crystal7 (yellow, orange, coral, pink, purple, blue, teal) skin umber bronze hair denim steel wood
+glass leather canvas timber (weathered) plank (pale) shingle brick brass iron white
 
 ## Numbers
 
@@ -95,6 +98,9 @@ Air with nothing around it stays air, so start from something: a line of wood on
       tube 0 8 0 w wood
     end
     put table 24 0 26  9      puts one there: x y z, then its numbers. Shapes must be made first.
+    put table 24 0 26  9 turn 1         the same, a quarter turn round. 2 is the other way about.
+    write 40 30 -1 2 ink SALOON         letters 2 voxels thick, 10 high, as read from in front, from -z.
+                              Its middle is at x, its foot at y. Turn it by putting it in a shape.
 
 ## Being there
 
@@ -105,7 +111,8 @@ Air with nothing around it stays air, so start from something: a line of wood on
     person cowboy 46 60  24:100 54:74       and where they may go, x and z. Keep it clear of furniture.
     grill 23 15 65            a hot plate with patties on it, on top of what is at x y z
 
-You and they can step up 3 voxels. Leave 31 voxels of room above any floor.
+You and they can step up 3 voxels. Leave 31 voxels of room above any floor. There can be
+floors over floors, up to three, with stairs between them.
 
 ## Limits
 

@@ -20,6 +20,7 @@
 
 #include "VoxDag.hpp"
 #include "VoxGrove.hpp"
+#include "VoxMesh.hpp"
 
 namespace voxigen
 {
@@ -28,7 +29,7 @@ namespace voxigen
     public:
         static constexpr size_t LONGEST = 24000;         ///< Characters
         static constexpr size_t MOST_STEPS = 20000;      ///< After every repeat has been written out
-        static constexpr uint64_t MOST_WORK = 120000000; ///< Voxels looked at
+        static constexpr uint64_t MOST_WORK = 400000000; ///< Voxels looked at
         static constexpr int64_t MOST_LIFE = 250000000;  ///< Work that everything alive may do together
 
         struct Person
@@ -44,7 +45,9 @@ namespace voxigen
         int line() const { return m_line; }
 
         const std::string &name() const { return m_name; }
-        uint32_t size() const { return m_size; } ///< Voxels a side: 16, 32, 64 or 128
+        uint32_t size() const { return m_size; } ///< How many voxels wide: 16 to 512
+        uint32_t tall() const { return m_tall; } ///< And how high. As much as it is wide, unless it says otherwise.
+        int fine() const { return m_fine; }      ///< How many of its voxels are as long as one of the world's: 1 or 2
         size_t steps() const { return m_steps.size(); }
         const std::vector<Person> &people() const { return m_people; }
         /// Where you are: x, y, z of your eyes, the way you face in degrees, and whether you can walk
@@ -53,11 +56,17 @@ namespace voxigen
 
         /// Does the steps from the last one done up to this one, so that it can be watched
         void grow(size_t step);
-        Material get(uint32_t x, uint32_t y, uint32_t z) const { return m_voxels[(z * m_size + y) * m_size + x]; }
+        Material get(uint32_t x, uint32_t y, uint32_t z) const { return y < m_tall ? m_voxels[(static_cast<size_t>(z) * m_tall + y) * m_size + x] : 0u; }
         VoxDag tree() const;
+        /// The same in pieces of 64 a side, counted along x, then y, then z
+        static constexpr int CHUNK = 64;
+        int chunks() const { return (static_cast<int>(m_size) + CHUNK - 1) / CHUNK; } ///< Across
+        int stories() const { return (static_cast<int>(m_tall) + CHUNK - 1) / CHUNK; } ///< And up
+        std::vector<int> changes(); ///< Those that have changed since this was last asked
+        std::vector<MeshVertex> chunk(int which, uint32_t step) const;
         /// The height of the ground at x, z: the lowest place where someone 30 voxels tall can
-        /// stand. -1 where nobody can.
-        int floor(int x, int z) const;
+        /// stand. -1 where nobody can. In its own voxels, as everything here. Looks from a height upwards.
+        int floor(int x, int z, int from = 0) const;
 
         /// Every material's name, in order of its number
         static const std::vector<std::string> &materials();
@@ -70,21 +79,53 @@ namespace voxigen
             int32_t value;
         };
         using Code = std::vector<Op>;
+        struct Frame // Where a shape's own 0 0 0 is, and how many quarter turns it has made
+        {
+            std::array<int, 3> at{};
+            int turn{0};
+            std::array<int, 3> point(int x, int y, int z) const // A corner between voxels
+            {
+                switch (turn)
+                {
+                case 1: return {at[0] - z, at[1] + y, at[2] + x};
+                case 2: return {at[0] - x, at[1] + y, at[2] - z};
+                case 3: return {at[0] + z, at[1] + y, at[2] - x};
+                default: return {at[0] + x, at[1] + y, at[2] + z};
+                }
+            }
+            std::array<int, 3> voxel(int x, int y, int z) const // The voxel from there to one further
+            {
+                const auto p = point(x, y, z);
+                return {p[0] - (turn == 1 || turn == 2), p[1], p[2] - (turn == 2 || turn == 3)};
+            }
+            std::array<int, 3> inside(int x, int y, int z) const // And back again
+            {
+                switch (turn)
+                {
+                case 1: return {z - at[2], y - at[1], at[0] - 1 - x};
+                case 2: return {at[0] - 1 - x, y - at[1], at[2] - 1 - z};
+                case 3: return {at[2] - 1 - z, y - at[1], x - at[0]};
+                default: return {x - at[0], y - at[1], z - at[2]};
+                }
+            }
+        };
         struct Scope
         {
             std::map<std::string, int32_t> names;
-            std::array<int, 3> origin{};
+            Frame origin;
         };
         struct Step // One box, already in its place, or one moment in the life of something
         {
             enum Kind : uint8_t { Paint, Live, Sprout } kind{Paint};
-            std::array<int, 3> from, to, origin;
+            std::array<int, 3> from, to;
+            Frame origin;
             Code paint, when;
             int which{0}, moment{0};
         };
         struct Life // A cellular automaton in space: the first rule that holds for a voxel decides
         {
-            std::array<int, 3> from, to, origin;
+            std::array<int, 3> from, to;
+            Frame origin;
             std::vector<std::pair<Code, Code>> rules; // What it becomes, and when
             bool restless{false}; // Whether the rules look at the time
         };
@@ -96,7 +137,7 @@ namespace voxigen
         struct Where // What a formula can feel
         {
             int x{0}, y{0}, z{0}; // From the origin
-            std::array<int, 3> origin{};
+            Frame origin{};
             int moment{0};
         };
         struct Token
@@ -110,14 +151,17 @@ namespace voxigen
         int32_t run(const Code &code, const Where &at) const;
         int voxel(int x, int y, int z) const // Air outside
         {
-            const int n = static_cast<int>(m_size);
-            return x < 0 || y < 0 || z < 0 || x >= n || y >= n || z >= n || m_voxels.empty() ? 0 : m_voxels[(static_cast<size_t>(z) * n + y) * n + x];
+            const int n = static_cast<int>(m_size), t = static_cast<int>(m_tall);
+            return x < 0 || y < 0 || z < 0 || x >= n || y >= t || z >= n || m_voxels.empty() ? 0 : m_voxels[(static_cast<size_t>(z) * t + y) * n + x];
         }
         void live(const Life &life, int moment);
 
         std::string m_error, m_name{"A place"};
         int m_line{0};
-        uint32_t m_size{128};
+        uint32_t m_size{128}, m_tall{128};
+        int m_fine{1};
+        std::vector<uint8_t> m_dirty; // Which chunks have changed since they were last asked for
+        void changed(int x, int y, int z);
         std::vector<Step> m_steps;
         std::vector<std::vector<uint8_t>> m_maps;
         std::vector<Life> m_lives;
