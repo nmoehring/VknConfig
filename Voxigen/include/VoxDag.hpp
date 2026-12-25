@@ -59,6 +59,12 @@ namespace voxigen
         /// Replaces the whole world with the result of asking sample() for every voxel.
         void build(const std::function<Material(uint32_t x, uint32_t y, uint32_t z)> &sample);
 
+        /// The same, where everything outside of these corners is empty and is not asked about
+        using Corner = std::array<int, 3>;
+        void buildIn(Corner from, Corner to, const std::function<Material(uint32_t x, uint32_t y, uint32_t z)> &sample);
+        /// Goes through all that is full, in no particular order. Empty space costs nothing.
+        void each(const std::function<void(uint32_t x, uint32_t y, uint32_t z, Material material)> &tell) const;
+
         /// The same, but the old world can still be gone back to with restore().
         void remake(const std::function<Material(uint32_t x, uint32_t y, uint32_t z)> &sample);
 

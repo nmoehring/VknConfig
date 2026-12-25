@@ -10,6 +10,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,7 +37,7 @@ namespace voxigen
     };
 
     /// What bones are called here: hips, belly, chest, neck, head, and with .l or .r after it collar, upperarm,
-    /// forearm, hand, thigh, shin, foot and toes. Any others keep a simple form of their own names.
+    /// forearm, hand, thigh, shin, foot, toes, and thumb1 to pinky4. Any others keep a simple form of their own names.
     std::vector<std::string> boneNames(const std::vector<Take::Bone> &bones);
 
     class Motion
@@ -110,6 +111,17 @@ namespace voxigen
         static Puppet planned(const VoxDag &tree, const Plan &plan);
         /// From a model with the bone of each triangle, and a take with the same bones
         static Puppet from(const VoxDag &tree, const VoxDag &tags, const std::vector<Take::Bone> &bones);
+        static constexpr size_t MOST = 60; ///< Pieces that a model can be made into
+
+        /// The piece that hangs on a joint, and the same joint on the other side of the body, or -1
+        int child(int joint) const;
+        int twin(int joint) const;
+        /// A joint in another place. cut: what is around it is divided again, there.
+        Puppet moved(int joint, Vec3 to, bool cut) const;
+        Vec3 mirrored(int joint, Vec3 to) const; ///< And where its twin would be then
+        /// The middle of what is along this line, of the two pieces that it joins
+        std::optional<Vec3> middle(int joint, Vec3 from, Vec3 way) const;
+
         static Puppet person(int look); ///< One of the people of the town, in pieces
 
         const std::vector<VoxDag> &pieces() const { return m_pieces; }
@@ -135,7 +147,7 @@ namespace voxigen
         std::vector<int> m_above, m_order;
         std::vector<Quat> m_straight; // From the way it points now to straight down, for limbs
         std::vector<std::vector<Vec3>> m_corners;
-        std::vector<std::vector<Material>> m_grids;
+        std::vector<std::vector<uint8_t>> m_grids; // Within their boxes
         std::vector<std::array<int, 6>> m_boxes;
         Quat m_facing;
         double m_height{1}, m_low{0};

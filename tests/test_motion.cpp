@@ -71,6 +71,7 @@ TEST(MotionTest, KnowsBonesByManyNames)
     EXPECT_EQ(named({{"Pelvis", -1}, {"thigh.L", 0}, {"shin.L", 1}, {"foot.L", 2}, {"upper_arm.R", 0}, {"forearm.R", 4}, {"hand.R", 5}}), (std::vector<std::string>{"hips", "thigh.l", "shin.l", "foot.l", "upperarm.r", "forearm.r", "hand.r"}));
     EXPECT_EQ(named({{"Hips", -1}, {"LeftHip", 0}, {"LeftKnee", 1}, {"LeftAnkle", 2}, {"LeftShoulder", 0}, {"LeftElbow", 4}, {"LeftWrist", 5}}), (std::vector<std::string>{"hips", "thigh.l", "shin.l", "foot.l", "upperarm.l", "forearm.l", "hand.l"}));
     EXPECT_EQ(named({{"b_Hip_01", -1}, {"b_LeftLeg01_015", 0}, {"b_LeftLeg02_016", 1}, {"b_Tail01_012", 0}, {"b_Tail02_013", 3}}), (std::vector<std::string>{"hips", "thigh.l", "shin.l", "tail1", "tail2"}));
+    EXPECT_EQ(named({{"hand.R", -1}, {"f_index.01.R", 0}, {"f_index.02.R", 1}, {"thumb.01.R", 0}, {"RightHandPinky1", 0}}), (std::vector<std::string>{"hand.r", "index1.r", "index2.r", "thumb1.r", "pinky1.r"}));
 }
 
 TEST(MotionTest, WordsGoInAndOutTheSame)
@@ -169,4 +170,62 @@ TEST(MotionTest, BonesGoIntoAnyModel)
     Puppet::Plan legs;
     legs.kind = Puppet::FourLegs;
     EXPECT_GE(Puppet::planned(t, legs).pieces().size(), 3u);
+}
+
+TEST(MotionTest, EveryBoneWithEnoughVoxelsIsKept)
+{
+    // A big body with a hand whose fingers are tiny next to it, but large enough to turn
+    VoxDag t{7}, tags{7};
+    std::vector<Take::Bone> bones{{"Hips", -1, {{60, 40, 64}, {}}}, {"LeftArm", 0, {{60, 70, 40}, {}}}, {"LeftHand", 1, {{60, 70, 20}, {}}}};
+    const std::vector<std::string> fingers{"Thumb", "Index", "Middle", "Ring", "Pinky"};
+    for (int f = 0; f < 5; ++f)
+        for (int k = 0; k < 3; ++k)
+            bones.push_back({"LeftHand" + fingers[static_cast<size_t>(f)] + std::to_string(k + 1), k ? static_cast<int>(bones.size()) - 1 : 2, {{50.0 + f * 4, 70, 14.0 - k * 4}, {}}});
+    const auto tag = [](int x, int y, int z) -> Material
+    {
+        if (x >= 40 && x < 80 && y < 100 && z >= 44 && z < 90) return 1;
+        if (x >= 55 && x < 65 && y >= 65 && y < 75 && z >= 24 && z < 44) return 2;
+        if (x >= 48 && x < 70 && y >= 67 && y < 73 && z >= 14 && z < 24) return 3;
+        for (int f = 0; f < 5; ++f)
+            if (x >= 49 + f * 4 && x < 51 + f * 4 && y >= 69 && y < 71 && z >= 2 && z < 14) return static_cast<Material>(4 + f * 3 + (13 - z) / 4);
+        return 0;
+    };
+    tags.build([&](uint32_t x, uint32_t y, uint32_t z) { return tag(static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)); });
+    t.build([&](uint32_t x, uint32_t y, uint32_t z) -> Material { return tag(static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)) ? 5 : 0; });
+    const Puppet p = Puppet::from(t, tags, bones);
+    EXPECT_EQ(p.pieces().size(), 18u);
+    EXPECT_EQ(p.names()[3], "thumb1.l");
+    EXPECT_EQ(p.names()[17], "pinky3.l");
+}
+
+TEST(MotionTest, JointsCanBeMoved)
+{
+    const Puppet p = Puppet::person(3);
+    const auto joint = [&](const Puppet &q, const std::string &name)
+    {
+        for (size_t j = 0; j < q.joints().size(); ++j)
+            if (q.names()[static_cast<size_t>(q.child(static_cast<int>(j)))] == name) return static_cast<int>(j);
+        return -1;
+    };
+    const auto size = [](const Puppet &q, const std::string &name) { return count(q.pieces()[static_cast<size_t>(std::find(q.names().begin(), q.names().end(), name) - q.names().begin())]); };
+    const auto all = [](const Puppet &q) { size_t n = 0; for (const auto &t : q.pieces()) n += count(t); return n; };
+    const int knee = joint(p, "shin.l"), other = joint(p, "shin.r");
+    ASSERT_GE(knee, 0);
+    EXPECT_EQ(p.twin(knee), other);
+    EXPECT_EQ(p.twin(joint(p, "head")), -1);
+    const Vec3 was = p.joints()[static_cast<size_t>(knee)].at, up = was + Vec3{0, 6, 0};
+    const Puppet q = p.moved(knee, up, true);
+    EXPECT_GT(size(q, "shin.l"), size(p, "shin.l") + 30); // Six more of the leg are shin now
+    EXPECT_EQ(all(q), all(p)); // And nothing is lost
+    EXPECT_EQ(size(q, "shin.r"), size(p, "shin.r"));
+    EXPECT_NEAR(static_cast<double>(size(q.moved(knee, was, true), "shin.l")), static_cast<double>(size(p, "shin.l")), 40);
+    EXPECT_EQ(size(p.moved(knee, up, false), "shin.l"), size(p, "shin.l")); // Only the hinge
+    const Vec3 m = p.mirrored(knee, up), there = p.joints()[static_cast<size_t>(other)].at;
+    EXPECT_NEAR(m.y, up.y, 0.01);
+    EXPECT_NEAR(m.z, there.z, 0.6);
+    // From the front, a finger on the knee finds the middle of the leg
+    const auto inside = p.middle(knee, {was.x + 100, was.y, was.z}, {-1, 0, 0});
+    ASSERT_TRUE(inside.has_value());
+    EXPECT_NEAR(inside->x, was.x, 4);
+    EXPECT_FALSE(p.middle(knee, {was.x + 100, was.y, was.z + 60}, {-1, 0, 0}).has_value());
 }

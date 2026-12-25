@@ -216,7 +216,7 @@ starting (90) from the furthest ahead. With `once` there are no pairs: middle, a
 whole one, of one and a half, all of them starting at their most.
 
 Bones: hips belly chest neck head, tail1 to tail8, and with .l or .r for left and right: collar upperarm forearm hand thigh
-shin foot toes. Animals have arms for front legs, and a snake has head, bone1, bone2 and so on. Every bone is told where it points in the world, not next to
+shin foot toes, and fingers from the hand outwards: thumb1 thumb2 thumb3, index1, middle1, ring1, pinky1 and so on. Animals have arms for front legs, and a snake has head, bone1, bone2 and so on. Every bone is told where it points in the world, not next to
 the one it hangs on. At 0 arms and legs hang straight down and the rest stands up straight. `swing` takes what hangs
 down ahead, and what stands up back. `turn` is to the left. `lean` takes what hangs down to the left, and what stands up to the right.
 Bones that aren't in it go along with the one they hang on.

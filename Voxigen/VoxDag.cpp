@@ -90,6 +90,47 @@ namespace voxigen
         m_root = this->buildRegion(sample, 0, 0, 0, m_levels);
     }
 
+    void VoxDag::buildIn(Corner from, Corner to, const std::function<Material(uint32_t, uint32_t, uint32_t)> &sample)
+    {
+        this->clear();
+        const auto part = [&](const auto &self, uint32_t x, uint32_t y, uint32_t z, uint32_t level) -> Ref
+        {
+            const int long_ = 1 << level, at[3]{static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)};
+            for (size_t a = 0; a < 3; ++a)
+                if (at[a] >= to[a] || at[a] + long_ <= from[a])
+                    return EMPTY;
+            if (level == 0)
+                return leafRef(sample(x, y, z));
+            const uint32_t half = 1u << (level - 1);
+            Node node;
+            for (uint32_t i = 0; i < 8; ++i)
+                node[i] = self(self, x + (i & 1) * half, y + (i >> 1 & 1) * half, z + (i >> 2) * half, level - 1);
+            return this->intern(node);
+        };
+        m_root = part(part, 0, 0, 0, m_levels);
+    }
+
+    void VoxDag::each(const std::function<void(uint32_t, uint32_t, uint32_t, Material)> &tell) const
+    {
+        const auto part = [&](const auto &self, Ref ref, uint32_t x, uint32_t y, uint32_t z, uint32_t size) -> void
+        {
+            if (ref == EMPTY)
+                return;
+            if (isNode(ref))
+            {
+                const uint32_t half = size / 2;
+                for (uint32_t i = 0; i < 8; ++i)
+                    self(self, m_nodes[ref][i], x + (i & 1) * half, y + (i >> 1 & 1) * half, z + (i >> 2) * half, half);
+                return;
+            }
+            for (uint32_t k = 0; k < size; ++k)
+                for (uint32_t j = 0; j < size; ++j)
+                    for (uint32_t i = 0; i < size; ++i)
+                        tell(x + i, y + j, z + k, leafMaterial(ref));
+        };
+        part(part, m_root, 0, 0, 0, this->size());
+    }
+
     void VoxDag::remake(const std::function<Material(uint32_t, uint32_t, uint32_t)> &sample)
     {
         m_root = this->buildRegion(sample, 0, 0, 0, m_levels);

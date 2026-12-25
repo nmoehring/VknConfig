@@ -69,6 +69,12 @@ namespace voxigen
             const std::string p = plain(name);
             return p.size() != name.size() && (p == "upperarm" || p == "forearm" || p == "hand" || p == "thigh" || p == "shin");
         }
+        bool finger(const std::string &name)
+        {
+            static const std::array<std::string, 5> FINGERS{"thumb", "index", "middle", "ring", "pinky"};
+            const std::string p = plain(name);
+            return p.size() != name.size() && std::any_of(FINGERS.begin(), FINGERS.end(), [&](const std::string &f) { return p.size() == f.size() + 1 && p.compare(0, f.size(), f) == 0 && p.back() >= '1' && p.back() <= '4'; });
+        }
         const char *after(const std::string &name) // The next bone of the same limb
         {
             const std::string p = plain(name);
@@ -171,8 +177,13 @@ namespace voxigen
         {
             const auto has = [&](std::initializer_list<const char *> any) { return std::any_of(any.begin(), any.end(), [&](const char *w) { return std::find(words[i].begin(), words[i].end(), w) != words[i].end(); }); };
             side[i] = has({"left", "l"}) ? 'l' : has({"right", "r"}) ? 'r' : 0;
-            if (has({"thumb", "index", "middle", "ring", "pinky", "finger", "fingers", "end", "site", "top", "ik", "pole", "target", "eye", "jaw"}))
+            if (has({"end", "site", "top", "ik", "pole", "target", "eye", "jaw"}))
                 continue;
+            if (side[i]) // One letter for each finger, and they are told apart by their order
+            {
+                const char which = has({"thumb"}) ? '1' : has({"index", "pointer"}) ? '2' : has({"middle", "mid"}) ? '3' : has({"ring"}) ? '4' : has({"pinky", "little", "pinkie"}) ? '5' : 0;
+                if (which) { group[i] = which; continue; }
+            }
             const bool up = has({"up", "upper"}), low = has({"lower", "low"}), fore = has({"front"});
             if (has({"tail"})) group[i] = 't';
             else if (has({"toe", "toes", "toebase", "ball"})) { if (side[i]) give(i, "toes"); }
@@ -208,6 +219,9 @@ namespace voxigen
         {
             fill('l', s, {"thigh", "shin", "foot", "toes"});
             fill('a', s, {"upperarm", "forearm", "hand"});
+            static const std::array<std::string, 5> FINGERS{"thumb", "index", "middle", "ring", "pinky"};
+            for (size_t f = 0; f < FINGERS.size(); ++f)
+                fill(static_cast<char>('1' + f), s, {FINGERS[f] + "1", FINGERS[f] + "2", FINGERS[f] + "3", FINGERS[f] + "4"});
             const std::string end = s == 'l' ? ".l" : ".r";
             if (!taken("upperarm" + end) && taken("collar" + end)) // Some call it a shoulder
                 *std::find(out.begin(), out.end(), "collar" + end) = "upperarm" + end;
@@ -521,6 +535,11 @@ namespace voxigen
         std::vector<Quat> hang(bones);
         for (size_t i = 0; i < bones; ++i)
         {
+            if (finger(names[i])) // It goes on from the hand
+            {
+                if (const int a = take.bones[i].above; a >= 0) hang[i] = hang[static_cast<size_t>(a)];
+                continue;
+            }
             if (!limb(names[i]))
                 continue;
             const int next = find(after(names[i]) + names[i].substr(names[i].size() - 2));
@@ -630,7 +649,7 @@ namespace voxigen
                 continue;
             }
             kept[i] = static_cast<int>(i);
-            if (m.m_names.size() >= 60) continue;
+            if (m.m_names.size() >= 100) continue;
             std::array<Wave, 3> waves;
             for (size_t a = 0; a < 3; ++a)
             {
@@ -699,27 +718,33 @@ namespace voxigen
         for (size_t p = 0; p < many; ++p)
         {
             const int n = static_cast<int>(m_pieces[p].size());
-            m_grids.push_back(m_pieces[p].grid());
             Vec3 sum;
             std::array<double, 26> most;
             most.fill(-1e9);
             std::array<Vec3, 26> corner{};
             std::array<int, 6> box{n, 0, n, 0, n, 0};
-            size_t at = 0;
-            for (int z = 0; z < n; ++z)
-                for (int y = 0; y < n; ++y)
-                    for (int x = 0; x < n; ++x)
+            m_pieces[p].each([&](uint32_t x_, uint32_t y_, uint32_t z_, Material)
+            {
+                const int x = static_cast<int>(x_), y = static_cast<int>(y_), z = static_cast<int>(z_);
+                sum = sum + Vec3{x + 0.5, y + 0.5, z + 0.5}, ++weight[p];
+                box = {std::min(box[0], x), std::max(box[1], x + 1), std::min(box[2], y), std::max(box[3], y + 1), std::min(box[4], z), std::max(box[5], z + 1)};
+            });
+            // Only what it is made of is kept, without the empty space around it
+            const int bx = std::max(0, box[1] - box[0]), by = std::max(0, box[3] - box[2]), bz = std::max(0, box[5] - box[4]);
+            m_grids.emplace_back(static_cast<size_t>(bx) * by * bz);
+            m_pieces[p].each([&](uint32_t x, uint32_t y, uint32_t z, Material m) { m_grids[p][(static_cast<size_t>(static_cast<int>(z) - box[4]) * by + (static_cast<int>(y) - box[2])) * bx + (static_cast<int>(x) - box[0])] = static_cast<uint8_t>(m); });
+            const auto full = [&](int x, int y, int z) { return x >= 0 && y >= 0 && z >= 0 && x < bx && y < by && z < bz && m_grids[p][(static_cast<size_t>(z) * by + y) * bx + x]; };
+            for (int z = 0; z < bz; ++z)
+                for (int y = 0; y < by; ++y)
+                    for (int x = 0; x < bx; ++x)
                     {
-                        if (!m_grids[p][at++])
-                            continue;
-                        sum = sum + Vec3{x + 0.5, y + 0.5, z + 0.5}, ++weight[p];
-                        box = {std::min(box[0], x), std::max(box[1], x + 1), std::min(box[2], y), std::max(box[3], y + 1), std::min(box[4], z), std::max(box[5], z + 1)};
+                        if (!full(x, y, z) || (full(x - 1, y, z) && full(x + 1, y, z))) continue; // Corners are never in the middle of a row
                         int which = 0;
                         for (int c = 0; c < 27; ++c)
                         {
                             const int dx = c % 3 - 1, dy = c / 3 % 3 - 1, dz = c / 9 - 1;
                             if (!dx && !dy && !dz) continue;
-                            const double qx = x + (dx > 0), qy = y + (dy > 0), qz = z + (dz > 0), far = qx * dx + qy * dy * 1.7 + qz * dz;
+                            const double qx = x + box[0] + (dx > 0), qy = y + box[2] + (dy > 0), qz = z + box[4] + (dz > 0), far = qx * dx + qy * dy * 1.7 + qz * dz;
                             if (far > most[static_cast<size_t>(which)]) most[static_cast<size_t>(which)] = far, corner[static_cast<size_t>(which)] = {qx, qy, qz};
                             ++which;
                         }
@@ -769,7 +794,7 @@ namespace voxigen
                 m_straight[p] = between(turned(back(m_facing), end - m_pivots[p]), {0, -1, 0});
         }
         for (int p : m_order)
-            if (plain(m_names[static_cast<size_t>(p)]) == "hand" && m_above[static_cast<size_t>(p)] >= 0)
+            if ((plain(m_names[static_cast<size_t>(p)]) == "hand" || finger(m_names[static_cast<size_t>(p)])) && m_above[static_cast<size_t>(p)] >= 0)
                 m_straight[static_cast<size_t>(p)] = m_straight[static_cast<size_t>(m_above[static_cast<size_t>(p)])];
     }
 
@@ -836,7 +861,7 @@ namespace voxigen
                     for (int x = lo[0]; x < hi[0]; ++x, q = q + dx)
                     {
                         if (q.x < b[0] || q.y < b[2] || q.z < b[4] || q.x >= b[1] || q.y >= b[3] || q.z >= b[5]) continue;
-                        if (const Material m = m_grids[p][(static_cast<size_t>(q.z) * own + static_cast<size_t>(q.y)) * own + static_cast<size_t>(q.x)])
+                        if (const Material m = m_grids[p][(static_cast<size_t>(static_cast<int>(q.z) - b[4]) * static_cast<size_t>(b[3] - b[2]) + static_cast<size_t>(static_cast<int>(q.y) - b[2])) * static_cast<size_t>(b[1] - b[0]) + static_cast<size_t>(static_cast<int>(q.x) - b[0])])
                             grid[(static_cast<size_t>(z) * n + y) * n + x] = m;
                     }
                 }
@@ -866,13 +891,13 @@ namespace voxigen
                 if (into[i] == static_cast<int>(i) && bones[i].above >= 0 && count[i] < (known(i) ? leastKnown : least))
                     into[i] = bones[i].above, count[static_cast<size_t>(end(static_cast<int>(i)))] += count[i], count[i] = 0;
         };
-        merge(std::max<size_t>(6, all / 250), std::max<size_t>(3, all / 1500));
-        for (size_t least = all / 200 + 1;; least = least * 3 / 2)
+        merge(8, 4); // Fewer voxels than that are not worth turning. More detail, and so more voxels, keeps more bones.
+        for (size_t least = 9;; least = least * 5 / 4 + 1)
         {
             size_t left = 0;
             for (size_t i = 0; i < many; ++i) left += into[i] == static_cast<int>(i) && count[i];
-            if (left <= 24 || least > all) break;
-            merge(least, least / 4);
+            if (left <= MOST || least > all) break;
+            merge(least, std::max<size_t>(4, least / 4));
         }
         std::vector<int> piece(many, -1);
         std::vector<size_t> kept;
@@ -883,15 +908,27 @@ namespace voxigen
         std::vector<VoxDag> pieces;
         std::vector<std::string> called;
         std::vector<Joint> joints;
+        std::vector<int> goes(grid.size(), -1);
+        std::vector<int> pieceOf(many);
+        for (size_t i = 0; i < many; ++i) pieceOf[i] = std::max(0, piece[static_cast<size_t>(end(static_cast<int>(i)))]);
+        std::vector<std::pair<VoxDag::Corner, VoxDag::Corner>> boxes(kept.size(), {{9999, 9999, 9999}, {0, 0, 0}});
+        for (uint32_t z = 0, i = 0; z < n; ++z)
+            for (uint32_t y = 0; y < n; ++y)
+                for (uint32_t x = 0; x < n; ++x, ++i)
+                    if (grid[i])
+                    {
+                        goes[i] = tag[i] && tag[i] <= many ? pieceOf[tag[i] - 1] : 0;
+                        auto &[a, b] = boxes[static_cast<size_t>(goes[i])];
+                        const VoxDag::Corner p{static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)};
+                        for (size_t c = 0; c < 3; ++c) a[c] = std::min(a[c], p[c]), b[c] = std::max(b[c], p[c] + 1);
+                    }
         for (size_t k = 0; k < kept.size(); ++k)
         {
             VoxDag one{tree.levels()};
-            one.build([&](uint32_t x, uint32_t y, uint32_t z) -> Material
+            one.buildIn(boxes[k].first, boxes[k].second, [&](uint32_t x, uint32_t y, uint32_t z) -> Material
             {
                 const size_t at = (static_cast<size_t>(z) * n + y) * n + x;
-                if (!grid[at]) return 0;
-                const int t = tag[at] && tag[at] <= many ? piece[static_cast<size_t>(end(static_cast<int>(tag[at]) - 1))] : 0;
-                return t == static_cast<int>(k) || (t < 0 && !k) ? grid[at] : 0;
+                return goes[at] == static_cast<int>(k) ? grid[at] : 0;
             });
             pieces.push_back(std::move(one));
             called.push_back(names[kept[k]]);
@@ -903,6 +940,122 @@ namespace voxigen
         if (std::find(called.begin(), called.end(), "hips") == called.end())
             called[0] = "hips";
         return {std::move(pieces), std::move(called), std::move(joints)};
+    }
+
+    int Puppet::twin(int joint) const
+    {
+        const std::string &name = m_names[static_cast<size_t>(child(joint))];
+        if (!ends(name, ".l") && !ends(name, ".r")) return -1;
+        const std::string other = plain(name) + (ends(name, ".l") ? ".r" : ".l");
+        for (size_t j = 0; j < m_joints.size(); ++j)
+            if (m_names[static_cast<size_t>(child(static_cast<int>(j)))] == other) return static_cast<int>(j);
+        return -1;
+    }
+    int Puppet::child(int joint) const
+    {
+        const Joint &j = m_joints[static_cast<size_t>(joint)];
+        return m_above[static_cast<size_t>(j.b)] == j.a ? j.b : j.a;
+    }
+
+    std::optional<Vec3> Puppet::middle(int joint, Vec3 from, Vec3 way) const
+    {
+        const Joint &j = m_joints[static_cast<size_t>(joint)];
+        way = unit(way);
+        const int n = static_cast<int>(m_pieces[0].size());
+        const double near = dot(j.at - from, way);
+        const auto full = [&](Vec3 p)
+        {
+            const int x = static_cast<int>(std::floor(p.x)), y = static_cast<int>(std::floor(p.y)), z = static_cast<int>(std::floor(p.z));
+            if (x < 0 || y < 0 || z < 0 || x >= n || y >= n || z >= n) return false;
+            for (int i : {j.a, j.b})
+            {
+                const auto &b = m_boxes[static_cast<size_t>(i)];
+                if (x >= b[0] && x < b[1] && y >= b[2] && y < b[3] && z >= b[4] && z < b[5] && m_grids[static_cast<size_t>(i)][(static_cast<size_t>(z - b[4]) * static_cast<size_t>(b[3] - b[2]) + static_cast<size_t>(y - b[2])) * static_cast<size_t>(b[1] - b[0]) + static_cast<size_t>(x - b[0])]) return true;
+            }
+            return false;
+        };
+        std::optional<Vec3> best;
+        double least = 1e9, began = -1;
+        for (double t = std::max(0.0, near - 2 * n); t <= near + 2 * n; t += 0.5) // Of all that is under the finger, what is as deep as the joint was
+        {
+            const bool in = full(from + way * t);
+            if (in && began < 0) began = t;
+            if (!in && began >= 0)
+            {
+                const double m = (began + t - 0.5) / 2, off = std::max({0.0, began - near, near - t});
+                if (off + std::abs(m - near) * 0.01 < least) least = off + std::abs(m - near) * 0.01, best = from + way * m;
+                began = -1;
+            }
+        }
+        return best;
+    }
+
+    Puppet Puppet::moved(int joint, Vec3 to, bool cut) const
+    {
+        std::vector<VoxDag> pieces = m_pieces;
+        std::vector<Joint> joints = m_joints;
+        Joint &j = joints[static_cast<size_t>(joint)];
+        const Vec3 was = j.at;
+        j.at = to;
+        if (cut)
+        {
+            const int n = static_cast<int>(m_pieces[0].size()), low = child(joint), high = low == j.b ? j.a : j.b;
+            const auto in = [&](int piece, int x, int y, int z) -> Material
+            {
+                const auto &b = m_boxes[static_cast<size_t>(piece)];
+                return x >= b[0] && x < b[1] && y >= b[2] && y < b[3] && z >= b[4] && z < b[5] ? m_grids[static_cast<size_t>(piece)][(static_cast<size_t>(z - b[4]) * static_cast<size_t>(b[3] - b[2]) + static_cast<size_t>(y - b[2])) * static_cast<size_t>(b[1] - b[0]) + static_cast<size_t>(x - b[0])] : 0u;
+            };
+            // How far around the joint they touch: the limb is about that thick
+            double thick = 2;
+            m_pieces[static_cast<size_t>(low)].each([&](uint32_t x_, uint32_t y_, uint32_t z_, Material)
+            {
+                const int x = static_cast<int>(x_), y = static_cast<int>(y_), z = static_cast<int>(z_);
+                if (in(high, x - 1, y, z) || in(high, x + 1, y, z) || in(high, x, y - 1, z) || in(high, x, y + 1, z) || in(high, x, y, z - 1) || in(high, x, y, z + 1))
+                    thick = std::max(thick, length(Vec3{x + 0.5, y + 0.5, z + 0.5} - was));
+            });
+            thick = std::min(thick + 1.5, n / 4.0);
+            // The new cut goes across the limb, between where the one comes from and where the other goes
+            const bool jointed = m_above[static_cast<size_t>(high)] >= 0 && limb(m_names[static_cast<size_t>(high)]);
+            const Vec3 before = jointed ? m_pivots[static_cast<size_t>(high)] : m_centers[static_cast<size_t>(high)];
+            Vec3 after_ = m_centers[static_cast<size_t>(low)];
+            for (size_t p = 0; p < m_pieces.size(); ++p)
+                if (m_above[p] == low && limb(m_names[static_cast<size_t>(low)])) after_ = m_pivots[p];
+            Vec3 across = unit(unit(after_ - to) - unit(before - to));
+            if (length(across) < 0.5) across = unit(after_ - before);
+            const Vec3 path = to - was;
+            const double far = dot(path, path);
+            const auto below = [&](int piece, int x, int y, int z)
+            {
+                const Vec3 p{x + 0.5, y + 0.5, z + 0.5};
+                const double t = far > 1e-9 ? std::clamp(dot(p - was, path) / far, 0.0, 1.0) : 0;
+                if (length(p - was - path * t) > thick) return piece == low; // Out of reach
+                return dot(p - to, across) > 0;
+            };
+            const auto &a = m_boxes[static_cast<size_t>(low)], &b = m_boxes[static_cast<size_t>(high)];
+            const VoxDag::Corner from{std::min(a[0], b[0]), std::min(a[2], b[2]), std::min(a[4], b[4])}, end{std::max(a[1], b[1]), std::max(a[3], b[3]), std::max(a[5], b[5])};
+            VoxDag lower{m_pieces[0].levels()}, upper{m_pieces[0].levels()};
+            const auto part = [&](bool wants)
+            {
+                return [&, wants](uint32_t x_, uint32_t y_, uint32_t z_) -> Material
+                {
+                    const int x = static_cast<int>(x_), y = static_cast<int>(y_), z = static_cast<int>(z_);
+                    if (const Material m = in(low, x, y, z)) return below(low, x, y, z) == wants ? m : 0;
+                    if (const Material m = in(high, x, y, z)) return below(high, x, y, z) == wants ? m : 0;
+                    return 0;
+                };
+            };
+            lower.buildIn(from, end, part(true)), upper.buildIn(from, end, part(false));
+            if (lower.root() != EMPTY && upper.root() != EMPTY) // Neither may be gone
+                pieces[static_cast<size_t>(low)] = std::move(lower), pieces[static_cast<size_t>(high)] = std::move(upper);
+        }
+        return {std::move(pieces), m_names, std::move(joints)};
+    }
+    Vec3 Puppet::mirrored(int joint, Vec3 to) const
+    {
+        const int other = twin(joint);
+        if (other < 0) return to;
+        const Vec3 side = turned(m_facing, {0, 0, 1}), middle = (m_joints[static_cast<size_t>(joint)].at + m_joints[static_cast<size_t>(other)].at) * 0.5;
+        return to - side * (2 * dot(to - middle, side));
     }
 
     Puppet Puppet::planned(const VoxDag &tree, const Plan &plan)
