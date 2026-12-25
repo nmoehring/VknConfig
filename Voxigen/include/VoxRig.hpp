@@ -98,6 +98,10 @@ namespace voxigen
             double strong{0}, stiff{0}, damp{26};
             Quat aim{};
             double drag{0}; ///< Turning force against each radian a second, so that light parts don't flap
+            double hold{0};   ///< The pull it can take before it breaks, or 0 for any
+            double snaps{0};  ///< And how far it can be bent from its aim, in radians
+            double pulled{0}; ///< The pull on it, as an average over a frame
+            bool broken{false};
         };
         struct Corner
         {
@@ -133,6 +137,7 @@ namespace voxigen
         std::vector<Corner> feet;  ///< Always felt for
         std::vector<Corner> rest;  ///< Only felt for when lying
         std::vector<Flesh> flesh;
+        double reach{17}; ///< How far from the first part anything of it can be, for finding who may touch
         std::function<double(double x, double z)> ground;
         double bumped{0}; ///< How hard others pressed on this in the last frame, in its own weight
         Vec3 bumpedBy;    ///< And which way that sent it

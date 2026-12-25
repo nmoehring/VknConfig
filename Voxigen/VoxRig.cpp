@@ -106,6 +106,8 @@ namespace voxigen
             c.pressed = c.press, c.press = 0;
         for (Corner &c : rest)
             c.pressed = c.press, c.press = 0;
+        for (Joint &j : joints)
+            j.pulled = 0;
         bumped = 0, bumpedBy = {};
     }
     void Rig::finish(int substeps)
@@ -113,6 +115,13 @@ namespace voxigen
         for (auto *corners : {&feet, &rest})
             for (Corner &c : *corners)
                 c.press /= substeps;
+        for (size_t i = 1; i < joints.size(); ++i)
+        {
+            Joint &j = joints[i];
+            j.pulled /= substeps;
+            if (j.hold > 0 && j.pulled > j.hold)
+                j.broken = true;
+        }
     }
     void Rig::step(double frame, int substeps, bool lying)
     {
@@ -123,7 +132,6 @@ namespace voxigen
     }
     void Rig::step(const std::vector<Rig *> &rigs, const std::vector<char> &lying, const std::vector<Post> &posts, double frame, int substeps)
     {
-        constexpr double NEAR = 34; // Nobody reaches further, lying down and with their arms out
         std::vector<std::pair<Rig *, Rig *>> pairs;
         std::vector<std::pair<Rig *, const Post *>> met;
         const auto close = [](Vec3 a, Vec3 b, double far) { return std::hypot(a.x - b.x, a.z - b.z) < far; };
@@ -131,10 +139,10 @@ namespace voxigen
         {
             rigs[i]->begin();
             for (size_t j = i + 1; j < rigs.size(); ++j)
-                if (close(rigs[i]->parts[0].at, rigs[j]->parts[0].at, NEAR))
+                if (close(rigs[i]->parts[0].at, rigs[j]->parts[0].at, rigs[i]->reach + rigs[j]->reach))
                     pairs.emplace_back(rigs[i], rigs[j]);
             for (const Post &post : posts)
-                if (close(rigs[i]->parts[0].at, post.foot, NEAR / 2 + post.wide))
+                if (close(rigs[i]->parts[0].at, post.foot, rigs[i]->reach + post.wide))
                     met.emplace_back(rigs[i], &post);
         }
         const double dt = frame / substeps;
@@ -320,6 +328,8 @@ namespace voxigen
         }
         for (size_t i = 1; i < parts.size(); ++i) // Muscles
         {
+            if (joints[i].broken)
+                continue;
             Part &a = parts[joints[i].above], &b = parts[i];
             Quat off = a.turn * joints[i].aim * back(b.turn);
             if (off.w < 0)
@@ -330,12 +340,16 @@ namespace voxigen
                 continue;
             const Vec3 axis = v * (1 / s);
             const double angle = 2 * std::atan2(s, off.w);
+            if (joints[i].snaps > 0 && angle > joints[i].snaps)
+                joints[i].broken = true;
             const double k = std::min(joints[i].strong * dt * dt, angle / (dot(axis, ease(a, axis)) + dot(axis, ease(b, axis)) + 1 / (joints[i].stiff * dt * dt)));
             spinBy(b.turn, ease(b, axis * k));
             spinBy(a.turn, ease(a, axis * -k));
         }
         for (size_t i = 1; i < parts.size(); ++i) // Joints
         {
+            if (joints[i].broken)
+                continue;
             Part &a = parts[joints[i].above], &b = parts[i];
             const Vec3 ra = turned(a.turn, joints[i].on - a.center), rb = turned(b.turn, joints[i].self - b.center);
             const Vec3 gap = a.at + ra - b.at - rb;
@@ -344,6 +358,7 @@ namespace voxigen
                 continue;
             const Vec3 n = gap * (1 / far), na = cross(ra, n), nb = cross(rb, n);
             const Vec3 by = n * (far / (a.lighter + b.lighter + dot(na, ease(a, na)) + dot(nb, ease(b, nb))));
+            joints[i].pulled += length(by) / (dt * dt);
             b.at = b.at + by * b.lighter;
             spinBy(b.turn, ease(b, cross(rb, by)));
             a.at = a.at - by * a.lighter;
@@ -369,6 +384,8 @@ namespace voxigen
         }
         for (size_t i = 1; i < parts.size(); ++i) // Muscles also resist being moved
         {
+            if (joints[i].broken)
+                continue;
             Part &a = parts[joints[i].above], &b = parts[i];
             const Vec3 off = b.spin - a.spin;
             const double fast = length(off);

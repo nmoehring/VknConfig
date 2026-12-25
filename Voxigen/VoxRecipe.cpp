@@ -16,7 +16,7 @@ namespace voxigen
         {
             Number, X, Y, Z,
             Add, Subtract, Times, Divide, Rest, Less, More, LessSame, MoreSame, Same, Differs, And, Or, Not, Minus,
-            On, Pick, Least, Most, Size, Edge, Any, Here, Near, Side, At, Moment
+            On, Pick, Least, Most, Size, Edge, Any, Here, Near, Side, At, Moment, Sine, Cosine, Far, Bearing
         };
 
         // Whole numbers that wrap instead of overflowing, so that every device agrees
@@ -127,7 +127,7 @@ namespace voxigen
             return out;
         }
 
-        const std::vector<std::string> VERBS{"kind", "map", "sprout", "live", "become", "rooms", "here", "step", "world", "turn", "let", "grow", "rule", "origin", "box", "ball", "tube", "carve", "repeat", "make", "put", "write", "end", "person", "stand", "walk", "grill", "spot"};
+        const std::vector<std::string> VERBS{"kind", "map", "sprout", "live", "become", "rooms", "here", "step", "world", "turn", "let", "grow", "rule", "origin", "box", "ball", "tube", "carve", "repeat", "make", "put", "write", "end", "person", "stand", "walk", "grill", "spot", "slider"};
     }
 
     const std::vector<std::string> &Recipe::materials()
@@ -142,6 +142,48 @@ namespace voxigen
     {
         static const std::vector<std::string> names{"manager", "trucker", "student", "cowboy"};
         return names;
+    }
+
+    namespace
+    {
+        // Circles in whole numbers, so that they are the same everywhere: 65536 times the sine of 0 to 90 degrees
+        constexpr std::array<int32_t, 91> SINE{0, 1144, 2287, 3430, 4572, 5712, 6850, 7987, 9121, 10252, 11380, 12505, 13626, 14742, 15855, 16962, 18064, 19161, 20252, 21336, 22415, 23486, 24550, 25607, 26656, 27697, 28729, 29753, 30767, 31772, 32768, 33754, 34729, 35693, 36647, 37590, 38521, 39441, 40348, 41243, 42126, 42995, 43852, 44695, 45525, 46341, 47143, 47930, 48703, 49461, 50203, 50931, 51643, 52339, 53020, 53684, 54332, 54963, 55578, 56175, 56756, 57319, 57865, 58393, 58903, 59396, 59870, 60326, 60764, 61183, 61584, 61966, 62328, 62672, 62997, 63303, 63589, 63856, 64104, 64332, 64540, 64729, 64898, 65048, 65177, 65287, 65376, 65446, 65496, 65526, 65536};
+        int64_t sine(int64_t degrees)
+        {
+            degrees = (degrees % 360 + 360) % 360;
+            const int64_t half = degrees % 180, v = SINE[static_cast<size_t>(half > 90 ? 180 - half : half)];
+            return degrees < 180 ? v : -v;
+        }
+        int32_t part(int64_t of, int64_t much) // of/65536 of it, to the nearest whole one
+        {
+            const int64_t v = of * much;
+            return static_cast<int32_t>(std::clamp<int64_t>(v >= 0 ? (v + 32768) / 65536 : -((-v + 32768) / 65536), INT32_MIN, INT32_MAX));
+        }
+        int32_t root(int64_t v) // Rounded down
+        {
+            int64_t a = 0;
+            for (int64_t bit = int64_t{1} << 31; bit; bit >>= 1)
+                if ((a + bit) * (a + bit) <= v)
+                    a += bit;
+            return static_cast<int32_t>(std::min<int64_t>(a, INT32_MAX));
+        }
+        int32_t bearing(int64_t x, int64_t z) // 0 along x, 90 along z, up to 359
+        {
+            if (!x && !z)
+                return 0;
+            x = std::clamp<int64_t>(x, -1000000, 1000000), z = std::clamp<int64_t>(z, -1000000, 1000000);
+            const int64_t a = x < 0 ? -x : x, b = z < 0 ? -z : z;
+            int low = 0, high = 90; // The last degree that is not past it
+            while (low < high)
+            {
+                const int middle = (low + high + 1) / 2;
+                if (a * SINE[static_cast<size_t>(middle)] <= b * SINE[static_cast<size_t>(90 - middle)])
+                    low = middle;
+                else
+                    high = middle - 1;
+            }
+            return static_cast<int32_t>(x >= 0 ? z >= 0 ? low : (360 - low) % 360 : z >= 0 ? 180 - low : 180 + low);
+        }
     }
 
     int32_t Recipe::run(const Code &code, const Where &w) const
@@ -172,6 +214,10 @@ namespace voxigen
             case Differs: two([](int a, int b) { return a != b; }); break;
             case And: two([](int a, int b) { return a && b; }); break;
             case Or: two([](int a, int b) { return a || b; }); break;
+            case Sine: two([](int a, int b) { return part(sine(a), b); }); break;
+            case Cosine: two([](int a, int b) { return part(sine(static_cast<int64_t>(a) + 90), b); }); break;
+            case Far: two([](int64_t a, int64_t b) { a = std::clamp<int64_t>(a, -1000000000, 1000000000), b = std::clamp<int64_t>(b, -1000000000, 1000000000); return root(a * a + b * b); }); break;
+            case Bearing: two([](int a, int b) { return bearing(a, b); }); break;
             case Least: two([](int a, int b) { return std::min(a, b); }); break;
             case Most: two([](int a, int b) { return std::max(a, b); }); break;
             case Not: stack[top - 1] = !stack[top - 1]; break;
@@ -467,11 +513,13 @@ namespace voxigen
                     return put(c, At, 0, -2);
                 if ((word == "min" || word == "max") && count == 2)
                     return put(c, word == "min" ? Least : Most, 0, -1);
+                if ((word == "sin" || word == "cos" || word == "far" || word == "bearing") && count == 2)
+                    return put(c, word == "sin" ? Sine : word == "cos" ? Cosine : word == "far" ? Far : Bearing, 0, -1);
                 if (word == "abs" && count == 1)
                     return put(c, Size, 0, 0);
                 if (word == "pick" && count > 1)
                     return put(c, Pick, count - 1, 1 - count);
-                fail(word == "on" || word == "edge" || word == "near" || word == "side" || word == "at" || word == "min" || word == "max" || word == "abs" || word == "pick" ? word + " has the wrong number of things in it." : "I don't know how to work out " + word + "().");
+                fail(word == "on" || word == "edge" || word == "near" || word == "side" || word == "at" || word == "min" || word == "max" || word == "abs" || word == "pick" || word == "sin" || word == "cos" || word == "far" || word == "bearing" ? word + " has the wrong number of things in it." : "I don't know how to work out " + word + "().");
             }
             if (m_voxel && (word == "x" || word == "y" || word == "z"))
                 return put(c, static_cast<uint8_t>(word == "x" ? X : word == "y" ? Y : Z), 0, 1);
@@ -920,6 +968,17 @@ namespace voxigen
                 eat("=");
                 m_spaced = false;
                 scope.names[name] = number();
+            }
+            else if (verb == "slider") // slider steps 12 3:40    # What it is, for whoever moves it
+            {
+                const std::string name = newWord("a name, like slider steps 12 3:40");
+                m_spaced = true;
+                const int value = number(), least = number();
+                need(":", "A slider needs a number, and from where to where it can go, like slider steps 12 3:40.");
+                const int most = number();
+                if (most <= least || value < least || value > most)
+                    fail(name + " is " + std::to_string(value) + ", and should be from " + std::to_string(least) + " to " + std::to_string(most) + ".");
+                scope.names[name] = value;
             }
             else if (verb == "origin")
             {
