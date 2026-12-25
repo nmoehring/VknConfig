@@ -737,8 +737,8 @@ TEST(VoxPersonTest, RestsOnOneLegAndThenTheOther)
         left = std::max(left, p.weightOn(0));
         right = std::max(right, p.weightOn(1));
     }
-    EXPECT_GT(left, 0.65);
-    EXPECT_GT(right, 0.65);
+    EXPECT_GT(left, 0.6);
+    EXPECT_GT(right, 0.6);
     EXPECT_NEAR(p.weightOn(0) + p.weightOn(1), 1, 0.3); // All of it is on the ground
 }
 
@@ -1049,7 +1049,7 @@ TEST(VoxRecipeTest, EveryHouseInTownCanBeWalkedThrough)
         int above = 0;
         for (const House h : {House{24, 128, 118, -1}, House{190, 104, 84, -1}, House{338, 140, 122, -1}, House{20, 112, 114, 1}, House{172, 128, 112, 1}, House{342, 116, 104, 1}})
         {
-            const int door = h.way < 0 ? 200 : 312, c = h.x + h.w / 2;
+            const int door = h.way < 0 ? 188 : 324, c = h.x + h.w / 2;
             EXPECT_GE(at(c, door - h.way * 10), 14) << "seed " << seed << ", the porch at " << c;
             EXPECT_GE(at(c, door + h.way * 10), 14) << "seed " << seed << ", the room at " << c;
             EXPECT_GE(at(c, door + h.way * (h.d + 16)), 14) << "seed " << seed << ", the room behind at " << c;

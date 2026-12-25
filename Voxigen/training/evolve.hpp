@@ -61,7 +61,8 @@ int evolve(int count, char **args, int N, const std::string &name, const std::st
     top = -1;
     for (int step = 1; passed() < minutes; ++step)
     {
-        const double done = passed() / minutes, sigma = 0.07 - 0.04 * done, rate = 0.03 * (1 - 0.8 * done), hard = std::min(1.0, 0.15 + (count > 3 ? 0.85 : 2.0 * done));
+        const double done = passed() / minutes, again = count > 3 ? 0.4 : 1.0, // Going on from something good, in smaller steps
+            sigma = (0.07 - 0.04 * done) * std::sqrt(again), rate = 0.03 * (1 - 0.8 * done) * again, hard = std::min(1.0, 0.15 + (count > 3 ? 0.6 : 2.0 * done));
         std::vector<std::vector<double>> noise(PAIRS, std::vector<double>(N));
         for (auto &n : noise)
             for (double &x : n)

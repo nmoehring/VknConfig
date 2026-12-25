@@ -10,7 +10,7 @@
 
 using namespace voxigen;
 
-Result live(const BalanceNetwork &network, uint32_t seed, double hard, bool reflexes, int frames = 420)
+Result live(const BalanceNetwork &network, uint32_t seed, double hard, bool reflexes, int frames = 540)
 {
     std::mt19937 random{seed};
     const auto between = [&](double a, double b) { return a + (b - a) * (random() % 100001) / 100000.0; };
@@ -33,6 +33,8 @@ Result live(const BalanceNetwork &network, uint32_t seed, double hard, bool refl
     double forward = 0, turn = 0, along = 0, across = 0, turning = 0, lastWay = p.way(), settled = 0;
     std::array<Vec3, 2> soles{};
     std::array<bool, 2> carried{};
+    double told_ = 0, turned_ = 0;
+    const double ease = random() % 3 ? between(0.008, 0.03) : 1;
     int next = 20 + random() % 40, shove = 80 + random() % 100;
     const auto near = [](double off, double wide) { return std::exp(-off * off / (wide * wide)); };
     for (int i = 0; i < frames; ++i)
@@ -41,9 +43,8 @@ Result live(const BalanceNetwork &network, uint32_t seed, double hard, bool refl
         {
             next += 80 + random() % 120;
             const uint32_t what = random() % 10;
-            forward = what < 3 ? 0 : what < 8 ? between(0.35, 1) : 0;
+            forward = what < 4 ? 0 : what < 8 ? between(0.2, 1) : 0;
             turn = what >= 5 ? between(-1, 1) * (what == 8 ? 0.5 : 1) : 0;
-            p.order(forward, turn);
             settled = 0;
         }
         if (i == shove)
@@ -53,10 +54,16 @@ Result live(const BalanceNetwork &network, uint32_t seed, double hard, bool refl
             p.push({fast * std::cos(a), 0, fast * std::sin(a)}, between(-1, 4));
             settled = 0;
         }
+        // Told all at once, or as slowly as those in charge of a town would
+        told_ += std::clamp(forward - told_, -ease, ease), turned_ += std::clamp(turn - turned_, -ease, ease);
+        p.order(told_, turned_);
+        if (told_ != forward || turned_ != turn)
+            settled = 0;
         p.step();
         if (p.fallen())
         {
             out.fell = true;
+            out.reward -= 150; // Worth avoiding, however late
             break;
         }
         settled += Person::FRAME;
@@ -69,8 +76,8 @@ Result live(const BalanceNetwork &network, uint32_t seed, double hard, bool refl
         across += (v.z * c - v.x * s - across) * 0.08;
         turning += (d * 60 - turning) * 0.08;
         // Without the second part it learns to march on the spot, which is the safest way not to fall
-        const double told = Person::PACE * forward, kept = told > 0 ? std::clamp(along / told, -0.5, 1.0) : near(along, 4);
-        out.reward += 0.6 + 1.0 * near(along - told, 6) + 2.2 * kept + 0.4 * near(across, 4) + 0.7 * near(turning - 1.6 * turn, 0.7) + 0.6 * near(1 - p.upright(), 0.06)
+        const double told = Person::PACE * told_, kept = told > 0 ? std::clamp(along / told, -0.5, 1.0) : near(along, 4);
+        out.reward += 0.6 + 1.0 * near(along - told, 6) + 2.2 * kept + 0.4 * near(across, 4) + 0.7 * near(turning - 1.6 * turned_, 0.7) + 0.6 * near(1 - p.upright(), 0.06)
             + 0.6 * near(p.height() / p.tall() - 0.98, 0.07) - 0.3 * p.effort();
         // Feet that carry stay where they are, and feet that don't are lifted clear
         for (int l = 0; l < 2; ++l)
@@ -88,7 +95,7 @@ Result live(const BalanceNetwork &network, uint32_t seed, double hard, bool refl
         }
         const Vec3 spin = p.rig().parts[Person::Chest].spin;
         out.reward -= 0.03 * std::min(10.0, length(spin));
-        if (forward == 0 && turn == 0 && settled > 1.2) // At rest: feet still, and most of the weight on one of them
+        if (told_ == 0 && turned_ == 0 && settled > 1.2) // At rest: feet still, and most of the weight on one of them
         {
             out.reward += (p.stepping() ? -0.4 : 0.3) + 0.4 * near(p.weightOn(p.favourite() > 0) - 0.75, 0.2);
             for (int foot : {Person::LeftFoot, Person::RightFoot})

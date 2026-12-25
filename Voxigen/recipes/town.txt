@@ -13,7 +13,7 @@ origin 0 8 0            # Heights are from the ground
 box 0:512 -8:0 0:512 wood
 box 0:512 -1 0:512 crystal2
 box 0:512 -1 0:512 crystal1 if on(dust,x/2,z/2)
-box 0:512 -1 0:512 canvas if (abs(z-240)<4 | abs(z-270)<4) & on(scrub,x,z/2)
+box 0:512 -1 0:512 canvas if (abs(z-242)<4 | abs(z-268)<4) & on(scrub,x,z/2)
 
 # --- pieces of houses. All face -z, and are turned to the street when they are put.
 make window m           # A hole with a frame, a cross, a sill and shutters
@@ -288,10 +288,10 @@ end
 
 # --- the street, and who lives on it. Down one side, and up the other.
 make plot g k w d f c
-  put house g+w 0 200  w d k pick(c, berry, crystal5, crystal3, mint, timber, rose, teal, canvas) f turn 2
+  put house g+w 0 188  w d k pick(c, berry, crystal5, crystal3, mint, timber, rose, teal, canvas) f turn 2
 end
 make across g k w d f c
-  put house g 0 312  w d k pick(c, teal, crystal3, leather, rose, crystal6, canvas, berry, mint) f
+  put house g 0 324  w d k pick(c, teal, crystal3, leather, rose, crystal6, canvas, berry, mint) f
 end
 let r any(3)
 put plot 0 0 0  24  pick(r, 0, 4, 1)  128 118 2 any(8,1)
@@ -309,21 +309,21 @@ make rail
   box 4:32 0:9 8:18 pick(y>6, wood, 0) if x<6 | x>=30 | z<10 | z>=16 | y<2 | y>6
   box 6:30 2:6 10:16 glass
 end
-put rail 152 0 190
-put rail 296 0 190
-put rail 302 0 306
-put rail 134 0 306
+put rail 152 0 178
+put rail 296 0 178
+put rail 302 0 318
+put rail 134 0 318
 make wheel
   box 0:22 0:22 0:2 wood if (x*2-21)*(x*2-21)+(y*2-21)*(y*2-21)<460 & ((x*2-21)*(x*2-21)+(y*2-21)*(y*2-21)>300 | (x*2-21)*(x*2-21)+(y*2-21)*(y*2-21)<30 | abs(x-y)<2 | abs(x+y-21)<2 | abs(x*2-21)<3 | abs(y*2-21)<3)
 end
-put wheel 162 0 182
-put wheel 312 0 324
-put barrel 14 0 190
-put barrel 330 0 322
-put barrel 484 0 190
-put crate 300 0 160 18
-put crate 303 18 163 13
-put crate 142 0 330 16
+put wheel 162 0 170
+put wheel 312 0 336
+put barrel 14 0 178
+put barrel 330 0 334
+put barrel 484 0 178
+put crate 300 0 148 18
+put crate 303 18 151 13
+put crate 142 0 342 16
 
 # --- the water tower at the end of the street
 repeat i 0:2
@@ -352,8 +352,8 @@ end
 
 # --- who is here
 walk 14 256
-person cowboy 110 248  80:430 236:277
-person cowboy 220 266  80:430 236:277
-person trucker 300 250  80:430 236:277
-person student 170 254  80:430 236:277
-person cowboy 390 262  80:430 236:277
+person cowboy 110 248  80:430 240:273
+person cowboy 220 266  80:430 240:273
+person trucker 300 250  80:430 240:273
+person student 170 254  80:430 240:273
+person cowboy 390 262  80:430 240:273
