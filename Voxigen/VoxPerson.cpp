@@ -68,6 +68,12 @@ namespace voxigen
         return tree;
     }
 
+    Person::Place Person::place(int part, Look look)
+    {
+        const PersonPart &p = PEOPLE[look][part];
+        return {{p.corner[0], p.corner[1], p.corner[2]}, {p.joint[0], p.joint[1], p.joint[2]}, part ? ABOVE[part] : -1};
+    }
+
     Person::Person(std::function<double(double, double)> ground, Look look, const BalanceNetwork &network) : m_network(network)
     {
         m_rig.ground = std::move(ground);

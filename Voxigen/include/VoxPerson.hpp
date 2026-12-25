@@ -69,6 +69,14 @@ namespace voxigen
         /// The voxels of a part, in a tree 64 a side, facing +x, and how large they are
         static VoxDag growPart(int part, Look look);
         static const double SCALE;
+        /// Where that tree is, standing, and where it is joined to which other one
+        struct Place
+        {
+            std::array<int, 3> corner;
+            Vec3 joint;
+            int above;
+        };
+        static Place place(int part, Look look);
 
         explicit Person(std::function<double(double x, double z)> ground, Look look = Manager, const BalanceNetwork &network = BalanceNetwork::learned());
         void place(double x, double z, double way);

@@ -1,0 +1,172 @@
+// Skeletons and motions: names, fitting, and that anything with bones can follow
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <fstream>
+#include <sstream>
+
+#include "../Voxigen/include/VoxMotion.hpp"
+
+using namespace voxigen;
+
+namespace
+{
+    std::string written(const std::string &name)
+    {
+        const std::string here = __FILE__;
+        std::ifstream in{here.substr(0, here.find_last_of("/\\") + 1) + "../Voxigen/recipes/motions/" + name + ".txt"};
+        std::stringstream s;
+        s << in.rdbuf();
+        return s.str();
+    }
+    std::vector<std::string> named(std::vector<std::pair<std::string, int>> bones)
+    {
+        std::vector<Take::Bone> all;
+        for (auto &[name, above] : bones) all.push_back({name, above, {}});
+        return boneNames(all);
+    }
+    size_t count(const VoxDag &t)
+    {
+        size_t n = 0;
+        for (Material m : t.grid()) n += m != 0;
+        return n;
+    }
+    double low(const VoxDag &t)
+    {
+        const auto g = t.grid();
+        const size_t n = t.size();
+        for (size_t y = 0; y < n; ++y)
+            for (size_t z = 0; z < n; ++z)
+                for (size_t x = 0; x < n; ++x)
+                    if (g[(z * n + y) * n + x]) return static_cast<double>(y);
+        return -1;
+    }
+    // Someone in a T, who walks and moves ahead, facing z as most files have them
+    std::string bvh()
+    {
+        std::string s = "HIERARCHY\nROOT Hips\n{\nOFFSET 0 0 0\nCHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation\n";
+        const auto leg = [&](const std::string &side, int x)
+        {
+            s += "JOINT " + side + "UpLeg\n{\nOFFSET " + std::to_string(x) + " 0 0\nCHANNELS 3 Zrotation Xrotation Yrotation\nJOINT " + side + "Leg\n{\nOFFSET 0 -42 0\nCHANNELS 3 Zrotation Xrotation Yrotation\nJOINT " + side + "Foot\n{\nOFFSET 0 -40 0\nCHANNELS 3 Zrotation Xrotation Yrotation\nEnd Site\n{\nOFFSET 0 0 10\n}\n}\n}\n}\n";
+        };
+        const auto arm = [&](const std::string &side, int x) { s += "JOINT " + side + "Arm\n{\nOFFSET " + std::to_string(x) + " 40 0\nCHANNELS 3 Zrotation Xrotation Yrotation\nJOINT " + side + "ForeArm\n{\nOFFSET " + std::to_string(x * 2) + " 0 0\nCHANNELS 3 Zrotation Xrotation Yrotation\nEnd Site\n{\nOFFSET " + std::to_string(x) + " 0 0\n}\n}\n}\n"; };
+        leg("Left", 9), leg("Right", -9), arm("Left", 15), arm("Right", -15);
+        s += "}\nMOTION\nFrames: 31\nFrame Time: 0.0333333\n";
+        for (int f = 0; f <= 30; ++f)
+        {
+            const double a = 25 * std::sin(f * 2 * M_PI / 30);
+            std::stringstream l;
+            l << "0 82 " << f * 4 << " 0 0 0 " << "0 " << -a << " 0 0 0 0 0 0 0 " << "0 " << a << " 0 0 0 0 0 0 0 " << "-90 0 0 0 0 0 " << "90 0 0 0 0 0\n";
+            s += l.str();
+        }
+        return s;
+    }
+}
+
+TEST(MotionTest, KnowsBonesByManyNames)
+{
+    EXPECT_EQ(named({{"mixamorig:Hips", -1}, {"mixamorig:Spine", 0}, {"mixamorig:Spine1", 1}, {"mixamorig:Spine2", 2}, {"mixamorig:LeftShoulder", 3}, {"mixamorig:LeftArm", 4}, {"mixamorig:LeftForeArm", 5}, {"mixamorig:LeftHand", 6}, {"mixamorig:LeftUpLeg", 0}, {"mixamorig:LeftLeg", 8}, {"mixamorig:LeftFoot", 9}, {"mixamorig:LeftToeBase", 10}}),
+              (std::vector<std::string>{"hips", "belly", "spine1", "chest", "collar.l", "upperarm.l", "forearm.l", "hand.l", "thigh.l", "shin.l", "foot.l", "toes.l"}));
+    EXPECT_EQ(named({{"hip", -1}, {"rThigh", 0}, {"rShin", 1}, {"rFoot", 2}, {"abdomen", 0}, {"chest", 4}, {"rCollar", 5}, {"rShldr", 6}, {"head", 5}})[1], "thigh.r");
+    EXPECT_EQ(named({{"Pelvis", -1}, {"thigh.L", 0}, {"shin.L", 1}, {"foot.L", 2}, {"upper_arm.R", 0}, {"forearm.R", 4}, {"hand.R", 5}}), (std::vector<std::string>{"hips", "thigh.l", "shin.l", "foot.l", "upperarm.r", "forearm.r", "hand.r"}));
+    EXPECT_EQ(named({{"Hips", -1}, {"LeftHip", 0}, {"LeftKnee", 1}, {"LeftAnkle", 2}, {"LeftShoulder", 0}, {"LeftElbow", 4}, {"LeftWrist", 5}}), (std::vector<std::string>{"hips", "thigh.l", "shin.l", "foot.l", "upperarm.l", "forearm.l", "hand.l"}));
+    EXPECT_EQ(named({{"b_Hip_01", -1}, {"b_LeftLeg01_015", 0}, {"b_LeftLeg02_016", 1}, {"b_Tail01_012", 0}, {"b_Tail02_013", 3}}), (std::vector<std::string>{"hips", "thigh.l", "shin.l", "tail1", "tail2"}));
+}
+
+TEST(MotionTest, WordsGoInAndOutTheSame)
+{
+    for (const char *name : {"breathe", "walk", "run", "jump", "dance", "wave", "trot", "slither"})
+    {
+        Motion a, b;
+        try { a = Motion::read(written(name)), b = Motion::read(a.write()); }
+        catch (const Motion::Wrong &w) { FAIL() << name << " " << w.line << ": " << w.why; }
+        ASSERT_EQ(a.bones(), b.bones()) << name;
+        for (size_t i = 0; i < a.bones().size(); ++i)
+            for (double t : {0.0, 0.3, 0.77})
+            {
+                const Quat d = back(a.turn(static_cast<int>(i), t)) * b.turn(static_cast<int>(i), t);
+                EXPECT_LT(2 * std::acos(std::min(1.0, std::abs(d.w))), 0.03) << name << " " << a.bones()[i];
+            }
+    }
+    const auto wrong = [](const std::string &text) { try { Motion::read(text); } catch (const Motion::Wrong &w) { return w.line; } return -1; };
+    EXPECT_EQ(wrong("motion A\nbone head nod 3"), 2);
+    EXPECT_EQ(wrong("motion A\nloop\nbone head swing 3 4"), 3); // Waves come in pairs
+    EXPECT_EQ(wrong("motion A\nonce\nbone head swing 3 4"), -1);
+    EXPECT_EQ(wrong("hello"), 1);
+    EXPECT_EQ(wrong("motion A\nbone head swing nan"), 2);
+}
+
+TEST(MotionTest, ARecordingBecomesAFewWaves)
+{
+    const Take take = Take::fromBvh(bvh());
+    ASSERT_EQ(take.frames.size(), 31u);
+    double off = 99;
+    const Motion m = Motion::from(take, {}, &off);
+    EXPECT_TRUE(m.loops);
+    EXPECT_FALSE(m.flies);
+    EXPECT_LT(off, 3);
+    EXPECT_NEAR(m.seconds, 1, 0.01);
+    EXPECT_NEAR(m.go, 120.0 / 82 * 100, 3); // Ahead, whichever way that was in the file
+    EXPECT_LT(m.write().size(), 700u);
+    // The thigh swings 25 degrees ahead, and arms that were held out in a T are down at 0
+    const Vec3 thigh = turned(m.turn(m.find("thigh.l"), 0.25), {0, -1, 0}), arm = turned(m.turn(m.find("upperarm.l"), 0.25), {0, -1, 0});
+    EXPECT_NEAR(std::atan2(thigh.x, -thigh.y) * 180 / M_PI, 25, 2);
+    EXPECT_NEAR(arm.y, -1, 0.02);
+    EXPECT_THROW(Take::fromBvh("HIERARCHY ROOT"), std::runtime_error);
+    EXPECT_THROW(Take::fromBvh("a b c"), std::runtime_error);
+}
+
+TEST(MotionTest, SomeoneFollowsItAndLosesNothing)
+{
+    const Puppet p = Puppet::person(3);
+    ASSERT_EQ(p.pieces().size(), 15u);
+    ASSERT_EQ(p.joints().size(), 14u);
+    size_t all = 0;
+    for (const auto &t : p.pieces()) all += count(t);
+    for (const char *name : {"walk", "run", "dance"})
+    {
+        const Motion m = Motion::read(written(name));
+        for (double t : {0.0, 0.2, 0.5})
+        {
+            const VoxDag d = p.drawn(m, t, 7);
+            EXPECT_GT(count(d), all * 0.85) << name; // Some are inside of each other where it bends
+            EXPECT_LT(count(d), all * 1.1) << name;
+            if (!m.flies) { EXPECT_LE(low(d), 1) << name; }
+        }
+    }
+    // The jump leaves the ground, and comes back
+    const Motion jump = Motion::read(written("jump"));
+    double most = 0;
+    for (int i = 0; i < 20; ++i) most = std::max(most, low(p.drawn(jump, jump.seconds * i / 20, 7)));
+    EXPECT_GT(most, 12);
+    EXPECT_LE(low(p.drawn(jump, 0, 7)), 3);
+}
+
+TEST(MotionTest, BonesGoIntoAnyModel)
+{
+    // Someone made of boxes, whose arms hang down
+    VoxDag t{6};
+    t.build([](uint32_t x, uint32_t y, uint32_t z) -> Material
+    {
+        const auto in = [&](int a, int b, int c, int d, int e, int f) { return static_cast<int>(x) >= a && static_cast<int>(x) < b && static_cast<int>(y) >= c && static_cast<int>(y) < d && static_cast<int>(z) >= e && static_cast<int>(z) < f; };
+        if (in(28, 36, 0, 26, 25, 31) || in(28, 36, 0, 26, 33, 39)) return 5;
+        if (in(27, 37, 26, 44, 24, 40)) return 4;
+        if (in(29, 35, 22, 43, 18, 23) || in(29, 35, 22, 43, 41, 46)) return 7;
+        if (in(27, 37, 44, 56, 27, 37)) return 9;
+        return 0;
+    });
+    const Puppet p = Puppet::planned(t, {});
+    ASSERT_EQ(p.pieces().size(), 11u);
+    size_t all = 0;
+    for (const auto &one : p.pieces()) all += count(one);
+    EXPECT_EQ(all, count(t)); // Every voxel is in one of them
+    const auto piece = [&](const char *name) { return static_cast<size_t>(std::find(p.names().begin(), p.names().end(), name) - p.names().begin()); };
+    EXPECT_NEAR(static_cast<double>(count(p.pieces()[piece("upperarm.l")])), 6 * 5 * 10.5, 100);
+    EXPECT_GT(p.center(static_cast<int>(piece("thigh.r"))).z, 32); // Right is right
+    Puppet::Plan snake;
+    snake.kind = Puppet::Snake;
+    EXPECT_EQ(Puppet::planned(t, snake).pieces().size(), 8u);
+    Puppet::Plan legs;
+    legs.kind = Puppet::FourLegs;
+    EXPECT_GE(Puppet::planned(t, legs).pieces().size(), 3u);
+}

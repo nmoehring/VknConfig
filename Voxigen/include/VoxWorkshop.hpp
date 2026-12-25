@@ -8,6 +8,7 @@
 #pragma once
 
 #include <string>
+#include <array>
 #include <vector>
 
 #include "VoxMaterial.hpp"
@@ -34,9 +35,10 @@ namespace voxigen
         bool solid{true}; ///< Fills whatever its surface closes in
         int up{1};        ///< Which way was up in it: 0 x, 1 y, 2 z
         int turn{0};      ///< Quarter turns after that
+        bool numbered{false}; ///< The colours are numbers from 1 to 255, and not colours
     };
     /// Every voxel on the surface takes the material whose colour is closest to the model's there.
-    VoxDag voxelize(const TriangleModel &model, const Voxelize &how);
+    VoxDag voxelize(const TriangleModel &model, const Voxelize &how, std::vector<std::array<double, 3>> *points = nullptr); ///< points go to where they are in it
     Material closestMaterial(uint32_t color); ///< Red in the lowest byte
 
     /// Something to cut with

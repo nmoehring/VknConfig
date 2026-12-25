@@ -197,6 +197,35 @@ a repeat, and how many, how deep, how steep and how wide.
       box i*deep:i*deep+deep 0:i*rise+rise 20:44 stuff
     end
 
+## Motions: how a skeleton moves
+
+A motion is a text of its own, not a part of a place. It doesn't say which model it is for: anything with a thigh can follow it.
+
+    motion Walk               its name comes first
+    seconds 1.05              how long it takes
+    loop                      and then again, or: once
+    go 135                    how fast it goes ahead: percent of the height of the hips, in a second
+    flies                     it leaves the ground. Without this, whatever is lowest is always on it.
+    move side 0 4 90          the hips: ahead or side, in percent of their height. And move up, for what flies: how far
+                              its lowest part is off the ground then.
+    bone thigh.l swing 4 24 90 4 30       a bone, and how it turns: swing, turn or lean, in degrees
+
+After that come a middle, and then waves in pairs: how much, and from where in the wave, 0 to 360. The first wave takes the
+whole time, the second goes twice in it, the third three times. So the thigh above swings around 4 degrees, 24 to each side,
+starting (90) from the furthest ahead. With `once` there are no pairs: middle, and then how much of half a wave, of a
+whole one, of one and a half, all of them starting at their most.
+
+Bones: hips belly chest neck head, tail1 to tail8, and with .l or .r for left and right: collar upperarm forearm hand thigh
+shin foot toes. Animals have arms for front legs, and a snake has head, bone1, bone2 and so on. Every bone is told where it points in the world, not next to
+the one it hangs on. At 0 arms and legs hang straight down and the rest stands up straight. `swing` takes what hangs
+down ahead, and what stands up back. `turn` is to the left. `lean` takes what hangs down to the left, and what stands up to the right.
+Bones that aren't in it go along with the one they hang on.
+
+    motion Nod
+    seconds 1
+    loop
+    bone head swing -6 10 0
+
 ## A whole one
 
     name Pond

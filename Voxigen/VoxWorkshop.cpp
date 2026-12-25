@@ -67,14 +67,14 @@ namespace voxigen
         return best;
     }
 
-    VoxDag voxelize(const TriangleModel &model, const Voxelize &how)
+    VoxDag voxelize(const TriangleModel &model, const Voxelize &how, std::vector<std::array<double, 3>> *points)
     {
         const size_t many = model.places.size() / 9;
         if (!many || model.colors.size() < many)
             throw std::runtime_error("There is nothing in this model.");
         const int size = std::clamp(how.size, 4, 128);
         // The way it was up, and then turned
-        const auto stood = [&](const float *p)
+        const auto stood = [&](const auto *p)
         {
             std::array<double, 3> v{p[0], p[1], p[2]};
             if (how.up == 0) v = {-v[1], v[0], v[2]};
@@ -102,6 +102,13 @@ namespace voxigen
         const auto middle = [&](int a) { const int wide = static_cast<int>(std::lround((high[a] - low[a]) * scale)); return n / 2 + (wide % 2) / 2.0 - (low[a] + high[a]) / 2 * scale; };
         const std::array<double, 3> shift{middle(0), -low[1] * scale, middle(2)};
 
+        if (points)
+            for (auto &p : *points)
+            {
+                p = stood(p.data());
+                for (int a = 0; a < 3; ++a)
+                    p[a] = p[a] * scale + shift[a];
+            }
         Grid out{n};
         std::vector<float> near(out.v.size(), 1e9f); // How far the middle of each is from the triangle it took its colour from
         std::vector<uint8_t> sure; // What the first way found
@@ -122,6 +129,11 @@ namespace voxigen
                 return;
             near[at] = static_cast<float>(off);
             uint32_t color = model.colors[t];
+            if (how.numbered)
+            {
+                out.v[at] = static_cast<uint8_t>(color);
+                return;
+            }
             const int which = t < model.pictures.size() ? model.pictures[t] : -1;
             if (which >= 0 && which < static_cast<int>(model.all.size()) && model.onPicture.size() >= (t + 1) * 6)
             {

@@ -7,7 +7,8 @@ set(TEST_SOURCES
     test_vknspace.cpp
     test_voxdag.cpp
     test_workshop.cpp
-    test_program.cpp)
+    test_program.cpp
+    test_motion.cpp)
 
 if(ANDROID)
     add_library(VknConfigUnitTests PRIVATE ${TEST_SOURCES})

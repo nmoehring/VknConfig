@@ -1,0 +1,143 @@
+/**
+ * @file VoxMotion.hpp
+ * @brief Skeletons made of pieces and joints, and motions that any of them can follow.
+ *
+ * A motion is a short text. It says which way each bone points as time goes by, as sums of waves,
+ * and not in terms of any one body: a thigh is a thigh, however long. So a motion that was
+ * recorded from someone tall can be followed by someone small, or by something with four legs.
+ * Everything in it is seen by someone who faces along x, with y up and z to the right.
+ */
+#pragma once
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "VoxDag.hpp"
+#include "VoxRig.hpp"
+#include "VoxWorkshop.hpp"
+
+namespace voxigen
+{
+    /// What was recorded, or drawn by an animator: where every bone is in every frame
+    struct Take
+    {
+        struct Bone
+        {
+            std::string name;
+            int above{-1};
+            Rig::Pose rest;
+        };
+        std::vector<Bone> bones;
+        std::vector<std::vector<Rig::Pose>> frames; ///< Of each bone, in the world
+        double rate{30};                            ///< Frames in a second
+        /// A .bvh file. Throws what is wrong with it.
+        static Take fromBvh(const std::string &text);
+    };
+
+    /// What bones are called here: hips, belly, chest, neck, head, and with .l or .r after it collar, upperarm,
+    /// forearm, hand, thigh, shin, foot and toes. Any others keep a simple form of their own names.
+    std::vector<std::string> boneNames(const std::vector<Take::Bone> &bones);
+
+    class Motion
+    {
+    public:
+        struct Wrong
+        {
+            int line;
+            std::string why;
+        };
+        /// Reads a motion. Throws Wrong.
+        static Motion read(const std::string &text);
+        std::string write() const;
+
+        struct Fit
+        {
+            enum Loop { Once, Loops, Find, Guess } loop{Guess};
+            int from{0}, to{-1};   ///< Which frames
+            double close{3};       ///< How many degrees it may be off
+        };
+        /// Finds the waves for a recording. off is how far any bone is from it at most, in degrees.
+        static Motion from(const Take &take, Fit how, double *off = nullptr);
+
+        std::string name{"A motion"};
+        double seconds{1};
+        bool loops{true};
+        double go{0};      ///< How fast it goes ahead, in percent of the height of the hips in a second
+        bool flies{false}; ///< Whether it leaves the ground. If not, whatever is lowest is on it.
+
+        const std::vector<std::string> &bones() const { return m_names; }
+        int find(const std::string &bone) const; ///< Or -1
+        Quat turn(int bone, double t) const;
+        Vec3 move(double t) const; ///< Of the hips, in parts of their height
+
+    private:
+        struct Wave // A number that changes with time
+        {
+            double middle{0};
+            std::vector<std::array<double, 2>> parts; // How much, and from where in the wave, in degrees
+        };
+        double at(const Wave &wave, double t) const;
+        std::vector<std::string> m_names;
+        std::vector<std::array<Wave, 3>> m_turns; // lean, turn and swing: about x, y and z, in degrees
+        std::array<Wave, 3> m_moves;              // ahead, up and side, in percent
+        friend struct MotionText;
+    };
+
+    /// A model made of pieces that can follow motions. All the pieces are trees of the same size.
+    class Puppet
+    {
+    public:
+        struct Joint
+        {
+            int a{0}, b{0};
+            Vec3 at; ///< In voxels
+        };
+        Puppet() = default;
+        Puppet(std::vector<VoxDag> pieces, std::vector<std::string> names, std::vector<Joint> joints);
+
+        /// The bones of a model, by what they are. Finds them for something that has none yet.
+        enum Kind { Person, FourLegs, Snake };
+        struct Plan
+        {
+            Kind kind{Person};
+            int facing{0};                             ///< Quarter turns from facing along x
+            double hips{50}, neck{84}, wide{0};         ///< Person: percent of the height, and of the width for the body, or 0 to find out
+            double knees{50}, elbows{50};               ///< Percent of the leg and of the arm
+            double legs{45}, front{78}, back{22};       ///< Four legs: how high the legs go, and where, in percent of the length
+            int count{8};                              ///< Snake: how many
+        };
+        static Puppet planned(const VoxDag &tree, const Plan &plan);
+        /// From a model with the bone of each triangle, and a take with the same bones
+        static Puppet from(const VoxDag &tree, const VoxDag &tags, const std::vector<Take::Bone> &bones);
+        static Puppet person(int look); ///< One of the people of the town, in pieces
+
+        const std::vector<VoxDag> &pieces() const { return m_pieces; }
+        const std::vector<std::string> &names() const { return m_names; }
+        const std::vector<Joint> &joints() const { return m_joints; }
+        Vec3 center(int piece) const { return m_centers[static_cast<size_t>(piece)]; }
+
+        /// Which bone of the motion a piece follows, or -1 if it stays as it is on the one above it
+        int follows(int piece, const Motion &motion) const { return motion.find(m_names[static_cast<size_t>(piece)]); }
+        /// Where the center of each piece is, and how it is turned, in voxels
+        std::vector<Rig::Pose> pose(const Motion &motion, double t) const;
+        /// The same as one tree, in a box of this many levels
+        VoxDag drawn(const Motion &motion, double t, uint32_t levels) const;
+        double hips() const { return m_height; } ///< How high they are, in voxels
+        Quat facing() const { return m_facing; }
+
+    private:
+        void gather();
+        std::vector<VoxDag> m_pieces;
+        std::vector<std::string> m_names;
+        std::vector<Joint> m_joints;
+        std::vector<Vec3> m_centers, m_pivots;
+        std::vector<int> m_above, m_order;
+        std::vector<Quat> m_straight; // From the way it points now to straight down, for limbs
+        std::vector<std::vector<Vec3>> m_corners;
+        std::vector<std::vector<Material>> m_grids;
+        std::vector<std::array<int, 6>> m_boxes;
+        Quat m_facing;
+        double m_height{1}, m_low{0};
+    };
+}
