@@ -67,6 +67,8 @@ namespace voxigen
         /// The height of the ground at x, z: the lowest place where someone 30 voxels tall can
         /// stand. -1 where nobody can. In its own voxels, as everything here. Looks from a height upwards.
         int floor(int x, int z, int from = 0) const;
+        /// All of them at once: for every x and z, x the fastest, up to this many, the lowest first
+        std::vector<int16_t> floors(int most) const;
 
         /// Every material's name, in order of its number
         static const std::vector<std::string> &materials();

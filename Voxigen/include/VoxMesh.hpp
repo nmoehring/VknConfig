@@ -32,4 +32,8 @@ namespace voxigen
      */
     std::vector<MeshVertex> meshTree(const VoxDag &tree, uint32_t step = 1,
                                      const std::function<bool(int x, int y, int z)> &hidden = {});
+
+    /// The same for a plain block of voxels, n a side, with one more all around it that only hides
+    /// faces: n + 2 a side in all, x the fastest, then y. Much quicker than by way of a tree.
+    std::vector<MeshVertex> meshGrid(const std::vector<uint8_t> &grid, int n);
 }

@@ -1170,11 +1170,48 @@ namespace voxigen
     std::vector<MeshVertex> Recipe::chunk(int which, uint32_t step) const
     {
         const int c = chunks(), x0 = which % c * CHUNK, y0 = which / c % stories() * CHUNK, z0 = which / c / stories() * CHUNK;
-        VoxDag tree{6};
-        tree.build([&](uint32_t x, uint32_t y, uint32_t z) -> Material { return static_cast<Material>(voxel(x0 + x, y0 + y, z0 + z)); });
         if (step > 1)
+        {
+            VoxDag tree{6};
+            tree.build([&](uint32_t x, uint32_t y, uint32_t z) -> Material { return static_cast<Material>(voxel(x0 + x, y0 + y, z0 + z)); });
             return meshTree(tree, step);
-        return meshTree(tree, 1, [&](int x, int y, int z) { return voxel(x0 + x, y0 + y, z0 + z) != 0; });
+        }
+        constexpr int M = CHUNK + 2;
+        const int n = static_cast<int>(m_size), t = static_cast<int>(m_tall);
+        std::vector<uint8_t> grid(static_cast<size_t>(M) * M * M);
+        for (int z = std::max(0, z0 - 1); z < std::min(n, z0 + CHUNK + 1); ++z)
+            for (int y = std::max(0, y0 - 1); y < std::min(t, y0 + CHUNK + 1); ++y)
+            {
+                const int from = std::max(0, x0 - 1), to = std::min(n, x0 + CHUNK + 1);
+                const auto row = m_voxels.begin() + static_cast<std::ptrdiff_t>((static_cast<size_t>(z) * t + y) * n);
+                std::copy(row + from, row + to, grid.begin() + (static_cast<std::ptrdiff_t>(z - z0 + 1) * M + y - y0 + 1) * M + from - x0 + 1);
+            }
+        return meshGrid(grid, CHUNK);
+    }
+
+    std::vector<int16_t> Recipe::floors(int most) const
+    {
+        const int n = static_cast<int>(m_size), t = static_cast<int>(m_tall), need = 30 * m_fine;
+        std::vector<int16_t> out(static_cast<size_t>(n) * n * most, -1), solid(n), found(n);
+        for (int z = 0; z < n; ++z)
+        { // Row by row, as they lie in memory
+            std::fill(solid.begin(), solid.end(), int16_t{-1});
+            std::fill(found.begin(), found.end(), int16_t{0});
+            int16_t *here = &out[static_cast<size_t>(z) * n * most];
+            for (int y = 0; y < t; ++y)
+            {
+                const uint8_t *row = &m_voxels[(static_cast<size_t>(z) * t + y) * n];
+                for (int x = 0; x < n; ++x)
+                    if (row[x])
+                        solid[x] = static_cast<int16_t>(y);
+                    else if (solid[x] >= 0 && y - solid[x] == need && found[x] < most)
+                        here[x * most + found[x]++] = static_cast<int16_t>(solid[x] + 1);
+            }
+            for (int x = 0; x < n; ++x) // The last has the sky above it
+                if (found[x] < most && solid[x] >= 0 && solid[x] + 1 < t && t - 1 - solid[x] < need)
+                    here[x * most + found[x]] = static_cast<int16_t>(solid[x] + 1);
+        }
+        return out;
     }
 
     VoxDag Recipe::tree() const

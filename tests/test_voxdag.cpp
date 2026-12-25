@@ -1065,6 +1065,22 @@ TEST(VoxRecipeTest, EveryHouseInTownCanBeWalkedThrough)
         EXPECT_GE(above, 3) << "seed " << seed;
     }
 }
+TEST(VoxRecipeTest, FindsTheSameFloorsAllAtOnce)
+{
+    for (const char *name : {"town.txt", "woods.txt", "shop.txt"})
+    {
+        const Recipe r = grown(recipe(name));
+        const auto all = r.floors(3);
+        const int n = static_cast<int>(r.size());
+        for (int z = 0; z < n; z += 3) for (int x = 0; x < n; ++x)
+            for (int k = 0, y = 0; k < 3; ++k)
+            {
+                y = y < 0 ? -1 : r.floor(x, z, y);
+                ASSERT_EQ(all[(z * n + x) * 3 + k], y) << name << " at " << x << ", " << z << ", floor " << k;
+                y = y < 0 ? -1 : y + 1;
+            }
+    }
+}
 TEST(VoxRecipeTest, TurnedShapesAreTheSameShapes)
 {
     // A lopsided thing, put four ways, and then read back by turning the world instead
