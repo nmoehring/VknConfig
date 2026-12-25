@@ -1,6 +1,8 @@
-# Recipes
+# Programs, worlds and models
 
-A recipe is a short text that a whole place is grown from. The same text and the same seed grow
+A recipe is a short text that a whole place is grown from. If it also says what keys do, it is a program.
+One with `walk`, `stand` or a `person` in it, or wider than 128, is a world that you go into. Any other is shown on the
+calculator's own screen. The same text and the same seed grow
 the same place on every device, voxel for voxel. Anyone can write one, by hand or by thinking of
 one and letting someone else write it down.
 
@@ -52,6 +54,8 @@ Several numbers on a line are apart by spaces, so write `5-w` or `(5 - w)` to ta
     grow dust 44              blots: noise, 44% full, that follows its neighbours until it settles
     grow dust 44 3 6          the same with its own number (3), so it differs from others, for 6 steps
     rule cloth 90             one of the 256 elementary automata, a row at a time
+    rule cloth 90 wide 64 after 100 if x==32     the same on a ring of 64 cells, from a first row where this is so, and
+                              without its first 100 rows. All three can be left out.
 
     rooms lots 0:16 0:16 12 4 if z<5     a ground plan: 12 seeds that spread until they are 4 wide or meet.
                               on(lots,x,z) is then 0, or the number of the room.
@@ -111,7 +115,7 @@ Air with nothing around it stays air, so start from something: a line of wood on
 
     walk 8 64 0               you start at x z, facing this way in degrees (0 is along x), and can walk
     stand 4 30 64 0           or you stay at x y z, and only look around. y is the height of your eyes.
-                              Without either, you walk in from the middle of the near side.
+                              Without either, a world is walked into from the middle of the near side.
     person cowboy 46 60       someone at x z: manager, trucker, student or cowboy. Up to 8.
     person cowboy 46 60  24:100 54:74       and where they may go, x and z. Keep it clear of furniture.
     spot 1 60 40              somewhere they may want to be, at x z: 1 has water, 2 is worth a look, and 0 is a
@@ -122,10 +126,60 @@ Air with nothing around it stays air, so start from something: a line of wood on
 You and they can step up 3 voxels. Leave 31 voxels of room above any floor. There can be
 floors over floors, up to three, with stairs between them.
 
+## Programs: keys, and what happens when
+
+Nothing in these is done while it grows. It is done every time it happens, and it can paint with all of the above.
+
+    value score 0             a number that can change. Sliders can, too. Both are written like any other name.
+    key f1 more               what F1 does, up to its end, and what is written on it
+      set score score+1       changes a value or a slider. A slider that changes grows the picture again from the
+                              start, without what was painted since. A slider stays within its limits.
+      say You have {score}.   says it on the bottom line. Anything between { } is worked out.
+      if score==10
+        ball 32 9 32 9 red
+        buzz                  a small tick in the hand
+      end
+    end
+    lit f1 score>9            the key is lit as long as this is so
+
+Keys: f1 to f5, up, down, left, right, draw, next, prev, flip, and number, for the keys 0 to 9 as they are pressed.
+`typed` is the number that was typed before draw, or the one that was pressed, and -1 if there is none. Arrows and draw do
+what they always do if they aren't given anything else. In a world there are only f1, f2 and f3.
+
+    when tap                  a finger on a voxel. tapx tapy tapz is that voxel, and besidex besidey besidez the empty
+      box besidex besidey besidez mint                        one in front of it.
+    end
+    when start                once, as soon as it has grown
+    when every 500            every 500 thousandths of a second
+    when score==10            whenever this becomes so: once, until it has stopped being so
+    when near 40 60 12        in a world: you come within 12 voxels of x z. youx and youz are where you are.
+    go 40 60 90               in a world: puts you at x z, facing this way
+    again                     grows it all again, with the values as they are now
+    open town                 goes to another program or world
+    jelly cream 5             lets light through, if the calculator is set to see-through: 0 hardly there, 100 solid
+
+`key`, `when`, `lit`, `slider`, `value` stand by themselves, not inside of anything. A `live` in one of these is best with one
+step at a time: put it in a `when every`, and it is something that moves. In two languages: `say はい / Yes`, and the same
+for names, sliders and keys.
+
+    name Counter
+    world 32
+    value many 0
+    box 0:32 0 0:32 cream
+    key f1 add
+      box many%32 1:3 many/32*3 amber+many%8
+      set many many+1
+      say {many}
+    end
+    key f2 clear
+      carve 0:32 1:32 0:32
+      set many 0
+    end
+
 ## Limits
 
-24,000 characters, 20,000 steps, 32 maps, 64 automata, 400 plants, 8 people, and an end to how much work a recipe can
-ask for. It can't do anything but fill its own cube.
+24,000 characters, 20,000 steps, 32 maps, 64 automata, 64 things that can happen, 400 plants, 8 people, and an end to how
+much work a recipe, or each thing that happens in it, can ask for. It can't do anything but fill its own cube.
 
 ## Models
 

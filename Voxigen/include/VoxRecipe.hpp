@@ -83,8 +83,56 @@ namespace voxigen
             int kind{0}, x{0}, z{0};
         };
 
+        /// The numbers of a program that can change: its sliders and its values
+        using State = std::map<std::string, int32_t>;
+
         /// Reads a recipe. If something is wrong with it, error() says what, and line() where.
-        Recipe(std::string_view text, uint32_t seed);
+        /// Sliders and values that are in the state are what it says there.
+        Recipe(std::string_view text, uint32_t seed, State state = {});
+
+        // --- A recipe that says what keys do, or what happens when, is a program. Nothing happens until
+        // it has grown. What happens can paint, and change its numbers.
+        struct Key
+        {
+            std::string name, label; ///< Its label as it is written. name is f1 to f5, up, down, left, right, draw, next, prev, flip, number
+        };
+        const std::vector<Key> &keys() const { return m_keys; }
+        struct Shown
+        {
+            std::string label; ///< With its numbers filled in
+            bool lit{false};
+        };
+        std::vector<Shown> shown(); ///< How each of the keys is now
+        bool timed() const;         ///< Whether anything in it waits for time to go by
+        bool taps() const;          ///< Whether it wants to know what is touched
+        /// Goes on from how it was before it was grown again: what has started has started
+        void follow(const Recipe &before);
+        struct Touched
+        {
+            std::array<int, 3> at, beside;
+        };
+        /// The first voxel along a ray, in voxels, no further than this
+        std::optional<Touched> look(std::array<double, 3> from, std::array<double, 3> way, double most) const;
+        const std::vector<std::string> &sliders() const { return m_sliders; }
+        const std::map<int, int> &jelly() const { return m_jelly; } ///< Materials that can be seen through, and how dense they are, in percent
+        bool lively() const; ///< Whether anything can happen in it at all
+        const State &state() const { return m_state; }
+        struct Happened
+        {
+            bool any{false};    ///< Whether there was something to do
+            bool again{false};  ///< It should be grown again from the start, with its new state
+            bool painted{false}; ///< Voxels may have changed: see changes()
+            int buzz{0};
+            std::string said, open;           ///< open is the name of another program to go to
+            std::optional<std::array<int, 3>> go; ///< Where you are to be now: x and z, and the way you face or -1
+            std::string wrong;                ///< If it went wrong, why. line() is where.
+        };
+        /// A key. typed is the number that was typed before it, or -1.
+        Happened press(const std::string &key, int typed = -1);
+        /// A finger on a voxel, and the place in front of it that it was touched from
+        Happened tap(std::array<int, 3> at, std::array<int, 3> beside);
+        /// Time goes by, in thousandths of a second, while you are at x, z in its voxels. The first time it also starts.
+        Happened pass(int time, int x = -100000, int z = -100000);
 
         bool good() const { return m_error.empty(); }
         const std::string &error() const { return m_error; }
@@ -196,6 +244,7 @@ namespace voxigen
             bool starts{false}; // A minus that starts a number: a space before it and none after
         };
         friend class RecipeReader;
+        struct Memory; // What the reader knew at the end, for when something happens
 
         int32_t run(const Code &code, const Where &at) const;
         int voxel(int x, int y, int z) const // Air outside
@@ -226,6 +275,14 @@ namespace voxigen
         std::array<int, 5> m_view{-1, 0, 0, 0, 1};
         std::optional<std::array<int, 3>> m_grill;
         size_t m_done{0};
+        std::shared_ptr<Memory> m_memory;
+        std::vector<Key> m_keys;
+        std::vector<std::string> m_sliders;
+        std::map<int, int> m_jelly;
+        State m_state;
+        bool m_started{false};
+        std::array<int, 2> m_you{}; // Where you were last, as the program counts
+        template <class Which> Happened happen(Which which, const State &given);
         Blocks m_voxels;
     };
 }

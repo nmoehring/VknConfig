@@ -1,6 +1,7 @@
 #include "include/VoxRecipe.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <tuple>
 #include <stdexcept>
 
@@ -16,7 +17,7 @@ namespace voxigen
         {
             Number, X, Y, Z,
             Add, Subtract, Times, Divide, Rest, Less, More, LessSame, MoreSame, Same, Differs, And, Or, Not, Minus,
-            On, Pick, Least, Most, Size, Edge, Any, Here, Near, Side, At, Moment, Sine, Cosine, Far, Bearing
+            On, Pick, Least, Most, Size, Edge, Any, Here, Near, Side, At, Moment, Sine, Cosine, Far, Bearing, Voxel
         };
 
         // Whole numbers that wrap instead of overflowing, so that every device agrees
@@ -55,6 +56,22 @@ namespace voxigen
             return now;
         }
         // One of the 256 elementary rules, each row growing from the one before
+        // A row at a time, after so many that aren't kept. A ring of cells, that is repeated across the map
+        std::vector<uint8_t> stripes(int MAP, int rule, std::vector<uint8_t> row, int first, int after)
+        {
+            std::vector<uint8_t> out(static_cast<size_t>(MAP) * MAP), next(row.size());
+            const int wide = static_cast<int>(row.size());
+            for (int y = -after; y < MAP; ++y)
+            {
+                if (y >= 0)
+                    for (int x = 0; x < MAP; ++x)
+                        out[static_cast<size_t>(y) * MAP + x] = row[static_cast<size_t>((x + first) % wide)];
+                for (int x = 0; x < wide; ++x)
+                    next[static_cast<size_t>(x)] = rule >> (row[static_cast<size_t>((x + wide - 1) % wide)] * 4 + row[static_cast<size_t>(x)] * 2 + row[static_cast<size_t>((x + 1) % wide)]) & 1;
+                std::swap(row, next);
+            }
+            return out;
+        }
         std::vector<uint8_t> stripes(int MAP, int rule)
         {
             std::vector<uint8_t> out(MAP * MAP);
@@ -244,6 +261,13 @@ namespace voxigen
             }
             case Here: stack[top++] = beside(0, 0, 0); break;
             case Moment: stack[top++] = w.moment; break;
+            case Voxel:
+            {
+                top -= 2;
+                const auto p = w.origin.voxel(std::clamp(stack[top - 1], -100000, 100000), std::clamp(stack[top], -100000, 100000), std::clamp(stack[top + 1], -100000, 100000));
+                stack[top - 1] = voxel(p[0], p[1], p[2]);
+                break;
+            }
             case At:
                 top -= 2;
                 stack[top - 1] = beside(std::clamp(stack[top - 1], -1, 1), std::clamp(stack[top], -1, 1), std::clamp(stack[top + 1], -1, 1));
@@ -271,10 +295,83 @@ namespace voxigen
         return stack[0];
     }
 
+    // Names that something that happens can use. Outside of that they are 0.
+    static const Recipe::State COMES_WITH_IT{{"typed", -1}, {"tapx", 0}, {"tapy", 0}, {"tapz", 0}, {"besidex", 0}, {"besidey", 0}, {"besidez", 0}, {"youx", 0}, {"youz", 0}};
+    struct RecipeShape
+    {
+        size_t from, to;
+        std::vector<std::string> names;
+    };
+    struct Recipe::Memory
+    {
+        struct Changeable
+        {
+            bool slider;
+            int least, most;
+        };
+        struct Event
+        {
+            enum Kind { Key, Tap, Start, Every, Near, True, Lit } kind;
+            std::string key;
+            size_t line, at, from, to; // Its own line and the word after what kind it is, and the lines in it
+            bool held{false};          // So that it happens once, when it becomes so
+            int waited{0};
+        };
+        std::vector<std::vector<Token>> lines;
+        std::vector<size_t> ends;
+        std::map<std::string, int32_t> maps;
+        std::map<std::string, RecipeShape> shapes;
+        std::map<std::string, Genes> kinds;
+        std::map<std::string, Changeable> changeable;
+        std::vector<Event> events;
+        Scope scope;
+        int map{LEAST_MAP};
+    };
+
     // Reads the text line by line, and writes every repeat and shape out as plain boxes
     class RecipeReader
     {
     public:
+        // To go on where another stopped
+        RecipeReader(Recipe &recipe, Recipe::Memory &&m) : r(recipe), m_seed(recipe.m_seed), m_lines(std::move(m.lines)), m_ends(std::move(m.ends)), m_maps(std::move(m.maps)), m_shapes(std::move(m.shapes)),
+            m_kinds(std::move(m.kinds)), m_changeable(std::move(m.changeable)), m_events(std::move(m.events)), m_last(std::move(m.scope)), m_map(m.map) {}
+        void remember(Recipe::Memory &m)
+        {
+            m.lines = std::move(m_lines), m.ends = std::move(m_ends), m.maps = std::move(m_maps), m.shapes = std::move(m_shapes), m.kinds = std::move(m_kinds);
+            m.changeable = std::move(m_changeable), m.events = std::move(m_events), m.scope = std::move(m_last), m.map = m_map;
+        }
+        std::vector<Recipe::Memory::Event> &events() { return m_events; }
+        /// Does what an event says. given are the names that come with it.
+        void happen(const Recipe::Memory::Event &e, const Recipe::State &given, Recipe::Happened &out)
+        {
+            m_out = &out;
+            m_work = Recipe::MOST_WORK - 60000000; // Much less than for growing it, as it happens while someone waits
+            Scope scope = m_last;
+            for (const Recipe::State *names : std::initializer_list<const Recipe::State *>{&r.m_state, &given})
+                for (const auto &[name, v] : *names)
+                    scope.names[name] = v;
+            block(e.from, e.to, scope, 1);
+            closeGrove();
+            m_out = nullptr;
+            out.any = true;
+        }
+        /// The numbers after when, on its own line
+        std::vector<int> asks(const Recipe::Memory::Event &e, const Recipe::State &given)
+        {
+            Scope scope = m_last;
+            for (const Recipe::State *names : std::initializer_list<const Recipe::State *>{&r.m_state, &given})
+                for (const auto &[name, v] : *names)
+                    scope.names[name] = v;
+            r.m_line = static_cast<int>(e.line) + 1;
+            m_line = &m_lines[e.line], m_scope = &scope, m_at = e.at, m_spaced = e.kind != Recipe::Memory::Event::True && e.kind != Recipe::Memory::Event::Lit, m_work = 0;
+            std::vector<int> out;
+            while ((*m_line)[m_at].kind != 'e' && out.size() < 4)
+                out.push_back(number());
+            done();
+            m_scope = nullptr;
+            return out;
+        }
+
         RecipeReader(Recipe &recipe, std::string_view text, uint32_t seed) : r(recipe), m_seed(seed)
         {
             if (text.size() > Recipe::LONGEST)
@@ -294,7 +391,7 @@ namespace voxigen
             {
                 r.m_line = static_cast<int>(i) + 1;
                 const std::string &verb = m_lines[i][0].text;
-                if (verb == "repeat" || verb == "make" || verb == "if" || verb == "live")
+                if (verb == "repeat" || verb == "make" || verb == "if" || verb == "live" || verb == "key" || verb == "when")
                     open.push_back(i);
                 if (verb == "end")
                 {
@@ -316,6 +413,7 @@ namespace voxigen
                 scope.names[materials[i]] = static_cast<int32_t>(i);
             block(0, m_lines.size(), scope, 0);
             closeGrove();
+            m_last = scope;
             if (r.m_view[0] < 0) // Nobody said where: in the middle of the near side
                 r.m_view = {static_cast<int>(r.m_size) / 16 + 2 * r.m_fine, scope.origin.at[1], static_cast<int>(r.m_size) / 2, 0, 1};
         }
@@ -358,6 +456,26 @@ namespace voxigen
                     std::string word(line.substr(from, i - from));
                     for (char &k : word)
                         k = k >= 'A' && k <= 'Z' ? static_cast<char>(k + 32) : k;
+                    if (out.empty() && word == "say") // The rest of the line, as it is
+                    {
+                        std::string rest(line.substr(std::min(i + 1, line.size())));
+                        while (!rest.empty() && (rest.back() == ' ' || rest.back() == '\r'))
+                            rest.pop_back();
+                        if (rest.size() > 300)
+                            fail("That is too much to say at once.");
+                        return {{word, 'w', false}, {rest, 's', false}, {"", 'e', false}};
+                    }
+                    if (out.size() == 1 && out[0].text == "key") // And so is what is written on it
+                    {
+                        std::string rest(line.substr(std::min(i + 1, line.size())));
+                        rest = rest.substr(0, rest.find('#'));
+                        while (!rest.empty() && (rest.back() == ' ' || rest.back() == '\r'))
+                            rest.pop_back();
+                        if (rest.size() > 80)
+                            fail("That is too long for a key.");
+                        out.push_back({word, 'w', false}), out.push_back({rest, 's', false}), out.push_back({"", 'e', false});
+                        return out;
+                    }
                     if (out.empty() && word == "name") // The rest of the line, as it is
                     {
                         std::string rest(line.substr(std::min(i + 1, line.size())));
@@ -509,6 +627,8 @@ namespace voxigen
                     return put(c, Any, count, 1 - count);
                 if ((word == "near" || word == "side") && count == 1)
                     return put(c, word == "near" ? Near : Side, 0, 0);
+                if (word == "voxel" && count == 3)
+                    return put(c, Voxel, 0, -2);
                 if (word == "at" && count == 3)
                     return put(c, At, 0, -2);
                 if ((word == "min" || word == "max") && count == 2)
@@ -544,7 +664,7 @@ namespace voxigen
         {
             const Code c = code(false);
             work(c.size());
-            return r.run(c, {});
+            return r.run(c, {0, 0, 0, m_scope ? m_scope->origin : Recipe::Frame{}, 0});
         }
         // A number for one voxel, or from:to, which doesn't include the last. Several stand side by
         // side on a line, so a minus with a space only before it starts the next one.
@@ -719,6 +839,56 @@ namespace voxigen
                     i = m_ends[i];
                     continue;
                 }
+                if (verb == "lit") // lit f1 layer==0
+                {
+                    if (deep > 0 || m_events.size() >= 64)
+                        fail(deep > 0 ? "lit can't be inside of anything else." : "That is more than 64 things that can happen.");
+                    Recipe::Memory::Event e{Recipe::Memory::Event::Lit, word("the name of a key, like lit f1 score>3"), i, m_at, i + 1, i + 1};
+                    number();
+                    done();
+                    m_events.push_back(e);
+                    continue;
+                }
+                if (verb == "key" || verb == "when")
+                {
+                    if (deep > 0)
+                        fail("A " + verb + " can't be inside of anything else.");
+                    if (m_events.size() >= 64)
+                        fail("That is more than 64 things that can happen.");
+                    using Event = Recipe::Memory::Event;
+                    Event e{Event::True, "", i, 1, i + 1, m_ends[i]};
+                    if (verb == "key")
+                    {
+                        static const std::vector<std::string> KEYS{"f1", "f2", "f3", "f4", "f5", "up", "down", "left", "right", "draw", "next", "prev", "flip", "number"};
+                        e.kind = Event::Key, e.key = word("the name of a key, like key f1 more");
+                        if (std::find(KEYS.begin(), KEYS.end(), e.key) == KEYS.end())
+                            fail("There is no key " + e.key + ". There are f1 to f5, up, down, left, right, draw, next, prev, flip and number.");
+                        r.m_keys.push_back({e.key, (*m_line)[m_at].kind == 's' ? (*m_line)[m_at].text : ""});
+                    }
+                    else
+                    {
+                        const std::string &first = (*m_line)[m_at].text, &second = (*m_line)[std::min(m_at + 1, m_line->size() - 1)].text;
+                        if (first == "tap" || first == "start") e.kind = first == "tap" ? Event::Tap : Event::Start, ++m_at;
+                        else if ((first == "every" || first == "near") && second != "(") e.kind = first == "every" ? Event::Every : Event::Near, ++m_at;
+                        e.at = m_at;
+                        Scope with = scope; // What comes with it is known here too
+                        for (const auto &[name, v] : COMES_WITH_IT)
+                            with.names[name] = v;
+                        m_scope = &with;
+                        std::vector<int> asked;
+                        m_spaced = e.kind != Event::True;
+                        while ((*m_line)[m_at].kind != 'e' && asked.size() < 4)
+                            asked.push_back(number());
+                        done();
+                        const size_t needs = e.kind == Event::Every || e.kind == Event::True ? 1 : e.kind == Event::Near ? 3 : 0;
+                        if (asked.size() != needs)
+                            m_scope = &scope, fail(e.kind == Event::Near ? "Say where and how near, like when near 40 60 12." : e.kind == Event::Every ? "Say how often, in thousandths of a second, like when every 500." : "Say when, like when score>=10, when tap, when start, when every 500, or when near 40 60 12.");
+                        m_scope = &scope;
+                    }
+                    m_events.push_back(e);
+                    i = m_ends[i];
+                    continue;
+                }
                 if (verb == "live")
                 {
                     Recipe::Life life;
@@ -797,9 +967,94 @@ namespace voxigen
                     r.m_line = static_cast<int>(i) + 1;
                     continue;
                 }
-                simple(verb, scope);
+                if (m_out && (verb == "world" || verb == "person" || verb == "walk" || verb == "stand" || verb == "spot" || verb == "grill" || verb == "slider" || verb == "value"))
+                    fail("It is too late for " + verb + " once it has grown. That belongs outside of key and when.");
+                if (verb == "set" || verb == "say" || verb == "buzz" || verb == "go" || verb == "again" || verb == "open")
+                    does(verb, scope);
+                else
+                    simple(verb, scope);
                 done();
             }
+        }
+        std::string filled(const std::string &text) // {score} becomes what score is
+        {
+            std::string said;
+            for (size_t i = 0; i < text.size();)
+            {
+                const size_t close = text[i] == '{' ? text.find('}', i) : std::string::npos;
+                if (close == std::string::npos)
+                {
+                    said += text[i++];
+                    continue;
+                }
+                const auto *line = m_line;
+                const size_t at = m_at;
+                const std::vector<Token> inside = split(std::string_view(text).substr(i + 1, close - i - 1));
+                m_line = &inside, m_at = 0, m_spaced = false;
+                const std::string shown = std::to_string(number());
+                done();
+                m_line = line, m_at = at;
+                said += shown;
+                i = close + 1;
+            }
+            return said;
+        }
+    public:
+        std::vector<Recipe::Shown> shown()
+        {
+            std::vector<Recipe::Shown> out;
+            Scope scope = m_last;
+            for (const auto &[name, v] : r.m_state)
+                scope.names[name] = v;
+            for (const auto &key : r.m_keys)
+            {
+                m_scope = &scope, m_work = 0;
+                Recipe::Shown one{filled(key.label), false};
+                for (const auto &e : m_events)
+                    if (e.kind == Recipe::Memory::Event::Lit && e.key == key.name)
+                        one.lit = one.lit || asks(e, {}).at(0) != 0;
+                out.push_back(one);
+            }
+            m_scope = nullptr;
+            return out;
+        }
+    private:
+        // What only something that happens can do
+        void does(const std::string &verb, Scope &scope)
+        {
+            if (!m_out)
+                fail(verb + " belongs in a key or a when.");
+            Recipe::Happened &out = *m_out;
+            m_spaced = true;
+            if (verb == "set") // set score score+1
+            {
+                const std::string name = word("the name of a slider or a value, like set score score+1");
+                const auto known = m_changeable.find(name);
+                if (known == m_changeable.end())
+                    fail(name + " is not a slider or a value. Say value " + name + " 0 first, outside of this.");
+                eat("=");
+                m_spaced = false;
+                const int before = r.m_state[name], now = std::clamp(number(), known->second.least, known->second.most);
+                r.m_state[name] = scope.names[name] = now;
+                out.again = out.again || (known->second.slider && now != before);
+            }
+            else if (verb == "say") // say You have {score}
+            {
+                const std::string text = (*m_line)[m_at++].text;
+                out.said = filled(text);
+            }
+            else if (verb == "buzz")
+                out.buzz = (*m_line)[m_at].kind == 'e' ? 1 : std::clamp(number(), 0, 3);
+            else if (verb == "go") // go x z, and the way to face
+            {
+                const int x = number(), z = number();
+                const auto at = scope.origin.voxel(std::clamp(x, -9999, 9999), 0, std::clamp(z, -9999, 9999));
+                out.go = {at[0], at[2], (*m_line)[m_at].kind == 'e' ? -1 : rest(number(), 360)};
+            }
+            else if (verb == "again")
+                out.again = true;
+            else
+                out.open = word("the name of a program, like open town");
         }
         void done()
         {
@@ -973,12 +1228,30 @@ namespace voxigen
             {
                 const std::string name = newWord("a name, like slider steps 12 3:40");
                 m_spaced = true;
-                const int value = number(), least = number();
+                int value = number();
+                const int least = number();
                 need(":", "A slider needs a number, and from where to where it can go, like slider steps 12 3:40.");
                 const int most = number();
                 if (most <= least || value < least || value > most)
                     fail(name + " is " + std::to_string(value) + ", and should be from " + std::to_string(least) + " to " + std::to_string(most) + ".");
-                scope.names[name] = value;
+                if (const auto now = r.m_state.find(name); now != r.m_state.end())
+                    value = std::clamp(now->second, least, most);
+                m_changeable[name] = {true, least, most};
+                r.m_sliders.push_back(name);
+                scope.names[name] = r.m_state[name] = value;
+            }
+            else if (verb == "jelly") // jelly cream 5
+            {
+                const int material = number();
+                r.m_jelly[std::clamp(material, 0, static_cast<int>(Recipe::materials().size()) - 1)] = std::clamp(number(), 0, 100);
+            }
+            else if (verb == "value") // A number that can change without growing it all again
+            {
+                const std::string name = newWord("a name, like value score 0");
+                m_spaced = false;
+                const int value = number();
+                m_changeable[name] = {false, INT32_MIN, INT32_MAX};
+                scope.names[name] = r.m_state.try_emplace(name, value).first->second;
             }
             else if (verb == "origin")
             {
@@ -990,8 +1263,27 @@ namespace voxigen
                 const std::string name = newWord("a name for what grows");
                 if (r.m_maps.size() >= 32)
                     fail("That is more than 32 things grown.");
-                if (verb == "rule")
-                    r.m_maps.push_back(stripes(m_map, std::clamp(number(), 0, 255)));
+                if (verb == "rule") // rule cloth 90, and maybe wide 64 after 100 if x==32
+                {
+                    const int code_ = std::clamp(number(), 0, 255);
+                    int wide = 0, after = 0;
+                    if (eat("wide")) wide = std::clamp(number(), 1, m_map);
+                    if (eat("after")) after = std::clamp(number(), 0, 2000);
+                    m_spaced = false;
+                    if (!eat("if") && !wide && !after)
+                        r.m_maps.push_back(stripes(m_map, code_));
+                    else
+                    {
+                        const bool open = wide == 0; // With so much room at its sides that it can't come round into sight
+                        const int side = open ? m_map + after : 0, all = open ? m_map + 2 * side : wide;
+                        std::vector<uint8_t> row(static_cast<size_t>(all));
+                        const Code start = (*m_line)[m_at].kind == 'e' ? Code{} : code(true);
+                        work(static_cast<uint64_t>(all) * (m_map + after) / 4 + static_cast<uint64_t>(all) * start.size());
+                        for (int x = 0; x < all; ++x)
+                            row[static_cast<size_t>(x)] = start.empty() ? x == all / 2 : r.run(start, {x - side, 0, 0, {}, 0}) != 0;
+                        r.m_maps.push_back(stripes(m_map, code_, std::move(row), side, after));
+                    }
+                }
                 else
                 {
                     const int percent = std::clamp(number(), 0, 100);
@@ -1065,11 +1357,7 @@ namespace voxigen
                 fail("I don't know how to " + verb + ".");
         }
 
-        struct Shape
-        {
-            size_t from, to;
-            std::vector<std::string> names;
-        };
+        using Shape = RecipeShape;
         Recipe &r;
         uint32_t m_seed;
         std::vector<std::vector<Token>> m_lines;
@@ -1077,6 +1365,10 @@ namespace voxigen
         std::map<std::string, int32_t> m_maps;
         std::map<std::string, Shape> m_shapes;
         std::map<std::string, Genes> m_kinds;
+        std::map<std::string, Recipe::Memory::Changeable> m_changeable;
+        std::vector<Recipe::Memory::Event> m_events;
+        Scope m_last;
+        Recipe::Happened *m_out{nullptr}; // While something happens: what comes of it
         int m_map{LEAST_MAP};
         bool m_sown{false};
         int m_plants{0};
@@ -1088,13 +1380,32 @@ namespace voxigen
         bool m_voxel{false}, m_spaced{false};
     };
 
-    Recipe::Recipe(std::string_view text, uint32_t seed) : m_seed(seed)
+    Recipe::Recipe(std::string_view text, uint32_t seed, State state) : m_seed(seed), m_state(std::move(state))
     {
         try
         {
-            RecipeReader(*this, text, seed);
+            RecipeReader reader(*this, text, seed);
             if (m_steps.empty())
                 m_line = 0, m_error = "There is nothing in this place yet. Try: box 0:128 0:4 0:128 cream";
+            else if (!reader.events().empty())
+            {
+                // Everything is tried once, to find what is wrong with it now and not when it happens
+                const State before = m_state;
+                const size_t steps = m_steps.size(), maps = m_maps.size(), lives = m_lives.size(), plants = m_plants.size();
+                const auto events = reader.events();
+                for (const auto &e : events)
+                {
+                    Happened tried;
+                    reader.happen(e, COMES_WITH_IT, tried);
+                    m_state = before;
+                    m_steps.resize(steps), m_maps.resize(maps), m_lives.resize(lives), m_plants.resize(plants);
+                }
+            }
+            if (!m_keys.empty())
+                reader.shown();
+            m_memory = std::make_shared<Memory>();
+            reader.remember(*m_memory);
+            std::erase_if(m_state, [&](const auto &s) { return !m_memory->changeable.count(s.first); });
         }
         catch (const std::exception &e)
         {
@@ -1102,10 +1413,166 @@ namespace voxigen
             m_steps.clear();
             m_people.clear();
             m_spots.clear();
+            m_keys.clear();
         }
         if (m_error.empty())
             m_line = 0;
         m_voxels.clear(static_cast<int>(m_size), static_cast<int>(m_tall));
+    }
+
+    bool Recipe::lively() const { return m_memory && !m_memory->events.empty(); }
+
+    bool Recipe::timed() const
+    {
+        return m_memory && std::any_of(m_memory->events.begin(), m_memory->events.end(), [](const auto &e) { return e.kind == Memory::Event::Every || e.kind == Memory::Event::Near; });
+    }
+    bool Recipe::taps() const
+    {
+        return m_memory && std::any_of(m_memory->events.begin(), m_memory->events.end(), [](const auto &e) { return e.kind == Memory::Event::Tap; });
+    }
+    void Recipe::follow(const Recipe &before)
+    {
+        m_started = before.m_started, m_you = before.m_you;
+        if (m_memory && before.m_memory && m_memory->events.size() == before.m_memory->events.size())
+            for (size_t i = 0; i < m_memory->events.size(); ++i)
+                m_memory->events[i].held = before.m_memory->events[i].held, m_memory->events[i].waited = before.m_memory->events[i].waited;
+    }
+    std::optional<Recipe::Touched> Recipe::look(std::array<double, 3> from, std::array<double, 3> way, double most) const
+    {
+        const std::array<double, 3> size{static_cast<double>(m_size), static_cast<double>(m_tall), static_cast<double>(m_size)};
+        double t = 0;
+        for (int a = 0; a < 3; ++a) // To where it enters
+            if (way[a] != 0)
+                t = std::max(t, std::min(-from[a] / way[a], (size[a] - from[a]) / way[a]));
+        std::array<int, 3> at, step;
+        std::array<double, 3> next, each;
+        for (int a = 0; a < 3; ++a)
+        {
+            const double p = from[a] + way[a] * (t + 1e-6);
+            if (!(p > -2 && p < size[a] + 2))
+                return {};
+            at[a] = static_cast<int>(std::floor(p)), step[a] = way[a] > 0 ? 1 : -1;
+            each[a] = way[a] != 0 ? std::abs(1 / way[a]) : 1e30;
+            next[a] = way[a] != 0 ? (at[a] + (way[a] > 0) - from[a]) / way[a] : 1e30;
+        }
+        auto beside = at;
+        for (int i = 0; i < 4000 && t <= most; ++i)
+        {
+            if (voxel(at[0], at[1], at[2]))
+                return Touched{at, beside};
+            const int a = next[0] <= next[1] && next[0] <= next[2] ? 0 : next[1] <= next[2] ? 1 : 2;
+            beside = at, at[a] += step[a], t = next[a], next[a] += each[a];
+        }
+        return {};
+    }
+    std::vector<Recipe::Shown> Recipe::shown()
+    {
+        if (!good() || !m_memory)
+            return {};
+        RecipeReader reader(*this, std::move(*m_memory));
+        std::vector<Shown> out;
+        try { out = reader.shown(); }
+        catch (const std::exception &)
+        {
+            for (const Key &key : m_keys)
+                out.push_back({key.label, false});
+        }
+        reader.remember(*m_memory);
+        return out;
+    }
+
+    // which says for each event whether it is one that happens now
+    template <class Which>
+    Recipe::Happened Recipe::happen(Which which, const State &given)
+    {
+        Happened out;
+        if (!good() || !lively() || m_done < m_steps.size())
+            return out;
+        State all = COMES_WITH_IT;
+        all["youx"] = m_you[0], all["youz"] = m_you[1];
+        for (const auto &[name, v] : given)
+            all[name] = v;
+        RecipeReader reader(*this, std::move(*m_memory));
+        const size_t maps = m_maps.size();
+        const auto clean = [&] { m_steps.clear(), m_lives.clear(), m_plants.clear(), m_groves.clear(), m_maps.resize(maps), m_done = 0; };
+        const auto run_ = [&](size_t i)
+        {
+            clean();
+            const auto e = reader.events()[i];
+            reader.happen(e, all, out);
+            out.painted = out.painted || !m_steps.empty();
+            grow(m_steps.size());
+        };
+        try
+        {
+            using Event = Memory::Event;
+            for (size_t i = 0; i < reader.events().size(); ++i)
+                if (reader.events()[i].kind != Event::True && reader.events()[i].kind != Event::Lit && which(reader, reader.events()[i], all))
+                    run_(i);
+            // What has become true because of it. That can make something else true, but not for ever.
+            for (int round = 0, more = 1; more && round < 8; ++round)
+            {
+                more = 0;
+                for (size_t i = 0; i < reader.events().size(); ++i)
+                    if (reader.events()[i].kind == Event::True)
+                    {
+                        const bool so = reader.asks(reader.events()[i], all).at(0) != 0, was = reader.events()[i].held;
+                        reader.events()[i].held = so;
+                        if (so && !was)
+                            run_(i), more = 1;
+                    }
+            }
+            m_line = 0;
+        }
+        catch (const std::exception &e)
+        {
+            out.wrong = e.what(), out.any = true;
+        }
+        clean();
+        reader.remember(*m_memory);
+        return out;
+    }
+    Recipe::Happened Recipe::press(const std::string &key, int typed)
+    {
+        return happen([&](RecipeReader &, const Memory::Event &e, const State &) { return e.kind == Memory::Event::Key && e.key == key; }, {{"typed", typed}});
+    }
+    Recipe::Happened Recipe::tap(std::array<int, 3> at, std::array<int, 3> beside)
+    {
+        const Frame &f = m_memory ? m_memory->scope.origin : Frame{};
+        const auto a = f.inside(at[0], at[1], at[2]), b = f.inside(beside[0], beside[1], beside[2]);
+        return happen([](RecipeReader &, const Memory::Event &e, const State &) { return e.kind == Memory::Event::Tap; },
+                      {{"tapx", a[0]}, {"tapy", a[1]}, {"tapz", a[2]}, {"besidex", b[0]}, {"besidey", b[1]}, {"besidez", b[2]}});
+    }
+    Recipe::Happened Recipe::pass(int time, int x, int z)
+    {
+        if (!m_memory || m_done < m_steps.size())
+            return {};
+        const auto you = m_memory->scope.origin.inside(x, 0, z);
+        if (x > -100000)
+            m_you = {you[0], you[2]};
+        const bool starts = !m_started;
+        m_started = true;
+        return happen([&](RecipeReader &reader, Memory::Event &e, const State &all)
+        {
+            if (e.kind == Memory::Event::Start)
+                return starts;
+            if (e.kind == Memory::Event::Every)
+            {
+                const int often = std::max(16, reader.asks(e, all).at(0));
+                e.waited += time;
+                if (e.waited < often)
+                    return false;
+                e.waited = std::min(e.waited - often, often); // If it can't keep up, it doesn't try to catch up for ever
+                return true;
+            }
+            if (e.kind != Memory::Event::Near || x < -99999)
+                return false;
+            const auto where = reader.asks(e, all);
+            const int64_t dx = you[0] - where.at(0), dz = you[2] - where.at(1), far = where.at(2) + (e.held ? 3 : 0); // Not in and out at its edge
+            const bool so = dx * dx + dz * dz <= far * far, was = e.held;
+            e.held = so;
+            return so && !was;
+        }, {});
     }
 
     void Recipe::grow(size_t step)
