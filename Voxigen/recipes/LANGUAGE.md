@@ -38,9 +38,14 @@ glass leather canvas timber (weathered) plank (pale) shingle brick brass iron wh
 `+ - * / %` with division always rounding down, `< > <= >= == !=`, `&` and, `|` or, `!` not, brackets,
 `min(a,b)`, `max(a,b)`, `abs(a)`, `pick(which, a, b, c...)`, which counts from 0 and starts again at the end.
 Inside a painting step, `x y z` are the voxel being painted, counted from the origin.
+For what is round: `far(x,z)` is how far that is, `bearing(x,z)` its direction from 0 to 359, 0 along x and 90 along z,
+and `sin(degrees, much)` and `cos(degrees, much)` are that part of much. A name just before a bracket is taken for one
+of these, so write `5 0+(a*b)` for two numbers.
 Several numbers on a line are apart by spaces, so write `5-w` or `(5 - w)` to take away: ` -w` starts a new number.
 
     let tall 34 + h*37%29     a name for a number. seed is one that is always there.
+    slider steps 14 2:40      # How many steps      the same, but whoever opens the recipe gets a slider for it, here from
+                              2 to 40, with the note as its name. 0:1 is a switch, and 1:39 a choice of materials.
 
 ## Things that grow
 
@@ -121,6 +126,22 @@ floors over floors, up to three, with stairs between them.
 
 24,000 characters, 20,000 steps, 32 maps, 64 automata, 400 plants, 8 people, and an end to how much work a recipe can
 ask for. It can't do anything but fill its own cube.
+
+## Models
+
+A recipe with `world` 16, 32, 64 or 128 can be opened as a model in Create, with its sliders. It is then moved to the
+middle of the floor of the smallest box it fits in. Make whatever could be different a slider: a staircase is a step,
+a repeat, and how many, how deep, how steep and how wide.
+
+    name Stairs
+    world 64
+    slider steps 10 2:20      # Steps
+    slider deep 4 2:8         # How deep a step is
+    slider rise 3 1:8         # How high a step is
+    slider stuff 27 1:39      # Material
+    repeat i 0:steps
+      box i*deep:i*deep+deep 0:i*rise+rise 20:44 stuff
+    end
 
 ## A whole one
 
