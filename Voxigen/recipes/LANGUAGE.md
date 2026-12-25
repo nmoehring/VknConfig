@@ -13,9 +13,9 @@ Small and capital letters are the same.
 6 cm: people are 28 tall, and to walk through a door they need it 31 tall and 9 wide.
 
     name Burger shop          what it is called
-    world 128                 how many voxels wide it is: 16, 32, 64, 128, 256 or 512
+    world 128                 how many voxels wide it is: 16, 32, 64, 128, 256, 512 or 1024
     world 256 fine 2          with voxels half as long, for detail. Then all lengths here are twice as many.
-    world 512 fine 2 tall 160     and how high, if less than it is wide. At most 67 million voxels in all.
+    world 1024 fine 2 tall 320    and how high, up to 384. Air costs nothing.
     origin 0 4 0              count from here from now on, so that y 0 can be the floor
 
 ## Painting
@@ -109,6 +109,9 @@ Air with nothing around it stays air, so start from something: a line of wood on
                               Without either, you walk in from the middle of the near side.
     person cowboy 46 60       someone at x z: manager, trucker, student or cowboy. Up to 8.
     person cowboy 46 60  24:100 54:74       and where they may go, x and z. Keep it clear of furniture.
+    spot 1 60 40              somewhere they may want to be, at x z: 1 has water, 2 is worth a look, and 0 is a
+                              trough that is dry. They have to find out which is which. With spots, people decide
+                              for themselves where to go.
     grill 23 15 65            a hot plate with patties on it, on top of what is at x y z
 
 You and they can step up 3 voxels. Leave 31 voxels of room above any floor. There can be

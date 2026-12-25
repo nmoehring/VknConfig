@@ -58,7 +58,7 @@ int evolve(int count, char **args, int N, const std::string &name, const std::st
     };
     double standing, top = exam(mean, false, standing);
     std::printf("no reflexes: %.0f, still standing %.0f%%\n", top, standing * 100);
-    top = -1;
+    top = -1e300;
     for (int step = 1; passed() < minutes; ++step)
     {
         const double done = passed() / minutes, again = count > 3 ? 0.4 : 1.0, // Going on from something good, in smaller steps

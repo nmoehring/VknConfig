@@ -108,6 +108,20 @@ namespace voxigen
             Vec3 hold;         ///< The place on the ground it holds on to
             bool holds{false};
         };
+        /// A part's flesh, for touching others: everything within wide of the line from one end to the
+        /// other. Ends are from the corner of its tree.
+        struct Flesh
+        {
+            int part{0};
+            Vec3 from, to;
+            double wide{1};
+        };
+        /// Something that is where it is, whoever runs into it: you, for one
+        struct Post
+        {
+            Vec3 foot, speed;
+            double tall{0}, wide{2.5};
+        };
         struct Pose
         {
             Vec3 at;
@@ -118,7 +132,13 @@ namespace voxigen
         std::vector<Joint> joints; ///< joints[i] holds parts[i]; joints[0] is not used
         std::vector<Corner> feet;  ///< Always felt for
         std::vector<Corner> rest;  ///< Only felt for when lying
+        std::vector<Flesh> flesh;
         std::function<double(double x, double z)> ground;
+        double bumped{0}; ///< How hard others pressed on this in the last frame, in its own weight
+        Vec3 bumpedBy;    ///< And which way that sent it
+        /// Walls: whether something solid is there. Asked only while walled is set, as it takes some time.
+        std::function<bool(Vec3)> solid;
+        bool walled{false};
         double gravity{70};
 
         /// How large the part's voxels are, next to the world's, is the scale. Nothing on it is heavier than heaviest.
@@ -132,12 +152,22 @@ namespace voxigen
         void assemble(Vec3 at, Quat turn);
         /// Moves time on by one frame. Corners keep hold of the ground where they touched it.
         void step(double frame, int substeps, bool lying);
+        /// The same for many at once, who touch, push and trip each other. lying says who is down.
+        static void step(const std::vector<Rig *> &rigs, const std::vector<char> &lying, const std::vector<Post> &posts, double frame, int substeps);
         void push(int part, Vec3 speed, double above);
         /// How something turned next to a part would be sped up by a push
         static Vec3 easily(const Part &p, Vec3 v);
 
     private:
-        void substep(double dt, bool lying);
+        void begin();
+        void move(double dt);
+        void settle(double dt, bool lying);
+        void finish(int substeps);
+        static void touch(Rig &a, Rig &b, double dt);
+        void lean(double dt); // On walls
+        static void touch(Rig &a, const Post &post, double dt);
+        static bool press(Rig *a, const Flesh &f, Vec3 p, Rig *b, const Flesh *g, Vec3 q, Vec3 moved, double wide, double dt);
+        std::vector<std::pair<Vec3, Vec3>> m_lines; // Where the flesh is now
         void pushApart(Corner &corner, double dt);
         bool m_odd{false};
     };

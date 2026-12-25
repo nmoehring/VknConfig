@@ -100,14 +100,172 @@ namespace voxigen
         p.speed = p.speed + speed;
         p.spin = p.spin + ease(p, cross(Vec3{0, above, 0}, speed * (1 / p.lighter)));
     }
-    void Rig::step(double frame, int substeps, bool lying)
+    void Rig::begin()
     {
         for (Corner &c : feet)
             c.pressed = c.press, c.press = 0;
+        for (Corner &c : rest)
+            c.pressed = c.press, c.press = 0;
+        bumped = 0, bumpedBy = {};
+    }
+    void Rig::finish(int substeps)
+    {
+        for (auto *corners : {&feet, &rest})
+            for (Corner &c : *corners)
+                c.press /= substeps;
+    }
+    void Rig::step(double frame, int substeps, bool lying)
+    {
+        begin();
         for (int i = 0; i < substeps; ++i)
-            substep(frame / substeps, lying);
-        for (Corner &c : feet)
-            c.press /= substeps;
+            move(frame / substeps), settle(frame / substeps, lying);
+        finish(substeps);
+    }
+    void Rig::step(const std::vector<Rig *> &rigs, const std::vector<char> &lying, const std::vector<Post> &posts, double frame, int substeps)
+    {
+        constexpr double NEAR = 34; // Nobody reaches further, lying down and with their arms out
+        std::vector<std::pair<Rig *, Rig *>> pairs;
+        std::vector<std::pair<Rig *, const Post *>> met;
+        const auto close = [](Vec3 a, Vec3 b, double far) { return std::hypot(a.x - b.x, a.z - b.z) < far; };
+        for (size_t i = 0; i < rigs.size(); ++i)
+        {
+            rigs[i]->begin();
+            for (size_t j = i + 1; j < rigs.size(); ++j)
+                if (close(rigs[i]->parts[0].at, rigs[j]->parts[0].at, NEAR))
+                    pairs.emplace_back(rigs[i], rigs[j]);
+            for (const Post &post : posts)
+                if (close(rigs[i]->parts[0].at, post.foot, NEAR / 2 + post.wide))
+                    met.emplace_back(rigs[i], &post);
+        }
+        const double dt = frame / substeps;
+        for (int i = 0; i < substeps; ++i)
+        {
+            for (Rig *r : rigs)
+                r->move(dt);
+            for (auto [a, b] : pairs)
+                touch(*a, *b, dt);
+            for (auto [a, post] : met)
+                touch(*a, *post, dt);
+            for (size_t k = 0; k < rigs.size(); ++k)
+                rigs[k]->settle(dt, lying[k]);
+        }
+        for (Rig *r : rigs)
+            r->finish(substeps);
+    }
+
+    namespace
+    {
+        // The two nearest places on two lines
+        std::pair<Vec3, Vec3> nearest(Vec3 a, Vec3 a1, Vec3 b, Vec3 b1)
+        {
+            const Vec3 u = a1 - a, v = b1 - b, w = a - b;
+            const double uu = dot(u, u) + 1e-12, vv = dot(v, v) + 1e-12, uv = dot(u, v), uw = dot(u, w), vw = dot(v, w), all = uu * vv - uv * uv;
+            double s = all > 1e-9 ? std::clamp((uv * vw - vv * uw) / all, 0.0, 1.0) : 0.5;
+            const double t = std::clamp((uv * s + vw) / vv, 0.0, 1.0);
+            s = std::clamp((uv * t - uw) / uu, 0.0, 1.0);
+            return {a + u * s, b + v * t};
+        }
+    }
+
+    // Two pieces of flesh that are too close are moved apart, each by its weight, and rub on each other
+    bool Rig::press(Rig *a, const Flesh &f, Vec3 p, Rig *b, const Flesh *g, Vec3 q, Vec3 moved, double wide, double dt)
+    {
+        const Vec3 gap = p - q;
+        const double far = length(gap);
+        if (far >= wide || far < 1e-6)
+            return false;
+        const Vec3 n = gap * (1 / far);
+        Part &one = a->parts[f.part];
+        Part *other = b ? &b->parts[g->part] : nullptr;
+        const Vec3 r = p - one.at, s = other ? q - other->at : Vec3{};
+        // How far they came towards each other since just before
+        const Vec3 was = one.oldAt + turned(one.oldTurn, turned(back(one.turn), r));
+        const Vec3 wasOther = other ? other->oldAt + turned(other->oldTurn, turned(back(other->turn), s)) : q - moved;
+        const Vec3 slid = (p - was) - (q - wasOther);
+        const auto shove = [&](Vec3 way, double much, double most)
+        {
+            const Vec3 ra = cross(r, way), sa = cross(s, way);
+            double loose = one.lighter + dot(ra, ease(one, ra));
+            if (other)
+                loose += other->lighter + dot(sa, ease(*other, sa));
+            const double k = std::min(most, much / loose);
+            const Vec3 by = way * k;
+            one.at = one.at + by * one.lighter;
+            spinBy(one.turn, ease(one, cross(r, by)));
+            if (other)
+            {
+                other->at = other->at - by * other->lighter;
+                spinBy(other->turn, ease(*other, cross(s, by)) * -1);
+            }
+            return k;
+        };
+        // Those who are inside each other are let out gently
+        const double held = shove(n, std::min(wide - far, std::max(0.0, -dot(slid, n)) + 10 * dt), 1e30);
+        const Vec3 rub = slid - n * dot(slid, n);
+        if (const double much = length(rub); much > 1e-9)
+            shove(rub * (-1 / much), much, 0.35 * held);
+        const double hard = held / (dt * dt);
+        a->bumped += hard, a->bumpedBy = a->bumpedBy + n * hard;
+        if (b)
+            b->bumped += hard, b->bumpedBy = b->bumpedBy - n * hard;
+        return true;
+    }
+    void Rig::touch(Rig &a, Rig &b, double dt)
+    {
+        for (Rig *r : {&a, &b})
+        {
+            r->m_lines.resize(r->flesh.size());
+            for (size_t i = 0; i < r->flesh.size(); ++i)
+            {
+                const Flesh &f = r->flesh[i];
+                const Part &p = r->parts[f.part];
+                r->m_lines[i] = {p.at + turned(p.turn, f.from - p.center), p.at + turned(p.turn, f.to - p.center)};
+            }
+        }
+        for (size_t i = 0; i < a.flesh.size(); ++i)
+            for (size_t j = 0; j < b.flesh.size(); ++j)
+            {
+                const auto &[p, p1] = a.m_lines[i];
+                const auto &[q, q1] = b.m_lines[j];
+                const double wide = a.flesh[i].wide + b.flesh[j].wide;
+                if (std::min(p.x, p1.x) > std::max(q.x, q1.x) + wide || std::min(q.x, q1.x) > std::max(p.x, p1.x) + wide
+                    || std::min(p.z, p1.z) > std::max(q.z, q1.z) + wide || std::min(q.z, q1.z) > std::max(p.z, p1.z) + wide
+                    || std::min(p.y, p1.y) > std::max(q.y, q1.y) + wide || std::min(q.y, q1.y) > std::max(p.y, p1.y) + wide)
+                    continue;
+                const auto [u, v] = nearest(p, p1, q, q1);
+                press(&a, a.flesh[i], u, &b, &b.flesh[j], v, {}, wide, dt);
+            }
+    }
+    // Each end of each piece of flesh feels in four directions. A wall there pushes it back, and is rubbed on.
+    void Rig::lean(double dt)
+    {
+        constexpr std::array<Vec3, 4> AROUND{Vec3{1, 0, 0}, Vec3{-1, 0, 0}, Vec3{0, 0, 1}, Vec3{0, 0, -1}};
+        for (const Flesh &f : flesh)
+            for (const Vec3 &end : {f.from, f.to})
+                for (const Vec3 &way : AROUND)
+                {
+                    const Part &p = parts[f.part];
+                    const Vec3 at = p.at + turned(p.turn, end - p.center);
+                    if (!solid(at + way * f.wide))
+                        continue;
+                    double deep = 0.25; // How far in, to a quarter
+                    while (deep < f.wide + 1.5 && solid(at + way * (f.wide - deep)))
+                        deep += 0.25;
+                    if (deep >= f.wide + 1.5) // No way out over here
+                        continue;
+                    const Vec3 edge = at + way * (f.wide - deep + 0.125);
+                    if (press(this, f, at, nullptr, nullptr, edge, {}, f.wide, dt))
+                        break;
+                }
+    }
+    void Rig::touch(Rig &a, const Post &post, double dt)
+    {
+        for (const Flesh &f : a.flesh)
+        {
+            const Part &p = a.parts[f.part];
+            const auto [u, v] = nearest(p.at + turned(p.turn, f.from - p.center), p.at + turned(p.turn, f.to - p.center), post.foot + Vec3{0, post.wide, 0}, post.foot + Vec3{0, post.tall - post.wide, 0});
+            press(&a, f, u, nullptr, nullptr, v, post.speed * dt, f.wide + post.wide, dt);
+        }
     }
 
     // Moves a corner that has gone into the ground back out, and holds it there by friction
@@ -148,7 +306,7 @@ namespace voxigen
 
     // Extended position-based dynamics: move everything as if it were loose, put right what that
     // broke, a little at a time, and take the speeds from where things ended up.
-    void Rig::substep(double dt, bool lying)
+    void Rig::move(double dt)
     {
         for (Part &p : parts)
         {
@@ -191,6 +349,9 @@ namespace voxigen
             a.at = a.at - by * a.lighter;
             spinBy(a.turn, ease(a, cross(ra, by)) * -1);
         }
+    }
+    void Rig::settle(double dt, bool lying)
+    {
         // Taking turns at who goes first, or those standing still would slowly be turned round
         m_odd = !m_odd;
         for (size_t i = 0; i < feet.size(); ++i)
@@ -198,6 +359,8 @@ namespace voxigen
         if (lying)
             for (Corner &c : rest)
                 pushApart(c, dt);
+        if (walled && solid)
+            lean(dt);
         for (Part &p : parts)
         {
             p.speed = (p.at - p.oldAt) * (1 / dt);

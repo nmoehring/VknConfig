@@ -3,8 +3,10 @@
 #include <algorithm>
 
 #include "include/VoxMaterial.hpp"
+#include "include/VoxLandingNetwork.hpp"
 #include "include/VoxPeople.hpp"
 #include "include/VoxPersonNetwork.hpp"
+#include "include/VoxRisePlan.hpp"
 
 namespace voxigen
 {
@@ -35,6 +37,22 @@ namespace voxigen
             return n;
         }();
         return network;
+    }
+
+    const LandingNetwork &LandingNetwork::learned()
+    {
+        static const LandingNetwork network = []
+        {
+            LandingNetwork n;
+            std::copy_n(LEARNED_LANDING.begin(), SIZE, n.weights.begin());
+            return n;
+        }();
+        return network;
+    }
+    const RisePlan &RisePlan::learned()
+    {
+        static const RisePlan plan{LEARNED_RISE};
+        return plan;
     }
 
     VoxDag Person::growPart(int part, Look look)
@@ -106,23 +124,51 @@ namespace voxigen
             for (int c = 0; c < 8; ++c)
                 m_rig.rest.push_back({part, {c & 1 ? size(part).x : 0.0, c & 4 ? size(part).y : 0.0, c & 2 ? size(part).z : 0.0}});
         for (int i = 0; i < PARTS; ++i)
-            m_stiff[i] = m_rig.joints[i].stiff;
+            m_stiff[i] = m_rig.joints[i].stiff, m_strong[i] = m_rig.joints[i].strong, m_drag[i] = m_rig.joints[i].drag;
+        // What others can bump into. The toes are too small to matter.
+        const auto flesh = [&](int part, Vec3 from, Vec3 to, double wide) { m_rig.flesh.push_back({part, from, to, wide}); };
+        for (int part : {Pelvis, Chest})
+        { // Wide from side to side
+            const Vec3 s = size(part);
+            const double r = s.x / 2;
+            flesh(part, {r, r, r}, {r, r, s.z - r}, r);
+            if (part == Chest)
+                flesh(part, {r, s.y - r, r}, {r, s.y - r, s.z - r}, r);
+        }
+        for (int part : {Head, LeftThigh, LeftShin, RightThigh, RightShin, LeftArm, LeftHand, RightArm, RightHand})
+        {
+            const Vec3 s = size(part);
+            const double r = std::min(2.0, (s.x + s.z) / 4);
+            flesh(part, {s.x / 2, r, s.z / 2}, {s.x / 2, std::max(r, s.y - r), s.z / 2}, r);
+        }
+        for (int part : {LeftFoot, RightFoot})
+        {
+            const Vec3 s = size(part);
+            flesh(part, {0.6, 0.7, s.z / 2}, {s.x - 0.6, 0.7, s.z / 2}, 0.7);
+        }
         m_ankle = joint(LeftFoot).y - corner(LeftFoot).y;
         m_leg = joint(LeftThigh).y - joint(LeftFoot).y;
         m_wide = (joint(RightThigh).z - joint(LeftThigh).z) / 2;
         place(0, 0, 0);
     }
 
-    void Person::place(double x, double z, double way)
+    void Person::stand(double way)
     {
         m_facing = way;
         m_going = m_turning = m_shift = m_rested = m_arms = m_swing = m_sets = 0;
         m_swings = -1, m_since = 1;
-        m_press = {0.5, 0.5};
         m_planted = {way, way};
-        m_along = m_across = {};
+        m_down = -1, m_up = 0;
         for (int i = 0; i < PARTS; ++i)
-            m_rig.joints[i].aim = {}, m_rig.joints[i].stiff = m_stiff[i];
+            m_rig.joints[i].stiff = m_stiff[i], m_rig.joints[i].strong = m_strong[i], m_rig.joints[i].drag = m_drag[i];
+    }
+    void Person::place(double x, double z, double way)
+    {
+        stand(way);
+        m_press = {0.5, 0.5};
+        m_along = m_across = {};
+        for (Rig::Joint &joint : m_rig.joints)
+            joint.aim = {};
         const Quat facing = about(Y, -way);
         const Vec3 hips = m_rig.joints[LeftThigh].on; // From the corner of the pelvis
         m_rig.assemble(Vec3{x, m_rig.ground(x, z) + m_leg + m_ankle, z} + turned(facing, m_rig.parts[Pelvis].center - Vec3{hips.x, hips.y, hips.z + m_wide}), facing);
@@ -312,13 +358,225 @@ namespace voxigen
         if (level.w < 0)
             level = {-level.w, -level.x, -level.y, -level.z};
         m_rig.joints[Head].aim = level.w > 0.8 ? level : Quat{};
+
+        // Too far over for a step to save them: what is left is to land well
+        const double tilt = std::hypot(up.x, up.z);
+        if (rises && braces && tilt > 0.55 && up.x * speed.x + up.z * speed.z > 0)
+            m_down = 0;
     }
 
-    void Person::step()
+    // Hip, hip outwards, knee, ankle, shoulder, shoulder outwards, elbow, back, back sideways
+    static constexpr std::array<double, 9> LEAST{-0.5, -0.8, 0, -0.7, -1.0, -1.1, 0, -0.4, -0.5}, MOST{2.4, 0.9, 2.6, 0.8, 3.0, 1.4, 2.3, 1.2, 0.5};
+
+    void Person::bend(const std::array<std::array<double, 9>, 2> &to, double fast)
     {
-        decide();
-        m_rig.step(FRAME, 14, upright() < 0.75 || height() < 0.8 * tall());
+        for (int l = 0; l < 2; ++l)
+            for (size_t i = 0; i < to[l].size(); ++i) // Muscles take their time
+                m_bends[l][i] += std::clamp(std::clamp(to[l][i], LEAST[i], MOST[i]) - m_bends[l][i], -fast, fast);
+        const double lean = (m_bends[0][7] + m_bends[1][7]) / 2, bow = (m_bends[1][8] - m_bends[0][8]) / 2;
+        m_rig.joints[Chest].aim = about(Z, -lean) * about(X, bow);
+        for (int l = 0; l < 2; ++l)
+        {
+            const std::array<double, 9> &b = m_bends[l];
+            const double side = l ? 1 : -1;
+            const int thigh = LeftThigh + LEG * l, arm = LeftArm + 2 * l;
+            m_rig.joints[thigh].aim = about(X, -side * b[1]) * about(Z, b[0]);
+            m_rig.joints[thigh + 1].aim = about(Z, -b[2]);
+            m_rig.joints[thigh + 2].aim = about(Z, b[3]);
+            m_rig.joints[thigh + 3].aim = {};
+            m_rig.joints[arm].aim = about(X, -side * b[5]) * about(Z, b[4]);
+            m_rig.joints[arm + 1].aim = about(Z, b[6]);
+        }
+    }
+
+    // A network that feels how they fall changes the plan of how to land
+    void Person::land(const std::array<std::array<double, 9>, 2> &plan, double t)
+    {
+        const Rig::Part &pelvis = m_rig.parts[Pelvis], &chest = m_rig.parts[Chest];
+        const Vec3 up = turned(back(chest.turn), Y), hips = turned(back(pelvis.turn), Y), spin = turned(back(chest.turn), chest.spin);
+        const Vec3 middle = m_rig.center(), speed = turned(back(pelvis.turn), m_rig.speed());
+        std::array<Vec3, 2> foot;
+        for (int l = 0; l < 2; ++l)
+            foot[l] = turned(back(pelvis.turn), m_rig.parts[LeftFoot + LEG * l].at - middle);
+        std::array<std::array<double, 9>, 2> to = plan;
+        for (int l = 0; l < 2; ++l)
+        {
+            const double side = l ? 1 : -1;
+            const auto will = lander->think({up.x, up.y, up.z * side, hips.x, hips.y, hips.z * side, spin.x * side / 4, spin.y * side / 4, spin.z / 4,
+                                             height() / tall(), foot[l].x / 8, foot[l].y / 8, foot[1 - l].x / 8, foot[1 - l].y / 8, m_press[l], m_press[1 - l],
+                                             speed.x / 15, speed.y / 15, std::min(1.0, t), std::clamp(t - 1, 0.0, 1.0), std::clamp(t - 2, 0.0, 1.0), foot[l].z * side / 4 - 0.5});
+            constexpr std::array<double, 9> FREE{1.3, 0.6, 1.4, 0.6, 1.8, 0.8, 1.2, 0.9, 0.5};
+            for (size_t i = 0; i < FREE.size(); ++i)
+                to[l][i] += FREE[i] * will[i];
+        }
+        bend(to, 0.2);
+    }
+
+    void Person::strain()
+    {
+        const bool lands = m_down < LANDS;
+        for (int i = 1; i < PARTS; ++i)
+        { // Arms are strong enough to lean on
+            const bool arm = i >= LeftArm, leg = i >= LeftThigh && !arm;
+            m_rig.joints[i].stiff = m_stiff[i] * (arm ? lands ? 5 : 10 : lands && leg ? 0.4 : 1);
+            m_rig.joints[i].strong = m_strong[i] * (arm ? 5 : lands && leg ? 0.5 : 1);
+            m_rig.joints[i].drag = m_drag[i] * (arm ? 3 : 1);
+        }
+    }
+
+    // First they land: hands out to where they fall, knees and elbows that give, and the head kept
+    // away from the ground. Then they get up the way anyone would. From the front: hands under them,
+    // onto their knees, feet in, and up. From the back or a side they roll over first.
+    void Person::rise()
+    {
+        const double before = m_down;
+        m_down += FRAME;
+        m_effort = 1;
+        if (before == 0)
+        { // From how they were
+            for (int l = 0; l < 2; ++l)
+            {
+                const auto forward = [&](int part, int from) { const Vec3 u = turned(back(m_rig.parts[from].turn), turned(m_rig.parts[part].turn, Y)); return std::atan2(-u.x, u.y); };
+                m_bends[l] = {std::clamp(forward(LeftThigh + LEG * l, Pelvis), -0.5, 1.5), 0.1, std::clamp(-forward(LeftShin + LEG * l, LeftThigh + LEG * l), 0.0, 2.0), 0,
+                              std::clamp(forward(LeftArm + 2 * l, Chest), -1.0, 2.0), 0.2, 0.3, 0, 0};
+            }
+            const Vec3 up = turned(about(Y, way()), turned(m_rig.parts[Chest].turn, Y));
+            m_falls = Vec3{up.x, 0, up.z} * (1 / std::max(1e-6, std::hypot(up.x, up.z)));
+            m_lies = 0, m_tries = m_settled = 0, m_pose = 0;
+            strain();
+        }
+        const double ahead = std::max(0.0, m_falls.x), behind = std::max(0.0, -m_falls.x);
+        std::array<std::array<double, 9>, 2> to{};
+        if (m_down < LANDS)
+        {
+            for (int l = 0; l < 2; ++l)
+            {
+                const double there = std::max(0.0, m_falls.z * (l ? 1 : -1));
+                to[l] = {0.5 + 0.5 * behind, 0.2, 0.9, 0, 1.4 * ahead + 0.5 * there - 0.7 * behind, 0.25 + 0.9 * there + 0.3 * behind, 0.35, 0.1 + 0.5 * behind, 0};
+            }
+            m_rig.joints[Head].aim = about(Z, braces ? 0.5 * ahead - 0.8 * behind : 0);
+            if (braces)
+                land(to, m_down);
+            else // Like a sack
+            {
+                for (auto &b : to)
+                    b = {0.4, 0.1, 0.6, 0, 0.3, 0.2, 0.4, 0, 0};
+                bend(to, 0.2);
+            }
+            return;
+        }
+        if (before < LANDS)
+            strain();
+        const Rig::Part &pelvis = m_rig.parts[Pelvis], &chest = m_rig.parts[Chest];
+        if (m_lies == 0)
+        {
+            const double face = turned(chest.turn, X).y, side = turned(chest.turn, Z).y;
+            m_settled = face < (m_settled > 0 ? -0.45 : -0.6) ? m_settled + FRAME : 0;
+            if (m_settled == 0 && upright() < 0.7)
+            { // On the back or a side: an arm and a leg go over, the back twists after them, and they lie on their front
+                if (m_pose == 0 && (m_tries == 0 || std::abs(side) > 0.35))
+                    m_rolls = side > 0 ? 1 : -1; // The side that is on top, or will be
+                m_tries += FRAME;
+                // The arm and the leg on top: hip, hip outwards, knee, shoulder, shoulder outwards. Those
+                // below: hip, knee, shoulder. How far the back twists and bends, and for how long to try.
+                static constexpr std::array<double, 11> ROLL{1.6, -0.7, 1.2, 1.5, -1.0, -0.2, 0.1, 2.8, 1.0, 0.3, 1.5};
+                std::array<double, 11> r;
+                for (size_t i = 0; i < r.size(); ++i)
+                    r[i] = ROLL[i] + 0.5 * riser->numbers[RisePlan::ROLL + i];
+                const double rests = m_pose ? 0.5 : 0; // Flat on the ground again first
+                if (m_tries > std::clamp(r[10], 0.5, 2.5) + rests)
+                    m_tries = 0, ++m_pose, m_rolls = -m_rolls; // Not that way, then
+                const int top = m_rolls > 0;
+                m_rig.joints[Head].aim = about(Y, 0.6 * m_rolls);
+                if (m_tries < rests)
+                {
+                    for (auto &b : to)
+                        b = {0, 0.1, 0.1, 0, 0.2, 0.5, 0.2, 0, 0};
+                    bend(to, 0.2);
+                    return;
+                }
+                to[top] = {r[0], r[1], r[2], 0, r[3], r[4], 0.2, r[9], 0};
+                to[1 - top] = {r[5], 0, r[6], 0, r[7], 0, 0.1, r[9], 0};
+                bend(to, 0.16);
+                m_rig.joints[Chest].aim = m_rig.joints[Chest].aim * about(Y, std::clamp(r[8], -1.2, 1.2) * m_rolls);
+                return;
+            }
+            if (m_settled > 0 && m_settled < 0.3 && upright() < 0.7)
+            { // Arms out, or they would roll on
+                for (auto &b : to)
+                    b = {0, 0.2, 0.1, 0, 0.9, 0.9, 1.0, 0, 0};
+                m_rig.joints[Head].aim = {};
+                bend(to, 0.2);
+                return;
+            }
+            m_lies = 1, m_settled = 0;
+            m_tries = 0, m_pose = 0, m_were = m_bends;
+        }
+        constexpr int POSES = RisePlan::POSES, BENDS = RisePlan::BENDS;
+        // How long, and then hip, hip outwards, knee, ankle, shoulder, shoulder outwards, elbow, back
+        static constexpr double FIRST[POSES][BENDS + 1]{
+            {0.4, 0.0, 0.10, 0.2, 0.0, 0.9, 0.5, 2.0, 0.0},   // Hands beside the chest
+            {0.6, 1.5, 0.15, 1.6, 0.5, 1.6, 0.2, 0.2, 0.0},   // Hands and knees
+            {0.5, 2.2, 0.20, 2.3, 0.6, 1.7, 0.2, 0.1, 0.2},   // Feet in
+            {0.4, 2.0, 0.20, 2.2, 0.6, 1.2, 0.3, 0.3, 0.4},   // Weight over them
+            {0.5, 1.0, 0.10, 1.2, 0.3, 0.6, 0.2, 0.3, 0.3},   // Up
+            {0.6, 0.0, 0.05, 0.05, 0.0, 0.0, 0.1, 0.2, 0.0}};
+        const float *learned = riser->numbers.data();
+        const auto &first = FIRST;
+        const double lasts = std::clamp(first[m_pose][0] + 0.2 * learned[m_pose * (BENDS + 1)], 0.1, 1.5);
+        m_tries += FRAME;
+        const double u = smooth(m_tries / lasts);
+        // Where their weight is, from between their feet
+        const Quat home = about(Y, way());
+        const Vec3 middle = m_rig.center(), under = (m_rig.parts[LeftFoot].at + m_rig.parts[RightFoot].at) * 0.5;
+        const Vec3 off = turned(home, middle - under), speed = turned(home, m_rig.speed());
+        const float *keep = learned + POSES * (BENDS + 1);
+        const double steady = std::min(1.0, m_press[0] + m_press[1]); // Only feet that carry can do anything about it
+        const double tips = std::clamp(off.x / 5, -1.0, 1.0), rush = std::clamp(speed.x / 12, -1.0, 1.0);
+        for (int l = 0; l < 2; ++l)
+        {
+            for (int b = 0; b < BENDS; ++b)
+                to[l][b] = m_were[l][b] + (first[m_pose][b + 1] + 0.5 * learned[m_pose * (BENDS + 1) + b + 1] - m_were[l][b]) * u;
+            to[l][3] += steady * ((-0.35 + 0.3 * keep[0]) * tips + (-0.3 + 0.3 * keep[1]) * rush);
+            to[l][0] += steady * ((0.0 + 0.4 * keep[2]) * tips + (0.0 + 0.4 * keep[3]) * rush);
+            to[l][7] += steady * ((-0.2 + 0.4 * keep[4]) * tips + (-0.2 + 0.4 * keep[5]) * rush);
+        }
+        m_rig.joints[Head].aim = {};
+        bend(to, 0.16);
+        if (m_tries >= lasts)
+        {
+            m_were = to, m_tries = 0;
+            if (++m_pose == POSES) // Not up yet: have another look at how they lie, and try again
+                m_pose = 0, m_lies = 0, m_tries = 0;
+        }
+        // Up, with their weight on their feet: from here on they balance as they always do
+        const bool stands = upright() > 0.88 && turned(pelvis.turn, Y).y > 0.8 && height() > 0.86 * tall() && m_press[0] + m_press[1] > 0.4;
+        m_up = stands ? m_up + FRAME : 0;
+        if (m_up > 0.03)
+            stand(way());
+    }
+
+    void Person::step() { step({this}); }
+    void Person::step(const std::vector<Person *> &people, const std::vector<Rig::Post> &posts)
+    {
+        std::vector<Rig *> rigs;
+        std::vector<char> lying;
+        for (Person *p : people)
+        {
+            if (p->rises && !p->down() && p->fallen())
+                p->m_down = 0;
+            p->down() ? p->rise() : p->decide();
+            rigs.push_back(&p->m_rig);
+            lying.push_back(p->lies());
+        }
+        Rig::step(rigs, lying, posts, FRAME, 14);
+        for (Person *p : people)
+            p->feel();
+    }
+    void Person::feel()
+    {
         const double weight = m_rig.mass() * GRAVITY;
+        m_rig.bumped /= 14 * weight, m_rig.bumpedBy = m_rig.bumpedBy * (1 / (14 * weight));
         for (int l = 0; l < 2; ++l)
         {
             const Rig::Corner *c = &m_rig.feet[CORNERS * l];

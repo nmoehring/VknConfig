@@ -3,27 +3,26 @@ name Dry Gulch
 # The houses are whole: they stand on piers, have rooms and things in them, some have stairs
 # and a floor above, and all have a back.
 # Who lives where, and in what colours, is different every time.
-world 512 fine 2 tall 256
+world 1024 fine 2 tall 320
 grow dust 44 3
 grow scrub 38 21
 grow moss 36 5
 origin 0 8 0            # Heights are from the ground
 
 # --- the ground, and the ruts of many wagons
-box 0:512 -8:0 0:512 wood
-box 0:512 -1 0:512 crystal2
-box 0:512 -1 0:512 crystal1 if on(dust,x/2,z/2)
-box 0:512 -1 0:512 canvas if (abs(z-242)<4 | abs(z-268)<4) & on(scrub,x,z/2)
+box 0:1024 -8:0 0:1024 crystal2
+box 0:1024 -4:0 0:1024 crystal1 if on(dust,x/2,z/2)
+box 0:1024 -4:0 0:1024 canvas if (abs(z-499)<4 | abs(z-525)<4) & on(scrub,x,z/2)
 
 # --- pieces of houses. All face -z, and are turned to the street when they are put.
 make window m           # A hole with a frame, a cross, a sill and shutters
-  box -2:18 -2:26 -1:3 white
-  carve 0:16 0:24 -1:3
-  box 7:9 0:24 0:2 white
-  box 0:16 12:14 0:2 white
-  box -4:20 -4:-2 -3:3 white
-  box -7:-2 -2:26 -1 pick(y%4==3, m, ink)
-  box 18:23 -2:26 -1 pick(y%4==3, m, ink)
+  box -2:22 -2:34 -1:3 white
+  carve 0:20 0:32 -1:3
+  box 9:11 0:32 0:2 white
+  box 0:20 18:20 0:2 white
+  box -4:24 -4:-2 -3:3 white
+  box -9:-2 -2:34 -1 pick(y%4==3, m, ink)
+  box 22:29 -2:34 -1 pick(y%4==3, m, ink)
 end
 make post h             # With a foot, and a brace on either side
   box 0:4 0:h 0:4 white
@@ -65,7 +64,10 @@ make storey g h w d m n o k f    # Four walls, papered inside, and a floor of bo
     put wall w g 0  r*h/6 (r+1)*h/6 d m n o k+f*7+2 turn 1
     put wall 0 g d  r*h/6 (r+1)*h/6 d m n o k+f*7+3 turn 3
   end
-  box 1:w-1 g:g+h 1:d-1 pick((y-g<24)+(y-g==24), pick((x+z)%8<4,canvas,cream), wood, white) if x==1 | x==w-2 | z==1 | z==d-2
+  repeat i 0:2                             # The paper
+    box 1+i*(w-3):2+i*(w-3) g:g+h 1:d-1 pick((y-g<28)+(y-g==28), pick((x+z)%8<4,canvas,cream), wood, white)
+    box 1:w-1 g:g+h 1+i*(d-3):2+i*(d-3) pick((y-g<28)+(y-g==28), pick((x+z)%8<4,canvas,cream), wood, white)
+  end
   repeat i 0:2
     repeat j 0:2
       box i*(w-2)-1:i*(w-2)+3 g:g+h j*(d-2)-1:j*(d-2)+3 white
@@ -73,12 +75,12 @@ make storey g h w d m n o k f    # Four walls, papered inside, and a floor of bo
   end
 end
 make house w d k m f
-  let h 74
+  let h 96
   let n pick(k, chocolate, umber, stone, leather, chocolate, umber)
   let o pick(k, crystal4, crystal7, shingle, wood, crystal2, chocolate)
   let c w/2                                # The middle, where the doors are
   let e 6+f*h                              # Where the walls end
-  let rise w*5/12                          # How high its roof goes
+  let rise w*3/8                          # How high its roof goes
   # Piers, and a floor on them
   repeat i 0:6
     repeat j 0:4
@@ -94,46 +96,48 @@ make house w d k m f
     repeat i 0:w/24
       box 12+i*24:16+i*24 h:4+h 2:d-2 timber
     end
-    carve w-24:w-4 h:6+h d-92:d-20
-    repeat s 0:37
+    carve w-24:w-4 h:6+h d-114:d-20
+    repeat s 0:48
       box w-22:w-4 6+s*2:8+s*2 d-18-(s+1)*2:d-18-s*2 pick(s%2, wood, plank)
       box w-22:w-4 6+s*2-4:6+s*2 d-18-(s+1)*2:d-18-s*2 timber if s>2
     end
-    box w-25:w-23 6+h:24+h d-92:d-20 white if z%6<2 | y>=22+h
+    box w-25:w-23 6+h:24+h d-114:d-20 white if z%6<2 | y>=22+h
   end
   # Gables, beams and the roof
-  box 0:w e:e+2+rise 0:d pick(x%6==5, m, n) if (z<2 | z>=d-2) & y-e < min(x,w-1-x)*5/6
+  repeat i 0:2
+    box 0:w e:e+2+rise i*(d-2):i*(d-2)+2 pick(x%6==5, m, n) if y-e < min(x,w-1-x)*3/4
+  end
   repeat i 0:d/18
     box 2:w-2 e-4:e 6+i*18:10+i*18 timber
   end
   repeat r 0:d/12+1
-    box -7:w+7 e-6:e+6+rise r*12-4:min(r*12+8,d+4) pick(((z+(y%4)*2)%7==0) + 2*(any(11,x/3,z/7,k)==0), shingle, iron, timber, iron) if abs(y-e-1-min(x,w-1-x)*5/6)<2
+    box -7:w+7 e-6:e+6+rise r*12-4:min(r*12+8,d+4) pick(((z+(y%4)*2)%7==0) + 2*(any(11,x/3,z/7,k)==0), shingle, iron, timber, iron) if abs(y-e-1-min(x,w-1-x)*3/4)<2
   end
   box c-2:c+2 e+rise:e+3+rise -4:d+4 iron
   # The way in, and out at the back
-  box c-14:c+14 6:74 -1:3 white
-  carve c-12:c+12 6:72 -1:3
-  box c-12:c+12 6:72 d-3:d+1 white
-  carve c-10:c+10 6:70 d-3:d+1
-  box c-14:c-12 18:48 -9:0 pick(y%4<2, wood, plank)
-  box c+12:c+14 18:48 -9:0 pick(y%4<2, wood, plank)
+  box c-17:c+17 6:88 -1:3 white
+  carve c-15:c+15 6:86 -1:3
+  box c-15:c+15 6:86 d-3:d+1 white
+  carve c-13:c+13 6:84 d-3:d+1
+  box c-17:c-15 20:56 -10:0 pick(y%4<2, wood, plank)
+  box c+15:c+17 20:56 -10:0 pick(y%4<2, wood, plank)
   # Windows on every side of every floor
   repeat l 0:f
-    let u 28+l*h
-    repeat i 0:w/40
-      let q c-26-i*40-16
-      if q>6
+    let u 34+l*h
+    repeat i 0:w/48
+      let q c-32-i*48-20
+      if q>8
         put window q u 0 m
-        put window w-q-16 u 0 m
-        put window q+16 u d m turn 2
+        put window w-q-20 u 0 m
+        put window q+20 u d m turn 2
         if l==0 | f==1
           put window w-q u d m turn 2
         end
       end
     end
-    repeat i 0:d/40
-      put window 0 u 32+i*40 m turn 3
-      put window w u 16+i*40 m turn 1
+    repeat i 0:d/48
+      put window 0 u 38+i*48 m turn 3
+      put window w u 18+i*48 m turn 1
     end
   end
 
@@ -142,19 +146,19 @@ make house w d k m f
     let up rise*2/3
     box 0:w e-2:e+up+28 -1:2 pick((x%6==5)+2*(any(5,x/6,k)==0), m, n, o, n) if y < e+up+pick((x>w/6)+(x>w/3)+(x>=w-w/3)+(x>=w-w/6), 0, 10, 26, 10, 0)
     box -1:w+1 e+up-2:e+up+30 -3:3 white if abs(y - e - up - pick((x>w/6)+(x>w/3)+(x>=w-w/3)+(x>=w-w/6), 0, 10, 26, 10, 0)) < 2
-    box c-38:c+38 e+up-8:e+up+18 -3:-1 cream
-    box c-38:c+38 e+up-8:e+up+18 -3 pick(k, berry, teal, ink, 0, crystal6) if x<c-36 | x>=c+36 | y<e+up-6 | y>=e+up+16
+    box c-50:c+50 e+up-8:e+up+24 -3:-1 cream
+    box c-50:c+50 e+up-8:e+up+24 -3 pick(k, berry, teal, ink, 0, crystal6) if x<c-48 | x>=c+48 | y<e+up-6 | y>=e+up+22
     if k==0
-      write c e+up-2 -4 3 berry saloon
+      write c e+up-2 -4 4 berry saloon
     end
     if k==1
-      write c e+up-2 -4 3 teal goods
+      write c e+up-2 -4 4 teal goods
     end
     if k==2
-      write c e+up-2 -4 3 ink bank
+      write c e+up-2 -4 4 ink bank
     end
     if k==4
-      write c e+up-2 -4 3 crystal6 hotel
+      write c e+up-2 -4 4 crystal6 hotel
     end
   end
 
@@ -163,30 +167,30 @@ make house w d k m f
   let posts w/36
   repeat i 0:posts+1
     let q i*(w-4)/posts
-    if q<c-16 | q>c+12
+    if q<c-19 | q>c+15
       box q:q+4 0:4 -23:-19 brick
-      put post q 6 -23 68
+      put post q 6 -23 h-6
       if f>1
         put post q 6+h -23 20
       end
     end
   end
   repeat i 0:2                              # Rails, but not before the door
-    let q i*(c+18)
-    box q:q+c-18 22:24 -22:-20 white
-    box q:q+c-18 6:22 -21 white if x%4==0
+    let q i*(c+21)
+    box q:q+c-21 24:26 -22:-20 white
+    box q:q+c-21 6:24 -21 white if x%4==0
   end
   if f>1
     box -2:w+2 3+h:6+h -26:0 pick(z%5==4, plank, timber)
     box -2:w+2 2+h:6+h -26 white
     box -1:w+1 22+h:24+h -24:-22 white
     box -1:w+1 6+h:22+h -23 white if x%4==0
-    box c-12:c+12 6+h:74+h -1:3 white
-    carve c-10:c+10 6+h:72+h -1:3
+    box c-15:c+15 6+h:86+h -1:3 white
+    carve c-13:c+13 6+h:84+h -1:3
   end
   let v 6+(f-1)*h                          # What covers the topmost of them
-  box -5:w+5 v+62:v+74 -31:0 pick((x%8==0) + 2*(any(9,x/8,z/6,k)==0), shingle, iron, timber, iron) if abs(y-v-72-z/4)<1
-  box -5:w+5 v+63:v+66 -31 white
+  box -5:w+5 v+h-12:v+h -31:0 pick((x%8==0) + 2*(any(9,x/8,z/6,k)==0), shingle, iron, timber, iron) if abs(y-v-h+2-z/4)<1
+  box -5:w+5 v+h-11:v+h-8 -31 white
   repeat s 0:3
     box c-20:c+20 0:6-s*2 -28-s*4:-24-s*4 pick(y%2, timber, plank)
   end
@@ -211,8 +215,8 @@ make house w d k m f
   end
   box 10:w-10 6:h+4 d:d+34 pick(any(6,(x+z)/5,k)==0, timber, wood) if (x<12 | x>=w-12 | z>=d+32) & y<h+4-(z-d)/6
   box 5:w-5 h-6:h+8 d:d+39 pick((x%9==0), shingle, iron) if abs(y-h-5+(z-d)/6)<1
-  box c-12:c+12 6:70 d+32:d+34 white
-  carve c-10:c+10 6:69 d+32:d+34
+  box c-14:c+14 6:80 d+32:d+34 white
+  carve c-12:c+12 6:79 d+32:d+34
   repeat s 0:2
     box c-12:c+12 0:4-s*2 d+34+s*5:d+39+s*5 plank
   end
@@ -288,72 +292,95 @@ end
 
 # --- the street, and who lives on it. Down one side, and up the other.
 make plot g k w d f c
-  put house g+w 0 188  w d k pick(c, berry, crystal5, crystal3, mint, timber, rose, teal, canvas) f turn 2
+  put house g+w 0 372  w d k pick(c, berry, crystal5, crystal3, mint, timber, rose, teal, canvas) f turn 2
 end
 make across g k w d f c
-  put house g 0 324  w d k pick(c, teal, crystal3, leather, rose, crystal6, canvas, berry, mint) f
+  put house g 0 652  w d k pick(c, teal, crystal3, leather, rose, crystal6, canvas, berry, mint) f
 end
 let r any(3)
-put plot 0 0 0  24  pick(r, 0, 4, 1)  128 118 2 any(8,1)
-put plot 0 0 0  190  pick(r, 1, 3, 2)  104 84 1 any(8,2)
-put plot 0 0 0  338  pick(r, 4, 0, 4)  140 122 2 any(8,3)
-put across 0 0 0  20  pick(r, 2, 1, 0)  112 114 pick(r, 1, 1, 2) any(8,4)
-put across 0 0 0  172 pick(r, 3, 2, 3)  128 112 pick(r, 2, 1, 2) any(8,5)
-put across 0 0 0  342 5                 116 104 1 any(8,6)
+put plot 0 0 0  40   pick(r, 0, 4, 1)  176 156 2 any(8,1)
+put plot 0 0 0  276  pick(r, 1, 3, 2)  136 116 1 any(8,2)
+put plot 0 0 0  470  pick(r, 4, 0, 4)  196 164 2 any(8,3)
+put plot 0 0 0  726  pick(r, 3, 2, 3)  150 124 pick(r, 1, 1, 2) any(8,7)
+put across 0 0 0  36   pick(r, 2, 1, 0)  152 156 pick(r, 1, 1, 2) any(8,4)
+put across 0 0 0  246  pick(r, 3, 2, 3)  176 156 pick(r, 2, 1, 2) any(8,5)
+put across 0 0 0  488  5                 156 140 1 any(8,6)
+put across 0 0 0  704  pick(r, 1, 4, 0)  186 160 2 any(8,8)
 
 # --- things people leave in a street
-make rail
+make rail w                # And a trough, if w with water in it
   box 0:3 0:20 0:3 timber
   box 33:36 0:20 0:3 timber
   box -2:38 15:18 0:3 wood
   box 4:32 0:9 8:18 pick(y>6, wood, 0) if x<6 | x>=30 | z<10 | z>=16 | y<2 | y>6
-  box 6:30 2:6 10:16 glass
+  box 6:30 2:6 10:16 pick(w, chocolate, glass)
 end
-put rail 152 0 178
-put rail 296 0 178
-put rail 302 0 318
-put rail 134 0 318
+let w any(6,1)                             # Only one or two of them have any
+let v any(6,2)
+put rail 226 0 388 w==0 | v==0
+spot w==0 | v==0 244 428
+put rail 428 0 388 w==1 | v==1
+spot w==1 | v==1 446 428
+put rail 676 0 388 w==2 | v==2
+spot w==2 | v==2 694 428
+put rail 200 0 620 w==3 | v==3
+spot w==3 | v==3 218 598
+put rail 440 0 620 w==4 | v==4
+spot w==4 | v==4 458 598
+put rail 656 0 620 w==5 | v==5
+spot w==5 | v==5 674 598
+spot 2 128 430                            # Before the doors, and by the tower
+spot 2 344 430
+spot 2 568 430
+spot 2 800 430
+spot 2 334 594
+spot 2 566 594
+spot 2 798 594
+spot 2 890 512
+
 make wheel
   box 0:22 0:22 0:2 wood if (x*2-21)*(x*2-21)+(y*2-21)*(y*2-21)<460 & ((x*2-21)*(x*2-21)+(y*2-21)*(y*2-21)>300 | (x*2-21)*(x*2-21)+(y*2-21)*(y*2-21)<30 | abs(x-y)<2 | abs(x+y-21)<2 | abs(x*2-21)<3 | abs(y*2-21)<3)
 end
-put wheel 162 0 170
-put wheel 312 0 336
-put barrel 14 0 178
-put barrel 330 0 334
-put barrel 484 0 178
-put crate 300 0 148 18
-put crate 303 18 151 13
-put crate 142 0 342 16
+put wheel 236 0 360
+put wheel 452 0 664
+put barrel 252 0 360
+put barrel 440 0 360
+put barrel 206 0 660
+put barrel 672 0 664
+put crate 690 0 330 18
+put crate 693 18 333 13
+put crate 214 0 690 16
 
 # --- the water tower at the end of the street
 repeat i 0:2
   repeat j 0:2
-    box 462+i*32:466+i*32 0:96 238+j*32:242+j*32 timber
+    box 926+i*40:931+i*40 0:120 494+j*40:499+j*40 timber
   end
 end
 repeat i 0:2
-  box 462:498 30+i*34:34+i*34 238:274 timber if x<466 | x>=494 | z<242 | z>=270
+  box 926:971 38+i*42:42+i*42 494:539 timber if x<931 | x>=966 | z<499 | z>=534
 end
-tube 480 96:99 256 53 plank
-tube 480 99:142 256 47 pick((y%14==3) + 2*((x*3+z*5)%11==0), wood, iron, timber, iron)
+tube 948 120:123 516 64 plank
+tube 948 123:176 516 58 pick((y%14==3) + 2*((x*3+z*5)%11==0), wood, iron, timber, iron)
 repeat s 0:9
-  tube 480 142+s*2:144+s*2 256 53-s*6 shingle
+  tube 948 176+s*3:179+s*3 516 64-s*7 shingle
 end
 
 # --- what grows by itself
 kind cactus wood matcha leaves 0 life 62 bare 24 split 17 angle 88 around 180 share 70 up 7 light 0 wander 1 thick 50
 kind scrub wood chocolate leaf canvas life 17 bare 2 split 2 angle 65 share 90 up 1 wander 10 leaves 4 thick 5
-repeat i 0:12
-  sprout 20+i*42+any(16,i) 0 pick(any(2,i,4), 20, 480)+any(30,i,1) cactus life 40+any(40,i,2)
+repeat i 0:18
+  sprout 20+i*55+any(20,i) 0 pick(any(2,i,4), 40, 900)+any(70,i,1) cactus life 40+any(40,i,2)
 end
-repeat i 0:12
-  sprout 10+any(490,i,5) 0 pick(any(2,i,6), 56, 452)+any(20,i,7) scrub life 12+any(9,i)
+repeat i 0:24
+  sprout 10+any(1000,i,5) 0 pick(any(2,i,6), 130, 850)+any(60,i,7) scrub life 12+any(9,i)
 end
 
 # --- who is here
-walk 14 256
-person cowboy 110 248  80:430 240:273
-person cowboy 220 266  80:430 240:273
-person trucker 300 250  80:430 240:273
-person student 170 254  80:430 240:273
-person cowboy 390 262  80:430 240:273
+walk 60 512
+person cowboy 190 490  110:900 424:600
+person cowboy 420 540  110:900 424:600
+person trucker 560 500  110:900 424:600
+person student 300 530  110:900 424:600
+person cowboy 760 520  110:900 424:600
+person manager 660 550  110:900 424:600

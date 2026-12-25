@@ -13,6 +13,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -24,17 +25,62 @@
 
 namespace voxigen
 {
+    /// Many voxels, most of them air. Kept in blocks of 16 a side, and only those with something in them.
+    class Blocks
+    {
+    public:
+        static constexpr int SIDE = 16, SHIFT = 4;
+        static constexpr size_t MOST = 32768; ///< 128 MB of them. After that, nothing more is kept.
+        void clear(int wide, int tall)
+        {
+            m_wide = (wide + SIDE - 1) >> SHIFT, m_tall = (tall + SIDE - 1) >> SHIFT, m_count = 0;
+            m_blocks.clear();
+            m_blocks.resize(static_cast<size_t>(m_wide) * m_wide * m_tall);
+        }
+        bool empty() const { return m_blocks.empty(); }
+        size_t count() const { return m_count; }
+        const uint8_t *block(int i, int j, int k) const { return m_blocks[(static_cast<size_t>(k) * m_tall + j) * m_wide + i].get(); }
+        static int within(int x, int y, int z) { return ((z & (SIDE - 1)) << (2 * SHIFT)) | ((y & (SIDE - 1)) << SHIFT) | (x & (SIDE - 1)); }
+        uint8_t get(int x, int y, int z) const
+        {
+            const uint8_t *b = block(x >> SHIFT, y >> SHIFT, z >> SHIFT);
+            return b ? b[within(x, y, z)] : uint8_t{0};
+        }
+        void set(int x, int y, int z, uint8_t m)
+        {
+            auto &b = m_blocks[(static_cast<size_t>(z >> SHIFT) * m_tall + (y >> SHIFT)) * m_wide + (x >> SHIFT)];
+            if (!b)
+            {
+                if (!m || m_count >= MOST)
+                    return;
+                b = std::make_unique<uint8_t[]>(SIDE * SIDE * SIDE), ++m_count;
+            }
+            b[within(x, y, z)] = m;
+        }
+
+    private:
+        int m_wide{0}, m_tall{0};
+        size_t m_count{0};
+        std::vector<std::unique_ptr<uint8_t[]>> m_blocks;
+    };
+
     class Recipe
     {
     public:
         static constexpr size_t LONGEST = 24000;         ///< Characters
         static constexpr size_t MOST_STEPS = 20000;      ///< After every repeat has been written out
-        static constexpr uint64_t MOST_WORK = 400000000; ///< Voxels looked at
+        static constexpr uint64_t MOST_WORK = 600000000; ///< Voxels looked at
         static constexpr int64_t MOST_LIFE = 250000000;  ///< Work that everything alive may do together
 
         struct Person
         {
             int look{0}, x{0}, z{0}, fromX{0}, toX{0}, fromZ{0}, toZ{0};
+        };
+
+        /// Somewhere people may want to be: 0 a dry trough, 1 water, 2 a place worth seeing
+        struct Spot
+        {
+            int kind{0}, x{0}, z{0};
         };
 
         /// Reads a recipe. If something is wrong with it, error() says what, and line() where.
@@ -45,18 +91,19 @@ namespace voxigen
         int line() const { return m_line; }
 
         const std::string &name() const { return m_name; }
-        uint32_t size() const { return m_size; } ///< How many voxels wide: 16 to 512
+        uint32_t size() const { return m_size; } ///< How many voxels wide: 16 to 1024
         uint32_t tall() const { return m_tall; } ///< And how high. As much as it is wide, unless it says otherwise.
         int fine() const { return m_fine; }      ///< How many of its voxels are as long as one of the world's: 1 or 2
         size_t steps() const { return m_steps.size(); }
         const std::vector<Person> &people() const { return m_people; }
+        const std::vector<Spot> &spots() const { return m_spots; }
         /// Where you are: x, y, z of your eyes, the way you face in degrees, and whether you can walk
         const std::array<int, 5> &view() const { return m_view; }
         const std::optional<std::array<int, 3>> &grill() const { return m_grill; }
 
         /// Does the steps from the last one done up to this one, so that it can be watched
         void grow(size_t step);
-        Material get(uint32_t x, uint32_t y, uint32_t z) const { return y < m_tall ? m_voxels[(static_cast<size_t>(z) * m_tall + y) * m_size + x] : 0u; }
+        Material get(uint32_t x, uint32_t y, uint32_t z) const { return y < m_tall ? m_voxels.get(static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)) : 0u; }
         VoxDag tree() const;
         /// The same in pieces of 64 a side, counted along x, then y, then z
         static constexpr int CHUNK = 64;
@@ -154,7 +201,7 @@ namespace voxigen
         int voxel(int x, int y, int z) const // Air outside
         {
             const int n = static_cast<int>(m_size), t = static_cast<int>(m_tall);
-            return x < 0 || y < 0 || z < 0 || x >= n || y >= t || z >= n || m_voxels.empty() ? 0 : m_voxels[(static_cast<size_t>(z) * t + y) * n + x];
+            return x < 0 || y < 0 || z < 0 || x >= n || y >= t || z >= n || m_voxels.empty() ? 0 : m_voxels.get(x, y, z);
         }
         void live(const Life &life, int moment);
 
@@ -173,11 +220,12 @@ namespace voxigen
         int64_t m_life{MOST_LIFE};
         std::vector<int> m_close;    // Voxels that have something next to them, while an automaton runs
         std::vector<int> m_changed;  // Voxels that changed in the step before
-        std::vector<uint8_t> m_seen; // The same, by place
+        Blocks m_seen;               // The same, by place
         std::vector<Person> m_people;
+        std::vector<Spot> m_spots;
         std::array<int, 5> m_view{-1, 0, 0, 0, 1};
         std::optional<std::array<int, 3>> m_grill;
         size_t m_done{0};
-        std::vector<uint8_t> m_voxels;
+        Blocks m_voxels;
     };
 }

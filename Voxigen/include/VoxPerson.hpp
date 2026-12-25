@@ -30,6 +30,23 @@ namespace voxigen
         static const BalanceNetwork &learned();
     };
 
+    /// Lets them down gently when they fall. Like the other it is one network for both sides: each
+    /// side's hip, knee, ankle, shoulder and elbow, and what it would do with the back.
+    struct LandingNetwork : SmallNetwork<22, 24, 9>
+    {
+        static const LandingNetwork &learned();
+    };
+
+    /// Gets them up from the ground: some poses to go through one after the other, from
+    /// lying on their front, how to keep their weight over their feet meanwhile,
+    /// and how to roll over onto the front first.
+    struct RisePlan
+    {
+        static constexpr int POSES = 6, BENDS = 8, ROLL = POSES * (BENDS + 1) + 6, SIZE = ROLL + 11;
+        std::array<float, SIZE> numbers{}; ///< How far each is from its first guess
+        static const RisePlan &learned();
+    };
+
     class Person
     {
     public:
@@ -60,17 +77,25 @@ namespace voxigen
         /// Which way to face the head, next to the way the chest faces
         void look(double side) { m_look = side; }
         void push(Vec3 speed, double above = 0) { m_rig.push(Chest, speed, above); }
+        void lighten(double up) { for (Rig::Part &p : m_rig.parts) p.speed.y += up; } ///< Lifts all of them a little
         void step();
+        /// Many at once, who can touch, push and trip over each other, and run into the posts
+        static void step(const std::vector<Person *> &people, const std::vector<Rig::Post> &posts = {});
 
         Rig::Pose pose(int part) const { return {m_rig.parts[part].at, m_rig.parts[part].turn}; }
         Vec3 center(int part) const { return m_rig.parts[part].center; }
         const Rig &rig() const { return m_rig; }
+        Rig &rig() { return m_rig; }
         void unbalance(double heavier, Vec3 shift) { m_rig.unbalance(Chest, heavier, shift); }
         double upright() const { return turned(m_rig.parts[Chest].turn, {0, 1, 0}).y; }
         double height() const; ///< Of the hips
         double tall() const { return m_leg + m_ankle; } ///< What that is when they stand
         double way() const;
         bool fallen() const { return upright() < 0.4 || height() < 0.62 * tall(); }
+        /// From the moment they fall until they stand on their own feet again
+        bool down() const { return m_down >= 0; }
+        double downFor() const { return m_down; }
+        int lying() const { return m_lies; } ///< While down: 1 once they are on their front
         /// The part of all their weight that is on a foot, 0 left and 1 right
         double weightOn(int leg) const { return m_press[leg]; }
         /// The leg they would like to rest on: -1 left, 1 right
@@ -78,14 +103,34 @@ namespace voxigen
         bool stepping() const { return m_swings >= 0 || m_since < 0.3; }
         double effort() const { return m_effort; }
         bool reflexes{true};
+        bool braces{true};
+        bool rises{true}; ///< Or stays where they fell
+        const LandingNetwork *lander{&LandingNetwork::learned()};
+        const RisePlan *riser{&RisePlan::learned()};
+        static constexpr double LANDS = 0.7; ///< How long they are busy with landing
 
     private:
         void decide();
+        void rise();
+        void land(const std::array<std::array<double, 9>, 2> &plan, double t);
+        void bend(const std::array<std::array<double, 9>, 2> &to, double fast);
+        void strain(); // How strong they are now, landing or getting up
+        void stand(double way); // As if they had stood here for a while
+        void feel();
+        bool lies() const { return m_down >= 0 || upright() < 0.75 || height() < 0.8 * tall(); }
         void lift(int leg);
         Rig m_rig;
         BalanceNetwork m_network;
         double m_leg{12}, m_ankle{1}, m_wide{1.6}; // Hip to ankle, ankle to sole, and half between the hips
-        std::array<double, 15> m_stiff{};
+        std::array<double, 15> m_stiff{}, m_strong{}, m_drag{};
+        std::array<std::array<double, 9>, 2> m_bends{};       // How far every joint is bent, while getting up
+        double m_down{-1}, m_up{0}, m_tries{0}, m_settled{0};               // m_tries: how long this way of getting up has taken
+        int m_lies{0};                                        // 1 once they are on their front
+        std::array<std::array<double, 9>, 2> m_were{};
+        int m_pose{0}, m_rolls{1};
+       
+        Vec3 m_falls{1, 0, 0};                                // The way they fall, from the way they face
+                                  // How long they have been down, and up again
         double m_forward{0}, m_turn{0}, m_going{0}, m_turning{0}, m_look{0}, m_looking{0};
         double m_facing{0}, m_favourite{1}, m_shift{0}, m_rested{0}, m_stay{4}, m_effort{0}, m_arms{0};
         int m_swings{-1};                                       // The leg in the air, or none

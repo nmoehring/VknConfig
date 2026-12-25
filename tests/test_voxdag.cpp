@@ -19,6 +19,7 @@
 #include "../Voxigen/include/VoxMesh.hpp"
 #include "../Voxigen/include/VoxSculpt.hpp"
 #include "../Voxigen/include/VoxMaterial.hpp"
+#include "../Voxigen/include/VoxMind.hpp"
 #include "../Voxigen/include/VoxPerson.hpp"
 #include "../Voxigen/include/VoxRecipe.hpp"
 #include "../Voxigen/include/VoxMaterial.hpp"
@@ -1041,25 +1042,26 @@ TEST(VoxRecipeTest, EveryHouseInTownCanBeWalkedThrough)
     for (uint32_t seed = 1; seed < 7; ++seed)
     {
         const Recipe town = grown(recipe("town.txt"), seed);
-        const int n = 512;
+        const int n = 1024;
         const std::vector<int> up = reached(town);
         const auto at = [&](int x, int z) { return up[z * n + x]; };
         // Where each house begins, its width and depth, and which way it faces
         struct House { int x, w, d, way; };
         int above = 0;
-        for (const House h : {House{24, 128, 118, -1}, House{190, 104, 84, -1}, House{338, 140, 122, -1}, House{20, 112, 114, 1}, House{172, 128, 112, 1}, House{342, 116, 104, 1}})
+for (const House h : {House{40, 176, 156, -1}, House{276, 136, 116, -1}, House{470, 196, 164, -1}, House{726, 150, 124, -1},
+                              House{36, 152, 156, 1}, House{246, 176, 156, 1}, House{488, 156, 140, 1}, House{704, 186, 160, 1}})
         {
-            const int door = h.way < 0 ? 188 : 324, c = h.x + h.w / 2;
+            const int door = h.way < 0 ? 372 : 652, c = h.x + h.w / 2;
             EXPECT_GE(at(c, door - h.way * 10), 14) << "seed " << seed << ", the porch at " << c;
             EXPECT_GE(at(c, door + h.way * 10), 14) << "seed " << seed << ", the room at " << c;
             EXPECT_GE(at(c, door + h.way * (h.d + 16)), 14) << "seed " << seed << ", the room behind at " << c;
             EXPECT_GE(std::max({at(c, door + h.way * (h.d + 52)), at(c - 24, door + h.way * (h.d + 52)), at(c + 24, door + h.way * (h.d + 52))}), 8) << "seed " << seed << ", the yard at " << c;
-            const int second = town.floor(c + h.way * 20, door + h.way * 24, 60);
-            if (second > 60 && second < 100) // It has a floor above
+            const int second = town.floor(c + h.way * 20, door + h.way * 24, 80);
+            if (second > 80 && second < 130) // It has a floor above
             {
                 ++above;
-                EXPECT_EQ(at(c, door + h.way * 24), 88) << "seed " << seed << ", upstairs at " << c;
-                EXPECT_EQ(at(c, door - h.way * 12), 88) << "seed " << seed << ", the balcony at " << c;
+                EXPECT_EQ(at(c, door + h.way * 24), 110) << "seed " << seed << ", upstairs at " << c;
+                EXPECT_EQ(at(c, door - h.way * 12), 110) << "seed " << seed << ", the balcony at " << c;
             }
         }
         EXPECT_GE(above, 3) << "seed " << seed;
@@ -1158,6 +1160,112 @@ TEST(VoxGroveTest, TreesReachForTheLightAndHoldTogether)
     }
     EXPECT_EQ(found, all);
     EXPECT_GT(wood, 100u);
+}
+TEST(VoxPersonTest, BodiesTouchAndDontPassThroughEachOther)
+{
+    Person a{[](double, double) { return 0.0; }}, b{[](double, double) { return 0.0; }, Person::Cowboy};
+    a.place(-14, 0.5, 0);
+    b.place(14, -0.5, 3.14159);
+    double nearest = 99, bumped = 0;
+    for (int i = 0; i < 420; ++i)
+    {
+        a.order(i > 30 ? 0.6 : 0, 0), b.order(i > 30 ? 0.6 : 0, 0);
+        Person::step({&a, &b});
+        const Vec3 p = a.pose(Person::Chest).at, q = b.pose(Person::Chest).at;
+        nearest = std::min(nearest, length(p - q));
+        bumped = std::max(bumped, a.rig().bumped);
+        ASSERT_LT(length(p), 200) << "thrown away";
+    }
+    EXPECT_GT(nearest, 2.2);
+    EXPECT_GT(bumped, 0.05);
+    // And whoever stands in the way of a post is moved by it
+    Person c{[](double, double) { return 0.0; }};
+    c.place(0, 0, 0);
+    for (int i = 0; i < 90; ++i)
+        Person::step({&c}, {{{-10 + i * 0.25, 0, 0}, {15, 0, 0}, 26, 2.6}});
+    EXPECT_GT(c.pose(Person::Pelvis).at.x, 5);
+}
+TEST(VoxPersonTest, LandsOnTheirHandsAndNotOnTheirHead)
+{
+    double head[2]{};
+    int falls = 0, hands = 0;
+    for (int lands = 0; lands < 2; ++lands)
+        for (int i = 0; i < 48; ++i)
+        {
+            Person p{[](double, double) { return 0.0; }, static_cast<Person::Look>(i % 4)};
+            p.braces = lands;
+            p.place(0, 0, i);
+            const double a = i * 0.55;
+            for (int t = 0; t < 30; ++t) p.step();
+            p.push({42 * std::cos(a), 0, 42 * std::sin(a)}, 4);
+            double hit = 0;
+            bool hand = false, body = false;
+            for (int t = 0; t < 150 && !(p.down() && p.downFor() > Person::LANDS); ++t)
+            {
+                const double fast = length(p.rig().parts[Person::Head].speed);
+                p.step();
+                for (const Rig::Corner &c : p.rig().rest)
+                    if (c.press > 0)
+                    {
+                        if (c.part == Person::Head && c.pressed == 0) hit = std::max(hit, fast);
+                        if (!body && (c.part == Person::LeftHand || c.part == Person::RightHand)) hand = true;
+                        if (c.part == Person::Head || c.part == Person::Chest) body = true;
+                    }
+            }
+            head[lands] += hit;
+            if (lands && p.down()) ++falls, hands += hand;
+        }
+    std::printf("the head comes down at %.0f, and %.0f without; hands first in %d of %d falls\n", head[1] / 48, head[0] / 48, hands, falls);
+    EXPECT_LT(head[1], 0.7 * head[0]);
+    EXPECT_GT(hands, falls * 3 / 4);
+}
+TEST(VoxPersonTest, GetsUpAgain)
+{
+    int falls = 0, up = 0;
+    for (int i = 0; i < 48; ++i)
+    {
+        Person p{[](double, double) { return 0.0; }, static_cast<Person::Look>(i % 4)};
+        p.place(0, 0, i);
+        const double a = i * 0.77;
+        p.push({50 * std::cos(a), 0, 50 * std::sin(a)}, 4);
+        for (int t = 0; t < 200 && !p.down(); ++t) p.step();
+        if (!p.down()) continue;
+        ++falls;
+        double stood = 0;
+        for (int t = 0; t < 900 && stood < 1; ++t)
+            p.step(), stood = p.down() ? 0 : stood + Person::FRAME;
+        up += stood >= 1;
+    }
+    std::printf("%d of %d got up by themselves in 15 seconds\n", up, falls);
+    EXPECT_GT(up, falls * 2 / 3);
+}
+// Which trough has water is only known by trying. Someone who remembers goes back to that one.
+TEST(VoxMindTest, FindsWaterAndRemembersWhere)
+{
+    double thirst[2]{};
+    for (int remembers = 0; remembers < 2; ++remembers)
+        for (int life = 0; life < 24; ++life)
+        {
+            Mind m;
+            m.remembers = remembers;
+            std::vector<Mind::Thing> things{{Mind::Someone, 100, 40}};
+            for (int i = 0; i < 5; ++i)
+                things.push_back({Mind::Water, 30.0 + 70 * i, i % 2 ? 10.0 : 70.0, i == life % 5});
+            things.push_back({Mind::Someone, 200, 40});
+            for (int t = 0; t < 720; ++t)
+            {
+                Mind::Thing &me = things[0];
+                m.think(me.x, me.z, things, 0, 0);
+                if (const int w = m.wants(); w >= 0)
+                    if (const double dx = things[w].x - me.x, dz = things[w].z - me.z, d = std::hypot(dx, dz); d > 7)
+                        me.x += dx / d * 5.5, me.z += dz / d * 5.5;
+                if (t > 240)
+                    thirst[remembers] += m.needs().thirst / (24 * 479);
+            }
+        }
+    std::printf("thirst %.2f, and %.2f for those who forget\n", thirst[1], thirst[0]);
+    EXPECT_LT(thirst[1], 0.35);
+    EXPECT_LT(thirst[1], 0.7 * thirst[0]);
 }
 TEST(VoxPersonTest, FeetThatCarryStayWhereTheyArePut)
 {

@@ -60,7 +60,7 @@ Result live(const BalanceNetwork &network, uint32_t seed, double hard, bool refl
         if (told_ != forward || turned_ != turn)
             settled = 0;
         p.step();
-        if (p.fallen())
+        if (p.down())
         {
             out.fell = true;
             out.reward -= 150; // Worth avoiding, however late
@@ -91,6 +91,11 @@ Result live(const BalanceNetwork &network, uint32_t seed, double hard, bool refl
             const bool carries = load > 0.2 * p.rig().mass() * Person::GRAVITY;
             if (carries && carried[l])
                 out.reward -= 0.05 * std::min(12.0, std::hypot(sole.x - soles[l].x, sole.z - soles[l].z) * 60) + 0.08 * std::min(5.0, std::abs(foot.spin.y));
+            // Like people do: down with the heel, and off with the toes
+            if (told > 5 && carries && !carried[l])
+                out.reward += p.rig().feet[Person::CORNERS * l].press + p.rig().feet[Person::CORNERS * l + 2].press > 0.5 * load ? 3 : -2;
+            if (told > 5 && !carries && carried[l])
+                out.reward += 8 * std::clamp(-turned(foot.turn, {1, 0, 0}).y, -0.2, 0.45);
             carried[l] = carries, soles[l] = sole;
         }
         const Vec3 spin = p.rig().parts[Person::Chest].spin;

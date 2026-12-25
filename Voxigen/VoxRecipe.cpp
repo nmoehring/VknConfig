@@ -127,7 +127,7 @@ namespace voxigen
             return out;
         }
 
-        const std::vector<std::string> VERBS{"kind", "map", "sprout", "live", "become", "rooms", "here", "step", "world", "turn", "let", "grow", "rule", "origin", "box", "ball", "tube", "carve", "repeat", "make", "put", "write", "end", "person", "stand", "walk", "grill"};
+        const std::vector<std::string> VERBS{"kind", "map", "sprout", "live", "become", "rooms", "here", "step", "world", "turn", "let", "grow", "rule", "origin", "box", "ball", "tube", "carve", "repeat", "make", "put", "write", "end", "person", "stand", "walk", "grill", "spot"};
     }
 
     const std::vector<std::string> &Recipe::materials()
@@ -898,15 +898,13 @@ namespace voxigen
             else if (verb == "world")
             {
                 const int size = number();
-                if (size != 16 && size != 32 && size != 64 && size != 128 && size != 256 && size != 512)
-                    fail("A world is 16, 32, 64, 128, 256 or 512 voxels wide.");
+                if (size != 16 && size != 32 && size != 64 && size != 128 && size != 256 && size != 512 && size != 1024)
+                    fail("A world is 16, 32, 64, 128, 256, 512 or 1024 voxels wide.");
                 int tall = std::min(size, 256);
                 if (eat("fine"))
                     r.m_fine = number();
                 if (eat("tall"))
-                    tall = std::clamp(number(), 16, 256);
-                if (static_cast<int64_t>(size) * size * tall > 67108864)
-                    fail("That is too much space. Say how tall it is as well, like: world 512 fine 2 tall 180");
+                    tall = std::clamp(number(), 16, 384);
                 if (r.m_fine != 1 && r.m_fine != 2)
                     fail("fine is 1, or 2 for voxels half as long.");
                 if (!r.m_maps.empty() && size > m_map)
@@ -984,6 +982,18 @@ namespace voxigen
                 r.m_view[3] = rest(((*m_line)[m_at].kind == 'e' ? 0 : rest(number(), 360)) + 90 * scope.origin.turn, 360);
                 r.m_view[4] = verb == "walk";
             }
+            else if (verb == "spot") // spot kind x z
+            {
+                Recipe::Spot spot;
+                spot.kind = std::clamp(number(), 0, 2);
+                const int x = std::clamp(number(), -9999, 9999), z = std::clamp(number(), -9999, 9999);
+                const auto at = scope.origin.voxel(x, 0, z);
+                const int most = static_cast<int>(r.m_size) - 1;
+                spot.x = std::clamp(at[0], 0, most), spot.z = std::clamp(at[2], 0, most);
+                if (r.m_spots.size() >= 32)
+                    fail("That is more than 32 spots.");
+                r.m_spots.push_back(spot);
+            }
             else if (verb == "grill")
             {
                 std::array<int, 3> at;
@@ -1032,10 +1042,11 @@ namespace voxigen
             m_error = e.what();
             m_steps.clear();
             m_people.clear();
+            m_spots.clear();
         }
         if (m_error.empty())
             m_line = 0;
-        m_voxels.assign(static_cast<size_t>(m_size) * m_size * m_tall, 0);
+        m_voxels.clear(static_cast<int>(m_size), static_cast<int>(m_tall));
     }
 
     void Recipe::grow(size_t step)
@@ -1060,7 +1071,7 @@ namespace voxigen
                 const int n = static_cast<int>(m_size), t = static_cast<int>(m_tall);
                 const auto inside = [n, t](int x, int y, int z) { return x >= 0 && y >= 0 && z >= 0 && x < n && y < t && z < n; };
                 m_groves.back().grow([&](int x, int y, int z) { return inside(x, y, z) ? voxel(x, y, z) : -1; },
-                                     [&](int x, int y, int z, int m) { if (inside(x, y, z) && m < static_cast<int>(materials().size())) m_voxels[(static_cast<size_t>(z) * t + y) * n + x] = static_cast<uint8_t>(m), changed(x, y, z); });
+                                     [&](int x, int y, int z, int m) { if (inside(x, y, z) && m < static_cast<int>(materials().size())) m_voxels.set(x, y, z, static_cast<uint8_t>(m)), changed(x, y, z); });
                 continue;
             }
             for (int z = s.from[2] - 1; z <= s.to[2] + CHUNK - 1; z += CHUNK)
@@ -1078,7 +1089,7 @@ namespace voxigen
                         if (!s.when.empty() && !run(s.when, at))
                             continue;
                         const int m = plain ? s.paint[0].value : run(s.paint, at);
-                        m_voxels[(static_cast<size_t>(z) * m_tall + y) * m_size + x] = static_cast<uint8_t>(m >= 0 && m < most ? m : 0);
+                        m_voxels.set(x, y, z, static_cast<uint8_t>(m >= 0 && m < most ? m : 0));
                     }
         }
     }
@@ -1094,23 +1105,23 @@ namespace voxigen
             for (int k = std::max(z - 1, life.from[2]); k <= std::min(z + 1, life.to[2] - 1); ++k)
                 for (int j = std::max(y - 1, life.from[1]); j <= std::min(y + 1, life.to[1] - 1); ++j)
                     for (int i = std::max(x - 1, life.from[0]); i <= std::min(x + 1, life.to[0] - 1); ++i)
-                        if (uint8_t &seen = m_seen[(k * t + j) * n + i]; !seen)
-                            seen = 1, m_close.push_back((k * t + j) * n + i);
+                        if (!m_seen.get(i, j, k))
+                            m_seen.set(i, j, k, 1), m_close.push_back((k * t + j) * n + i);
         };
         if (moment == 0)
         {
             m_close.clear();
-            m_seen.assign(m_voxels.size(), 0);
+            m_seen.clear(n, t);
             for (int z = std::max(0, life.from[2] - 1); z < std::min(n, life.to[2] + 1); ++z)
                 for (int y = std::max(0, life.from[1] - 1); y < std::min(t, life.to[1] + 1); ++y)
                     for (int x = std::max(0, life.from[0] - 1); x < std::min(n, life.to[0] + 1); ++x)
-                        if (m_voxels[(z * t + y) * n + x])
+                        if (m_voxels.get(x, y, z))
                             open((z * t + y) * n + x);
         }
         else if (!life.restless)
         { // The rules only feel what is next to them. Where nothing has changed, nothing will.
             for (int at : m_close)
-                m_seen[at] = 0;
+                m_seen.set(at % n, at / n % t, at / n / t, 0);
             m_close.clear();
             for (int at : m_changed)
                 open(at);
@@ -1129,7 +1140,7 @@ namespace voxigen
                     continue;
                 const int m = run(what, w);
                 const auto become = static_cast<uint8_t>(m >= 0 && m < static_cast<int>(materials().size()) ? m : 0);
-                if (become != m_voxels[at])
+                if (become != m_voxels.get(at % n, at / n % t, at / n / t))
                     changes.emplace_back(at, become);
                 break;
             }
@@ -1142,7 +1153,7 @@ namespace voxigen
         m_changed.clear();
         for (const auto &[at, m] : changes)
         {
-            m_voxels[at] = m;
+            m_voxels.set(at % n, at / n % t, at / n / t, m);
             changed(at % n, at / n % t, at / n / t);
             m_changed.push_back(at);
             if (m && life.restless)
@@ -1182,9 +1193,14 @@ namespace voxigen
         for (int z = std::max(0, z0 - 1); z < std::min(n, z0 + CHUNK + 1); ++z)
             for (int y = std::max(0, y0 - 1); y < std::min(t, y0 + CHUNK + 1); ++y)
             {
-                const int from = std::max(0, x0 - 1), to = std::min(n, x0 + CHUNK + 1);
-                const auto row = m_voxels.begin() + static_cast<std::ptrdiff_t>((static_cast<size_t>(z) * t + y) * n);
-                std::copy(row + from, row + to, grid.begin() + (static_cast<std::ptrdiff_t>(z - z0 + 1) * M + y - y0 + 1) * M + from - x0 + 1);
+                uint8_t *row = &grid[static_cast<size_t>(((z - z0 + 1) * M + y - y0 + 1) * M + 1)];
+                for (int x = std::max(0, x0 - 1), to = std::min(n, x0 + CHUNK + 1); x < to;)
+                {
+                    const int next = std::min(to, (x | (Blocks::SIDE - 1)) + 1);
+                    if (const uint8_t *b = m_voxels.block(x >> Blocks::SHIFT, y >> Blocks::SHIFT, z >> Blocks::SHIFT))
+                        std::copy(b + Blocks::within(x, y, z), b + Blocks::within(x, y, z) + (next - x), row + (x - x0));
+                    x = next;
+                }
             }
         return meshGrid(grid, CHUNK);
     }
@@ -1192,25 +1208,37 @@ namespace voxigen
     std::vector<int16_t> Recipe::floors(int most) const
     {
         const int n = static_cast<int>(m_size), t = static_cast<int>(m_tall), need = 30 * m_fine;
-        std::vector<int16_t> out(static_cast<size_t>(n) * n * most, -1), solid(n), found(n);
-        for (int z = 0; z < n; ++z)
-        { // Row by row, as they lie in memory
-            std::fill(solid.begin(), solid.end(), int16_t{-1});
-            std::fill(found.begin(), found.end(), int16_t{0});
-            int16_t *here = &out[static_cast<size_t>(z) * n * most];
-            for (int y = 0; y < t; ++y)
+        constexpr int S = Blocks::SIDE;
+        std::vector<int16_t> out(static_cast<size_t>(n) * n * most, -1);
+        std::array<int, S * S> solid, found; // Of the columns over one block
+        for (int k = 0; k < n; k += S)
+            for (int i = 0; i < n; i += S)
             {
-                const uint8_t *row = &m_voxels[(static_cast<size_t>(z) * t + y) * n];
-                for (int x = 0; x < n; ++x)
-                    if (row[x])
-                        solid[x] = static_cast<int16_t>(y);
-                    else if (solid[x] >= 0 && y - solid[x] == need && found[x] < most)
-                        here[x * most + found[x]++] = static_cast<int16_t>(solid[x] + 1);
+                solid.fill(-1), found.fill(0);
+                const auto here = [&](int c) { return &out[(static_cast<size_t>(k + c / S) * n + i + c % S) * most]; };
+                for (int j = 0; j < t; j += S)
+                {
+                    const uint8_t *b = m_voxels.block(i / S, j / S, k / S);
+                    for (int c = 0; c < S * S; ++c)
+                    {
+                        if (!b)
+                        { // Nothing but air, so either it is high enough by its end or it isn't
+                            if (solid[c] >= 0 && found[c] < most && solid[c] + need >= j && solid[c] + need < std::min(t, j + S))
+                                here(c)[found[c]++] = static_cast<int16_t>(solid[c] + 1);
+                            continue;
+                        }
+                        const uint8_t *column = b + Blocks::within(c % S, 0, c / S);
+                        for (int y = 0; y < S && j + y < t; ++y)
+                            if (column[y * S])
+                                solid[c] = j + y;
+                            else if (solid[c] >= 0 && j + y - solid[c] == need && found[c] < most)
+                                here(c)[found[c]++] = static_cast<int16_t>(solid[c] + 1);
+                    }
+                }
+                for (int c = 0; c < S * S; ++c) // The last has the sky above it
+                    if (found[c] < most && solid[c] >= 0 && solid[c] + 1 < t && t - 1 - solid[c] < need)
+                        here(c)[found[c]] = static_cast<int16_t>(solid[c] + 1);
             }
-            for (int x = 0; x < n; ++x) // The last has the sky above it
-                if (found[x] < most && solid[x] >= 0 && solid[x] + 1 < t && t - 1 - solid[x] < need)
-                    here[x * most + found[x]] = static_cast<int16_t>(solid[x] + 1);
-        }
         return out;
     }
 
