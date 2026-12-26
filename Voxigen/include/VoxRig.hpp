@@ -92,6 +92,7 @@ namespace voxigen
             std::array<double, 6> inertia{}, ease{}; ///< And its inverse, in the part's own directions
             Vec3 oldAt;
             Quat oldTurn;
+            std::array<double, 6> eased{}; ///< ease as it lies in the world, worked out a few times in each frame
         };
         /// Joins each part but the first to one before it
         struct Joint

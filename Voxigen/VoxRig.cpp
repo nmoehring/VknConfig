@@ -13,7 +13,8 @@ namespace voxigen
         {
             const Quat d = Quat{0, a.x, a.y, a.z} * q;
             q = {q.w + d.w / 2, q.x + d.x / 2, q.y + d.y / 2, q.z + d.z / 2};
-            const double k = 1 / std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
+            const double over = q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z - 1;
+            const double k = std::abs(over) < 0.02 ? 1 - over * (0.5 - 0.375 * over) : 1 / std::sqrt(over + 1); // Nearly always it is nearly there
             q = {q.w * k, q.x * k, q.y * k, q.z * k};
         }
         Vec3 times(const std::array<double, 6> &m, Vec3 v) // xx, yy, zz, xy, yz, zx
@@ -27,11 +28,20 @@ namespace voxigen
             return {(b * c - e * e) * k, (a * c - f * f) * k, (a * b - d * d) * k, (f * e - d * c) * k, (d * f - a * e) * k, (d * e - b * f) * k};
         }
         template <class P>
-        Vec3 ease(const P &p, Vec3 v) { return turned(p.turn, times(p.ease, turned(back(p.turn), v))); }
+        Vec3 exactly(const P &p, Vec3 v) { return turned(p.turn, times(p.ease, turned(back(p.turn), v))); }
+        // Within a part of a frame nobody turns far enough for it to matter
+        template <class P>
+        Vec3 ease(const P &p, Vec3 v) { return times(p.eased, v); }
+        template <class P>
+        void lay(P &p)
+        {
+            const Vec3 x = exactly(p, {1, 0, 0}), y = exactly(p, {0, 1, 0}), z = exactly(p, {0, 0, 1});
+            p.eased = {x.x, y.y, z.z, x.y, y.z, z.x};
+        }
 
     }
 
-    Vec3 Rig::easily(const Part &p, Vec3 v) { return ease(p, v); }
+    Vec3 Rig::easily(const Part &p, Vec3 v) { return exactly(p, v); }
 
     void Rig::weigh(int part, const VoxDag &voxels, double scale, double heaviest)
     {
@@ -98,7 +108,7 @@ namespace voxigen
     {
         Part &p = parts[part];
         p.speed = p.speed + speed;
-        p.spin = p.spin + ease(p, cross(Vec3{0, above, 0}, speed * (1 / p.lighter)));
+        p.spin = p.spin + exactly(p, cross(Vec3{0, above, 0}, speed * (1 / p.lighter)));
     }
     void Rig::begin()
     {
@@ -299,8 +309,10 @@ namespace voxigen
         if (const Vec3 d = one - two; dot(d, d) > far * far) return;
         const Quat home = back(q.turn), way = home * p.turn;
         const Vec3 from = turned(home, p.at - q.at) + q.center - turned(way, p.center);
+        const Vec3 x = turned(way, {1, 0, 0}), y = turned(way, {0, 1, 0}), z = turned(way, {0, 0, 1}), of = t->middle; // Cheaper than a turn for each
+        const double wide = (t->reach + s->round + near) * (t->reach + s->round + near);
         for (const Vec3 &at : s->points)
-            if (t->feel(from + turned(way, at)) + s->round > slack - near) out.push_back({&a, &b, i, j, at, slack, moves});
+            if (const Vec3 q{from.x + x.x * at.x + y.x * at.y + z.x * at.z, from.y + x.y * at.x + y.y * at.y + z.y * at.z, from.z + x.z * at.x + y.z * at.y + z.z * at.z}; dot(q - of, q - of) < wide && t->feel(q) + s->round > slack - near) out.push_back({&a, &b, i, j, at, slack, moves});
     }
     void Rig::find(Rig &a, const Rig &b, double frame, bool moves, std::vector<Contact> &out)
     {
@@ -321,8 +333,10 @@ namespace voxigen
         const Shell &s = *a.shells[static_cast<size_t>(c.i)], &t = *b.shells[static_cast<size_t>(c.j)];
         const Vec3 at = p.at + turned(p.turn, c.at - p.center);
         Vec3 way;
-        const double deep = t.feel(turned(back(q.turn), at - q.at) + q.center, &way) + s.round - c.slack;
+        const Vec3 there = turned(back(q.turn), at - q.at) + q.center;
+        const double deep = t.feel(there) + s.round - c.slack;
         if (deep <= 0) return;
+        t.feel(there, &way);
         const Vec3 moved = c.moves ? Vec3{} : (q.speed + cross(q.spin, at - q.at)) * dt;
         shove(&a, c.i, c.moves ? &b : nullptr, c.j, at, at, moved, turned(q.turn, way), deep, dt, &a == &b ? -0.02 : -0.35); // Clothes slide on each other
     }
@@ -502,6 +516,7 @@ namespace voxigen
             const Vec3 own = turned(back(p.turn), p.spin);
             p.spin = p.spin + turned(p.turn, times(p.ease, cross(times(p.inertia, own), own))) * dt;
             spinBy(p.turn, p.spin * dt);
+            lay(p);
         }
         for (size_t i = 1; i < parts.size(); ++i) // Muscles
         {

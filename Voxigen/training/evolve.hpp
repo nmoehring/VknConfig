@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <numeric>
 #include <random>
@@ -22,10 +23,11 @@ struct Result
 template <class Make, class Live>
 int evolve(int count, char **args, int N, const std::string &name, const std::string &by, double start, Make network, Live live)
 {
-    constexpr int PAIRS = 32, LIVES = 4, THREADS = 2;
+    constexpr int PAIRS = 32, LIVES = 4;
+    const int THREADS = std::max(1, static_cast<int>(std::thread::hardware_concurrency()));
     const double minutes = count > 1 ? std::stod(args[1]) : 1;
     const std::string file = count > 2 ? args[2] : "network.hpp";
-    std::mt19937 random{7};
+    std::mt19937 random{std::getenv("SEED") ? static_cast<uint32_t>(std::atoi(std::getenv("SEED"))) : 7u}; // Another seed learns another way
     std::normal_distribution<double> normal;
     std::vector<double> best(N), mean(N), first(N), second(N);
     for (double &m : mean)
@@ -47,14 +49,14 @@ int evolve(int count, char **args, int N, const std::string &name, const std::st
     const auto exam = [&](const std::vector<double> &w, bool reflexes, double &standing)
     {
         const auto n = network(w);
-        double reward[THREADS]{};
-        int fell[THREADS]{};
+        std::vector<double> reward(static_cast<size_t>(THREADS));
+        std::vector<int> fell(static_cast<size_t>(THREADS));
         std::vector<std::thread> threads;
         for (int t = 0; t < THREADS; ++t)
             threads.emplace_back([&, t] { for (int i = t; i < 200; i += THREADS) { const Result r = live(n, 1000000u + i, 0.8, reflexes); reward[t] += r.reward; fell[t] += r.fell; } });
         for (auto &t : threads) t.join();
-        standing = 1 - std::accumulate(fell, fell + THREADS, 0) / 200.0;
-        return std::accumulate(reward, reward + THREADS, 0.0) / 200;
+        standing = 1 - std::accumulate(fell.begin(), fell.end(), 0) / 200.0;
+        return std::accumulate(reward.begin(), reward.end(), 0.0) / 200;
     };
     double standing, top = exam(mean, false, standing);
     std::printf("no reflexes: %.0f, still standing %.0f%%\n", top, standing * 100);

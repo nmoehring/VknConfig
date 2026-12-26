@@ -62,7 +62,10 @@ namespace voxigen
             Cowboy,
             Looks
         };
-        static constexpr double SOFT = 0.5; ///< How far flesh gives way where it lies on other flesh. Theirs is a third of one.
+        #ifndef PERSON_SOFT // For trying others
+#define PERSON_SOFT 0.5
+#endif
+        static constexpr double SOFT = PERSON_SOFT; ///< How far flesh gives way where it lies on other flesh. Theirs is a third of one.
         static constexpr int LEG = 4;      ///< From a part of the left leg to the same of the right
         static constexpr int CORNERS = 6;  ///< Of each foot: heel, ball and tip, on either side
         static constexpr double GRAVITY = 140, FRAME = 1.0 / 60, PACE = 20; ///< PACE is the speed when told to go at 1

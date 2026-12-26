@@ -1,0 +1,18 @@
+#!/bin/sh
+# One task of job.json: practise.sh <what: person, rise or landing> <minutes> <soft>, with SEED. What was learned is printed
+# at the end, packed, after what an exam says of it before and after.
+set -e
+cd "$(dirname "$0")"
+case $1 in person) OWN=VoxPersonNetwork.hpp;; rise) OWN=VoxRisePlan.hpp;; landing) OWN=VoxLandingNetwork.hpp;; *) echo "unknown: $1"; exit 1;; esac
+ALL="../VoxPerson.cpp ../VoxRig.cpp ../VoxShell.cpp ../VoxDag.cpp"
+FLAGS="-std=c++20 -Ofast -march=native -I../include -DPERSON_SOFT=$3 -pthread"
+g++ $FLAGS exam_person.cpp $ALL -o /tmp/exam
+echo "before: $(/tmp/exam)"
+g++ $FLAGS train_$1.cpp $ALL -o /tmp/train
+if [ "$1" = rise ]; then /tmp/train "$2" /tmp/learned.hpp ../include/$OWN 1 | awk 'NR % 5 == 1'; else /tmp/train "$2" /tmp/learned.hpp ../include/$OWN; fi
+[ -s /tmp/learned.hpp ] || { echo 'Nothing was learned in that time.'; exit 1; }
+rm -rf /tmp/new; mkdir -p /tmp/new && cp -r ../include /tmp/new/ && cp ../*.cpp /tmp/new/ && cp /tmp/learned.hpp /tmp/new/include/$OWN && cp exam_person.cpp /tmp/new/
+cd /tmp/new
+g++ $(echo "$FLAGS" | sed 's|-I../include|-Iinclude|') exam_person.cpp VoxPerson.cpp VoxRig.cpp VoxShell.cpp VoxDag.cpp -o /tmp/exam2
+echo "after: $(/tmp/exam2)"
+echo "LEARNED $OWN"; gzip -9c /tmp/learned.hpp | base64 -w 0; echo; echo "END"

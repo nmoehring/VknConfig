@@ -86,7 +86,7 @@ int main(int count, char **args)
     const double minutes = count > 1 ? std::stod(args[1]) : 1;
     const std::string file = count > 2 ? args[2] : "plan.hpp";
     constexpr int N = RisePlan::SIZE, MANY = 64, BEST = 14, LIVES = 6;
-    std::mt19937 random{11};
+    std::mt19937 random{std::getenv("SEED") ? static_cast<uint32_t>(std::atoi(std::getenv("SEED"))) : 11u};
     std::normal_distribution<double> normal;
     RisePlan mean;
     if (count > 3)
@@ -112,8 +112,9 @@ int main(int count, char **args)
             std::vector<double> score(MANY), ups(MANY);
             const uint32_t seed = random();
             std::vector<std::thread> threads;
-            for (int t = 0; t < 2; ++t)
-                threads.emplace_back([&, t] { for (int i = t; i < MANY; i += 2) for (int l = 0; l < LIVES; ++l) { const Life life = live(plans[i], how, seed + l, weighs[how]); score[i] += life.reward, ups[i] += life.up; } });
+            const int many = std::max(1, static_cast<int>(std::thread::hardware_concurrency()));
+            for (int t = 0; t < many; ++t)
+                threads.emplace_back([&, t] { for (int i = t; i < MANY; i += many) for (int l = 0; l < LIVES; ++l) { const Life life = live(plans[i], how, seed + l, weighs[how]); score[i] += life.reward, ups[i] += life.up; } });
             for (auto &t : threads) t.join();
             std::vector<int> order(MANY);
             std::iota(order.begin(), order.end(), 0);

@@ -1,0 +1,14 @@
+{
+  "about": "Balance with firmer flesh, from three seeds each, and getting up with today's",
+  "tasks": [
+    {"name": "balance-0.5-a", "what": "person", "soft": 0.5, "seed": 1, "minutes": 40},
+    {"name": "balance-0.5-b", "what": "person", "soft": 0.5, "seed": 2, "minutes": 40},
+    {"name": "balance-0.35-a", "what": "person", "soft": 0.35, "seed": 1, "minutes": 40},
+    {"name": "balance-0.35-b", "what": "person", "soft": 0.35, "seed": 2, "minutes": 40},
+    {"name": "balance-0.25-a", "what": "person", "soft": 0.25, "seed": 1, "minutes": 40},
+    {"name": "balance-0.25-b", "what": "person", "soft": 0.25, "seed": 2, "minutes": 40},
+    {"name": "rise-0.5-a", "what": "rise", "soft": 0.5, "seed": 1, "minutes": 15},
+    {"name": "rise-0.5-b", "what": "rise", "soft": 0.5, "seed": 2, "minutes": 15},
+    {"name": "landing-0.5-a", "what": "landing", "soft": 0.5, "seed": 1, "minutes": 20}
+  ]
+}
