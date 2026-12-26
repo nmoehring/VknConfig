@@ -71,12 +71,24 @@ namespace voxigen
         struct Practice ///< Where it is practised
         {
             enum Ground { Flat, Hills, Steps, Rubble, Slope } ground{Flat};
+            uint32_t also{0}; ///< More kinds, a bit for each. Every try is on one of them.
             int much{50};     ///< How rough that is, in percent
             int gravity{100}; ///< Of what it is here, in percent
+            int most{0};      ///< If this is more, it is anything from gravity up to this
             int shoves{100};  ///< How hard it is shoved about once it can stand, in percent
+            /// What a push means. 0: resist it, and stay with the motion. 100: go with it, wherever it leads, and only stay up.
+            int yield{0};
+            /// How much it throws itself into where it wants to be. 0: calm, and in control. 100: head and shoulders first, falling there.
+            int urge{0};
+            int match{50}; ///< What counts more. 0: only to stay up, get on and be comfortable. 100: to look like the motion.
+            int grip{100}; ///< How well the ground holds a foot, in percent
+            int sway{0};   ///< How much the ground tips about, like a ship. 100 is a storm.
+            int dizzy{0};  ///< How wrong its sense of up is, and never the same way for long
             bool operator==(const Practice &) const = default;
         } practice;
         static const std::vector<std::string> &grounds();
+        double side{0}, turns{0}; ///< How far it goes sideways, as go, and how far it turns, in degrees a second
+        std::vector<std::string> skills; ///< Networks on top of the first, one after the other (see Skill in VoxFollow.hpp)
         std::string learned; ///< What a body has learned about doing it, as letters (see VoxFollow.hpp), or nothing
         bool flies{false}; ///< Whether it leaves the ground. If not, whatever is lowest is on it.
 

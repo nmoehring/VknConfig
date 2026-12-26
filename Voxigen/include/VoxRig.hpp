@@ -58,7 +58,7 @@ namespace voxigen
         static constexpr int SENSES = Senses, NEURONS = Neurons, MUSCLES = Muscles;
         static constexpr int SIZE = (SENSES + 1) * NEURONS + (NEURONS + 1) * MUSCLES;
         std::array<float, SIZE> weights{};
-        std::array<double, MUSCLES> think(const std::array<double, SENSES> &senses) const
+        std::array<double, MUSCLES> think(const std::array<double, SENSES> &senses, std::array<double, NEURONS> *inside = nullptr) const
         {
             const float *w = weights.data();
             std::array<double, NEURONS> neurons;
@@ -71,6 +71,7 @@ namespace voxigen
             };
             for (double &n : neurons)
                 n = row(senses);
+            if (inside) *inside = neurons;
             std::array<double, MUSCLES> out;
             for (double &o : out)
                 o = row(neurons);
@@ -145,6 +146,8 @@ namespace voxigen
         std::function<bool(Vec3)> solid;
         bool walled{false};
         double gravity{70};
+        double grip{0.9}; ///< How well feet hold on to the ground, next to how hard they are pressed on it
+        Vec3 drift;       ///< Pulls on all of it sideways, as when the ground tips
 
         /// How large the part's voxels are, next to the world's, is the scale. Nothing on it is heavier than heaviest.
         void weigh(int part, const VoxDag &voxels, double scale = 1, double heaviest = 1e9);

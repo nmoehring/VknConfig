@@ -28,7 +28,6 @@ namespace voxigen
         template <class P>
         Vec3 ease(const P &p, Vec3 v) { return turned(p.turn, times(p.ease, turned(back(p.turn), v))); }
 
-        constexpr double GRIP = 0.9;
     }
 
     Vec3 Rig::easily(const Part &p, Vec3 v) { return ease(p, v); }
@@ -307,7 +306,7 @@ namespace voxigen
         r = turned(p.turn, corner - p.center);
         Vec3 slid = p.at + r - c.hold;
         slid.y = 0;
-        const double far = length(slid), most = GRIP * std::max(held, 0.5 * (held + c.pressed * dt * dt));
+        const double far = length(slid), most = grip * std::max(held, 0.5 * (held + c.pressed * dt * dt));
         if (far > 1e-9 && shove(slid * (-1 / far), most, far) >= most)
             c.hold = p.at + turned(p.turn, corner - p.center);
     }
@@ -320,7 +319,7 @@ namespace voxigen
         {
             p.oldAt = p.at;
             p.oldTurn = p.turn;
-            p.speed.y -= gravity * dt;
+            p.speed.y -= gravity * dt, p.speed.x += drift.x * dt, p.speed.z += drift.z * dt;
             p.at = p.at + p.speed * dt;
             const Vec3 own = turned(back(p.turn), p.spin);
             p.spin = p.spin + turned(p.turn, times(p.ease, cross(times(p.inertia, own), own))) * dt;

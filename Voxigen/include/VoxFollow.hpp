@@ -28,6 +28,43 @@ namespace voxigen
         static std::optional<FollowNetwork> read(const std::string &letters);
     };
 
+    /// A network for something new, on top of what is known already. It feels more than the first one: it sees the ground
+    /// ahead, and knows where it should go and what pushed it. It is also linked to neurons of the networks below, those that
+    /// turned out to matter. What it says is added to what they say, so with nothing learned yet it changes nothing.
+    struct Skill
+    {
+        static constexpr int MORE = 9, SENSES = FollowNetwork::SENSES + MORE, MUSCLES = FollowNetwork::MUSCLES;
+        static constexpr int LINKS = 6, LEAST = 4, MOST = 16; ///< Neurons it starts with and can grow to
+        std::string name;
+        int neurons{0};
+        std::vector<int> links; ///< Neurons of those below, counted through from the first network's
+        std::vector<float> weights; ///< The last ones say how far it moves each rule of thumb
+        static constexpr int HABITS = FollowNetwork::HABITS + 4; ///< Those of the first network, and what it does when it is unsteady
+        int inputs() const { return 1 + SENSES + static_cast<int>(links.size()); }
+        int size() const { return neurons * inputs() + (neurons + 1) * MUSCLES + HABITS; }
+        const float *habits() const { return weights.data() + weights.size() - HABITS; }
+        std::string write() const;
+        static std::optional<Skill> read(const std::string &words);
+    };
+
+    /// All that someone has learned about one motion: a first network, and whatever was put on top of it.
+    struct Knowledge
+    {
+        FollowNetwork first;
+        std::vector<Skill> skills;
+        static constexpr size_t MOST = 5;
+        Knowledge() = default;
+        Knowledge(FollowNetwork network) : first(std::move(network)) {}
+        std::vector<float> numbers() const;
+        void numbers(const std::vector<float> &all);
+        void write(Motion &into) const;
+        static std::optional<Knowledge> read(const Motion &motion);
+        int neurons() const; ///< Of all of them
+        using Out = std::array<double, FollowNetwork::MUSCLES>;
+        /// inside, if it is there, gets what every neuron said
+        Out think(const std::array<double, FollowNetwork::SENSES> &senses, const std::array<double, Skill::MORE> &more, std::vector<double> *inside = nullptr) const;
+    };
+
     class Follower
     {
     public:
@@ -35,9 +72,10 @@ namespace voxigen
         Follower(const Puppet &puppet, const Motion &motion, std::function<double(double x, double z)> ground = {});
 
         /// At some moment of the motion, moving as it does then
-        void place(double x, double z, double way, double moment);
+        void place(double x, double z, double way, double moment, bool moving = true);
         void steer(double way) { m_way = way; }
-        void step(const FollowNetwork &network);
+        void step(const Knowledge &knows);
+        std::vector<double> *listens{nullptr}; ///< Gets what the neurons say, leg after leg, if it is there
         void push(Vec3 speed);
         void gravity(double much) { m_rig.gravity = GRAVITY * much; } ///< 1 is as it is here
         /// The ground is like this from now on. A little of it around 0, 0 is level, to start from.
@@ -54,7 +92,13 @@ namespace voxigen
         Vec3 at() const;
         bool stands() const { return !m_legs.empty(); } ///< On anything that could balance it
         double scale() const { return m_scale; } ///< Of a voxel
-        double fast() const { return m_go; }
+        double fast() const { return std::hypot(m_go, m_side); }
+        double turns() const { return m_turn; } ///< In radians a second
+        void sways(double much, double dizzy, uint32_t seed); ///< The ground tips about, and it feels up where it is not, from now on. Both from 0 to 1.
+        void grip(double much) { m_rig.grip = 0.9 * much; }
+        double unsteady() const { return m_unsteady; }
+        double hurts() const; ///< How far its joints are out of where they are comfortable, from 0 to 1
+        double heeds() const { return m_heeds; } ///< How much it goes along with a push now, from 0 to 1
         /// As the puppet's own pieces would be, in the middle of their box, so that it can be drawn there
         std::vector<Rig::Pose> drawn(double half, double low) const;
         Puppet::Floor floor() const; ///< The ground around it, as drawn() turns it, in squares
@@ -89,6 +133,20 @@ namespace voxigen
         std::vector<double> m_matters, m_stiff;
         Quat m_facing;
         double m_scale, m_seconds, m_go, m_time{0}, m_way{0}, m_effort{0};
+        double m_side, m_turn;
+        // What a push started: where it runs from it, how far that turns it, and a beat to step to
+        Vec3 m_run;
+        double m_veer{0}, m_heeds{0}, m_beat{0}, m_held{0};
+        int m_head{0};
+        double m_clock{0}, m_sways{0}, m_dizzy{0}, m_unsteady{0};
+        std::array<double, 4> m_waves{};
+        bool m_catches{false};
+        // How far a joint bends: swing, lean away from the middle, and twist, in radians. Comfortable first, then possible.
+        struct Range { std::array<double, 6> easy, most; bool known{false}; };
+        std::vector<Range> m_ranges;
+        std::vector<double> m_sides;
+        std::vector<int> m_arms;
+        Quat within(int part, Quat bend) const; ///< As close to that as the joint goes
         bool m_loops, m_free, m_fallen{false};
         Motion::Practice m_practice;
         int m_chest{0};
@@ -99,22 +157,46 @@ namespace voxigen
     {
     public:
         explicit Teacher(std::vector<float> from = {}, int pairs = PAIRS);
+        /// Teaches the topmost network. Those below change as loose says: 0 not at all, 1 as if they were all there is.
+        /// It grows up to most neurons when it gets no further.
+        Teacher(Knowledge knows, double loose, int most, double level);
+        const Knowledge &knows() const { return m_knows; } ///< In the shape it has now. Its numbers are numbers().
+        Knowledge now() const { Knowledge k = m_knows; k.numbers(m_mean); return k; }
+        void ranked(std::vector<int> all) { m_ranked = std::move(all); } ///< Neurons below, the ones that matter most first
+        int grown() const { return m_grown; } ///< How often it changed its shape
+        /// Puts a new network on top, linked to the neurons below that do the most where it practises
+        static Knowledge onTop(Knowledge below, const std::string &name, int neurons, Follower &body, std::vector<int> *ranked = nullptr);
         static constexpr int PAIRS = 16; ///< Tries in a round, two and two: one a step to one side, one as far to the other
         static constexpr int LONG = 540; ///< The longest try, in sixtieths of a second
         /// The numbers of one try of this round
         std::vector<float> attempt(int which) const;
+        /// What a try meets. The two of a pair meet the same, so that nothing but the change between them counts.
+        uint32_t meets(int which) const { return m_round * static_cast<uint32_t>(m_pairs) + static_cast<uint32_t>(which / 2); }
         /// How a try goes, from 0 to 1. Rounds differ, but all tries in one meet the same.
-        static double live(Follower &body, const std::vector<float> &numbers, uint32_t round, double level, double *lasted = nullptr);
+        static double live(Follower &body, const Knowledge &knows, uint32_t round, double level, double *lasted = nullptr);
+        static double live(Follower &body, const std::vector<float> &numbers, uint32_t round, double level, double *lasted = nullptr) { return live(body, Knowledge{FollowNetwork::from(numbers)}, round, level, lasted); }
         /// The scores of all tries in this round, and how much of the time they stayed up. Goes on to the next round.
         void learn(const std::vector<float> &scores, double lasted);
         /// Is as far as another teacher is, to make tries for it
-        void become(std::vector<float> numbers, uint32_t round, double level) { m_mean = std::move(numbers), m_mean.resize(FollowNetwork::ALL), m_round = round, m_level = level; }
+        void become(std::vector<float> numbers, uint32_t round, double level) { m_mean = std::move(numbers), m_mean.resize(m_scale.size()), m_round = round, m_level = level; }
         const std::vector<float> &numbers() const { return m_mean; }
         uint32_t round() const { return m_round; }
         double level() const { return m_level; } ///< How hard it is now: from 0, held upright, by 1, alone, to 2, shoved about
 
     private:
         std::vector<float> m_mean, m_fast, m_wild;
+        std::vector<float> m_scale; // How far each number is changed
+        Knowledge m_knows;
+        int m_most{0}, m_grown{0};
+        double m_best{-1}, m_usual{-1};
+        uint32_t m_since{0};
+        std::vector<int> m_ranked;
+        double m_loose{1};
+        float m_fresh{-1};
+        bool m_apart{false};
+        static double prepare(Follower &body, uint32_t round, int life, double level, std::mt19937 &random);
+        void shape();
+        void grow();
         std::vector<float> noise(int pair) const;
         int m_pairs;
         bool m_new; // It starts from nothing

@@ -394,3 +394,59 @@ TEST(Motion, KeepsWhereItIsPractised)
     EXPECT_EQ(again.practice.shoves, 0);
     EXPECT_THROW(Motion::read("motion Mine\nfree\npractice sideways"), Motion::Wrong);
 }
+
+TEST(FollowTest, ANewNetworkOnTopChangesNothingUntilItLearns)
+{
+    const Motion side = Motion::read("motion Aside\nseconds 0.95\nloop\nside 60\nbone thigh.r lean 6 9 270\nbone thigh.r swing 9 8 0\nbone shin.r swing -18 15 180\nbone thigh.l lean -6 9 90\nbone thigh.l swing 9 8 180\nbone shin.l swing -18 15 0\npractice flat rubble 40 gravity 70 to 140 shoves 100 yield 50 urge 20 match 30 grip 60 sway 40 dizzy 20");
+    Follower body{Puppet::person(3), side};
+    std::vector<int> ranked;
+    const Knowledge below{FollowNetwork::learned()}, knows = Teacher::onTop(below, "aside", 6, body, &ranked);
+    ASSERT_EQ(knows.skills.size(), 1u);
+    EXPECT_EQ(static_cast<int>(knows.skills[0].links.size()), Skill::LINKS);
+    EXPECT_EQ(static_cast<int>(ranked.size()), below.neurons());
+    std::array<double, FollowNetwork::SENSES> feels{};
+    feels[0] = 0.4, feels[7] = -0.3;
+    std::array<double, Skill::MORE> more{};
+    more[2] = 1;
+    const auto a = below.think(feels, more), b = knows.think(feels, more);
+    for (size_t i = 0; i < a.size(); ++i) EXPECT_NEAR(a[i], b[i], 1e-9);
+
+    // It fits in the words of the motion, and comes back
+    Motion told = side;
+    knows.write(told);
+    const Motion again = Motion::read(told.write());
+    EXPECT_EQ(again.practice, side.practice);
+    const auto back = Knowledge::read(again);
+    ASSERT_TRUE(back);
+    EXPECT_EQ(back->skills[0].links, knows.skills[0].links);
+    EXPECT_EQ(back->numbers().size(), knows.numbers().size());
+    Motion broken = told;
+    broken.skills[0].pop_back();
+    EXPECT_FALSE(Knowledge::read(broken));
+
+    // Growing keeps what it can do, and those below that should stay do
+    Teacher teacher{knows, 0, 12, 0.5};
+    teacher.ranked(ranked);
+    const std::vector<float> none(2 * Teacher::PAIRS, 0.5f);
+    for (int i = 0; i < 80; ++i) teacher.learn(none, 0.5);
+    EXPECT_GE(teacher.grown(), 1);
+    EXPECT_GT(teacher.knows().skills[0].neurons, 6);
+    const std::vector<float> tried = teacher.attempt(3), first = below.numbers();
+    ASSERT_EQ(tried.size(), teacher.numbers().size());
+    for (size_t i = 0; i < first.size(); ++i) EXPECT_EQ(tried[i], first[i]);
+}
+
+TEST(FollowTest, GoesAlongWithAPushOrDoesNot)
+{
+    Motion stand = Motion::read("motion Stand\nseconds 2\nloop\nbone chest swing 0 1 0\npractice flat 50 gravity 100 shoves 100");
+    Follower resists{Puppet::person(3), stand};
+    stand.practice.yield = 100;
+    Follower gives{Puppet::person(3), stand};
+    resists.push({6, 0, 0}), gives.push({6, 0, 0});
+    EXPECT_EQ(resists.heeds(), 0);
+    EXPECT_GT(gives.heeds(), 0.5);
+    EXPECT_LT(gives.hurts(), 0.2); // Standing is comfortable
+    const Knowledge knows{FollowNetwork::learned()};
+    for (int i = 0; i < 400 && !gives.fallen(); ++i) gives.step(knows);
+    if (!gives.fallen()) { EXPECT_LT(gives.heeds(), 0.1); }
+}

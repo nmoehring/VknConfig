@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <sstream>
 
 #include "include/VoxFollowNetwork.hpp"
 #include "include/VoxTurns.hpp"
@@ -34,7 +35,20 @@ namespace voxigen
             return at == LIKE.end() ? nullptr : &*at;
         }
 
+        // Which way joints like ours go, in degrees: swing from and to, lean outwards from and to, twist from and to
+        struct Bends { const char *name; std::array<double, 6> easy, most; };
+        constexpr std::array<Bends, 9> BENDS{{{"belly", {-25, 8, -12, 12, -15, 15}, {-50, 20, -30, 30, -35, 35}}, {"chest", {-25, 8, -12, 12, -20, 20}, {-50, 20, -30, 30, -40, 40}},
+                                              {"head", {-30, 25, -20, 20, -45, 45}, {-55, 50, -40, 40, -80, 80}},
+                                              {"thigh", {-22, 60, -10, 24, -20, 25}, {-35, 125, -28, 48, -40, 45}}, {"shin", {-85, 2, -5, 5, -8, 8}, {-150, 6, -12, 12, -25, 25}},
+                                              {"foot", {-32, 20, -12, 12, -12, 12}, {-55, 35, -28, 28, -30, 30}}, {"toes", {-10, 40, -10, 10, -10, 10}, {-35, 75, -20, 20, -20, 20}},
+                                              {"upperarm", {-45, 100, -15, 90, -50, 50}, {-65, 185, -45, 180, -95, 95}}, {"forearm", {-4, 130, -20, 20, -80, 80}, {-10, 155, -35, 35, -100, 100}}}};
+
         struct Habit { double first, wide; };
+        constexpr std::array<Habit, 4> UNSTEADY{{
+            {0.7, 0.5},     // How far the arms go out when it is unsteady
+            {0.15, 0.3},    // How much the knees bend then
+            {0.4, 0.4},     // How soon someone who stands takes a step to catch it
+            {0.3, 0.4}}};   // How much more the arm goes up that is away from where it falls
         constexpr std::array<Habit, FollowNetwork::HABITS> HABIT{{
             {0.45, 0.4},  // 0 A leg in the air goes further, the faster the body does than it should
             {0.7, 0.5},   // 1 And sideways
@@ -76,19 +90,30 @@ namespace voxigen
     // Ninety signs that mean nothing to a recipe, finer close to nothing, where most of them are
     static constexpr char FIRST = '%';
     static constexpr int SIGNS = 89;
+    static std::string letters(const std::vector<float> &all);
     std::string FollowNetwork::write() const
     {
+        return letters(this->numbers());
+    }
+    static std::string letters(const std::vector<float> &all)
+    {
         std::string out;
-        for (float v : this->numbers())
+        for (float v : all)
         {
             const double s = std::sqrt(std::min(1.0, std::abs(v) / WIDEST)) * (v < 0 ? -1 : 1);
             out += static_cast<char>(FIRST + std::lround((s + 1) / 2 * (SIGNS - 1)));
         }
         return out;
     }
+    static std::optional<std::vector<float>> unlettered(const std::string &letters);
     std::optional<FollowNetwork> FollowNetwork::read(const std::string &letters)
     {
-        if (letters.size() != static_cast<size_t>(ALL)) return std::nullopt;
+        const auto all = unlettered(letters);
+        if (!all || all->size() != static_cast<size_t>(ALL)) return std::nullopt;
+        return from(*all);
+    }
+    static std::optional<std::vector<float>> unlettered(const std::string &letters)
+    {
         std::vector<float> all;
         for (char c : letters)
         {
@@ -96,7 +121,102 @@ namespace voxigen
             const double s = 2.0 * (c - FIRST) / (SIGNS - 1) - 1;
             all.push_back(static_cast<float>(s * std::abs(s) * WIDEST));
         }
-        return from(all);
+        return all;
+    }
+
+    std::string Skill::write() const
+    {
+        std::string out = name + " " + std::to_string(neurons) + " links";
+        for (int l : links) out += " " + std::to_string(l);
+        return out + " " + letters(weights);
+    }
+    std::optional<Skill> Skill::read(const std::string &words)
+    {
+        std::istringstream in{words};
+        std::vector<std::string> w;
+        for (std::string one; in >> one;) w.push_back(one);
+        if (w.size() < 4 || w[2] != "links" || w.size() > 4 + static_cast<size_t>(LINKS)) return std::nullopt;
+        Skill s;
+        s.name = w[0];
+        const auto count = [](const std::string &t) { return t.size() < 4 && !t.empty() && std::all_of(t.begin(), t.end(), [](char c) { return c >= '0' && c <= '9'; }) ? std::stoi(t) : -1; };
+        s.neurons = count(w[1]);
+        if (s.neurons < 1 || s.neurons > MOST) return std::nullopt;
+        for (size_t i = 3; i + 1 < w.size(); ++i) if (s.links.push_back(count(w[i])); s.links.back() < 0) return std::nullopt;
+        const auto all = unlettered(w.back());
+        if (!all || static_cast<int>(all->size()) != s.size()) return std::nullopt;
+        s.weights = *all;
+        return s;
+    }
+
+    std::vector<float> Knowledge::numbers() const
+    {
+        std::vector<float> out = first.numbers();
+        for (const Skill &s : skills) out.insert(out.end(), s.weights.begin(), s.weights.end());
+        return out;
+    }
+    void Knowledge::numbers(const std::vector<float> &all)
+    {
+        first = FollowNetwork::from(all);
+        size_t at = FollowNetwork::ALL;
+        for (Skill &s : skills)
+        {
+            s.weights.assign(static_cast<size_t>(s.size()), 0);
+            for (float &w : s.weights) { if (at < all.size()) w = all[at]; ++at; }
+        }
+    }
+    void Knowledge::write(Motion &into) const
+    {
+        into.learned = first.write(), into.skills.clear();
+        for (const Skill &s : skills) into.skills.push_back(s.write());
+    }
+    std::optional<Knowledge> Knowledge::read(const Motion &motion)
+    {
+        if (motion.learned.empty()) return std::nullopt;
+        const auto first = FollowNetwork::read(motion.learned);
+        if (!first) return std::nullopt;
+        Knowledge out{*first};
+        for (const std::string &words : motion.skills)
+        {
+            auto s = Skill::read(words);
+            if (!s || std::any_of(s->links.begin(), s->links.end(), [&](int l) { return l >= out.neurons(); })) return std::nullopt;
+            out.skills.push_back(std::move(*s));
+        }
+        return out;
+    }
+    int Knowledge::neurons() const
+    {
+        int n = FollowNetwork::NEURONS;
+        for (const Skill &s : skills) n += s.neurons;
+        return n;
+    }
+    Knowledge::Out Knowledge::think(const std::array<double, FollowNetwork::SENSES> &senses, const std::array<double, Skill::MORE> &more, std::vector<double> *inside) const
+    {
+        std::array<double, FollowNetwork::NEURONS + MOST * Skill::MOST> said{};
+        std::array<double, FollowNetwork::NEURONS> own;
+        Out out = first.think(senses, &own);
+        std::copy(own.begin(), own.end(), said.begin());
+        size_t many = own.size();
+        for (const Skill &s : skills)
+        {
+            const float *w = s.weights.data();
+            const size_t start = many;
+            for (int n = 0; n < s.neurons; ++n)
+            {
+                double sum = *w++;
+                for (double v : senses) sum += *w++ * v;
+                for (double v : more) sum += *w++ * v;
+                for (int l : s.links) sum += *w++ * said[static_cast<size_t>(l)];
+                said[many++] = std::tanh(sum);
+            }
+            for (double &o : out)
+            {
+                double sum = *w++;
+                for (size_t n = start; n < many; ++n) sum += *w++ * said[n];
+                o += std::tanh(sum);
+            }
+        }
+        if (inside) inside->insert(inside->end(), said.begin(), said.begin() + static_cast<std::ptrdiff_t>(many));
+        return out;
     }
 
     const FollowNetwork &FollowNetwork::learned()
@@ -106,7 +226,7 @@ namespace voxigen
     }
 
     Follower::Follower(const Puppet &puppet, const Motion &motion, std::function<double(double, double)> ground)
-        : m_facing(puppet.m_facing), m_scale(TALL / puppet.m_height), m_seconds(motion.seconds), m_go(motion.go / 100 * TALL), m_loops(motion.loops), m_free(motion.free), m_practice(motion.practice)
+        : m_facing(puppet.m_facing), m_scale(TALL / puppet.m_height), m_seconds(motion.seconds), m_go(motion.go / 100 * TALL), m_side(motion.side / 100 * TALL), m_turn(motion.turns * DEGREE), m_loops(motion.loops), m_free(motion.free), m_practice(motion.practice)
     {
         const size_t many = puppet.m_pieces.size();
         m_rig.gravity = GRAVITY;
@@ -147,14 +267,20 @@ namespace voxigen
             below[p] += 1 / m_rig.parts[p].lighter;
             if (p) below[static_cast<size_t>(m_partOf[static_cast<size_t>(puppet.m_above[static_cast<size_t>(m_pieceOf[p])])])] += below[p];
         }
-        m_matters.assign(many, 0.4);
+        m_matters.assign(many, 0.4), m_ranges.assign(many, {}), m_sides.assign(many, 1);
         for (size_t p = 0; p < many; ++p)
         {
             const auto piece = static_cast<size_t>(m_pieceOf[p]);
+            if (plain(names[piece]) == "head") m_head = static_cast<int>(p);
             if (names[piece] == "chest" || (names[piece] == "belly" && m_chest == 0)) m_chest = static_cast<int>(p);
             if (finger(names[piece]) || plain(names[piece]) == "toes" || plain(names[piece]) == "hand") m_matters[p] = 0.1;
             else if (limb(names[piece]) || p == 0) m_matters[p] = 1;
             if (p == 0) continue;
+            m_sides[p] = names[piece].size() > 2 && names[piece].ends_with(".l") ? -1 : 1;
+            if (ours)
+                for (const Bends &b : BENDS)
+                    if (plain(names[piece]) == b.name)
+                        for (size_t a = 0; a < 6; ++a) m_ranges[p].easy[a] = b.easy[a] * DEGREE, m_ranges[p].most[a] = b.most[a] * DEGREE, m_ranges[p].known = true;
             const double heavy = below[p] / m_rig.mass();
             const Like *l = like(names[piece]);
             Rig::Joint &j = m_rig.joints[p];
@@ -210,7 +336,11 @@ namespace voxigen
             const int last = leg.foot >= 0 ? leg.foot : leg.shin >= 0 ? leg.shin : leg.thigh;
             double lowest = 1e9;
             for (const Moment &m : m_moments) lowest = std::min({lowest, low(static_cast<size_t>(last), m), leg.toes >= 0 ? low(static_cast<size_t>(leg.toes), m) : 1e9});
-            if (lowest > 0.06 * TALL) continue;
+            if (lowest > 0.06 * TALL)
+            {
+                if (kind == "upperarm") m_arms.push_back(static_cast<int>(p));
+                continue;
+            }
             for (int part : {last, leg.toes})
             {
                 if (part < 0) continue;
@@ -291,11 +421,11 @@ namespace voxigen
         return m_moments[static_cast<size_t>(std::lround(u * last))];
     }
 
-    void Follower::place(double x, double z, double way, double when)
+    void Follower::place(double x, double z, double way, double when, bool moving)
     {
-        m_way = way, m_time = when * m_seconds, m_fallen = false, m_effort = 0;
+        m_way = way, m_time = when * m_seconds, m_fallen = false, m_effort = 0, m_run = {}, m_veer = m_heeds = m_beat = m_held = 0, m_clock = m_unsteady = 0, m_catches = false, m_rig.drift = {};
         const Moment &now = this->moment(m_time), &next = this->moment(m_time + 2 * FRAME);
-        const bool moves = m_loops || m_time + 2 * FRAME <= m_seconds;
+        const bool moves = moving && (m_loops || m_time + 2 * FRAME <= m_seconds);
         const Quat facing = about(Y, -way);
         const Vec3 middle{x - turned(facing, now.at[0]).x, m_rig.ground(x, z), z - turned(facing, now.at[0]).z};
         for (size_t p = 0; p < m_rig.parts.size(); ++p)
@@ -304,7 +434,7 @@ namespace voxigen
             part.at = part.oldAt = middle + turned(facing, now.at[p]);
             // Pieces are turned from how they lie in their tree, which faces its own way
             part.turn = part.oldTurn = straight(facing * now.turns[p] * back(m_facing));
-            part.speed = moves ? turned(facing, (next.at[p] - now.at[p]) * (1 / (2 * FRAME)) + Vec3{m_go, 0, 0}) : Vec3{};
+            part.speed = moves ? turned(facing, (next.at[p] - now.at[p]) * (1 / (2 * FRAME)) + Vec3{m_go, 0, m_side}) : Vec3{};
             part.spin = moves ? turned(facing, asVector(next.turns[p] * back(now.turns[p])) * (1 / (2 * FRAME))) : Vec3{};
         }
         for (auto *corners : {&m_rig.feet, &m_rig.rest})
@@ -312,7 +442,17 @@ namespace voxigen
         for (size_t l = 0; l < m_legs.size(); ++l) m_legs[l].press = now.down[l] ? 1.0 / static_cast<double>(m_legs.size()) : 0;
     }
 
-    void Follower::push(Vec3 speed) { m_rig.push(m_chest, speed, 0); }
+    void Follower::push(Vec3 speed)
+    {
+        m_rig.push(m_chest, speed, 0);
+        const double much = std::hypot(speed.x, speed.z), yield = m_practice.yield / 100.0;
+        if (yield <= 0 || much < 1) return;
+        // Where it leads is where it wants to be now, more or less, and it only comes back to what it did little by little
+        const double hard = std::min(1.5, much / 8), run = yield * hard * (3 + 9 * m_practice.urge / 100.0);
+        m_run = m_run + Vec3{speed.x, 0, speed.z} * (run / much);
+        m_heeds = std::min(1.0, std::max(m_heeds, yield * hard)), m_held = 0.7;
+        if (yield > 0.5) m_veer = wrapped(std::atan2(m_run.z, m_run.x) - m_way) * std::min(1.0, (yield - 0.5) * 2 * hard);
+    }
     Vec3 Follower::at() const { return m_rig.parts[0].at; }
     double Follower::way() const
     {
@@ -351,17 +491,48 @@ namespace voxigen
         return out;
     }
 
-    void Follower::step(const FollowNetwork &network)
+    void Follower::step(const Knowledge &knows)
     {
+        const FollowNetwork &network = knows.first;
+        if (listens) listens->clear();
+        const double towards = m_way + m_veer;
         const Moment &want = this->moment(m_time), &soon = this->moment(m_time + 0.12), &aims = this->moment(m_time + LEAD); // Muscles take a moment
-        const auto habit = [&](size_t i) { return HABIT[i].first + HABIT[i].wide * network.habits[i]; };
-        const Quat facing = about(Y, -m_way), home = back(facing);
+        std::array<double, FollowNetwork::HABITS> habits;
+        for (size_t i = 0; i < habits.size(); ++i)
+        {
+            double moved = network.habits[i];
+            for (const Skill &s : knows.skills) moved += s.habits()[i];
+            habits[i] = HABIT[i].first + HABIT[i].wide * moved;
+        }
+        std::array<double, 4> unsteadily{};
+        if (!knows.skills.empty())
+            for (size_t i = 0; i < 4; ++i)
+            {
+                double moved = 0;
+                for (const Skill &s : knows.skills) moved += s.habits()[FollowNetwork::HABITS + i];
+                unsteadily[i] = std::max(0.0, UNSTEADY[i].first + UNSTEADY[i].wide * moved);
+            }
+        m_clock += FRAME;
+        if (m_sways > 0) // On a deck that tips, what pulls down pulls to the side as well
+        {
+            const double a = 0.24 * m_sways * (0.7 * std::sin(m_clock * 2.1 + m_waves[0]) + 0.3 * std::sin(m_clock * 1.3 + m_waves[1])), b = 0.24 * m_sways * (0.7 * std::sin(m_clock * 1.7 + m_waves[2]) + 0.3 * std::sin(m_clock * 2.6 + m_waves[3]));
+            const double begins = std::min(1.0, m_clock);
+            m_rig.drift = Vec3{std::sin(a), 0, std::sin(b)} * (m_rig.gravity * begins);
+        }
+        // Dizzy: what it takes for upright is not, and turns slowly
+        const Quat skewed = m_dizzy > 0 ? about(X, 0.2 * m_dizzy * std::sin(m_clock * 1.9 + m_waves[1])) * about(Z, 0.2 * m_dizzy * std::sin(m_clock * 1.4 + m_waves[3])) : Quat{};
+        const auto habit = [&](size_t i) { return habits[i]; };
+        const Quat facing = about(Y, -towards), home = back(facing);
         const auto turnOf = [&](int p) { return straight(m_rig.parts[static_cast<size_t>(p)].turn * m_facing); }; // As the motion counts them
-        const auto wanted = [&](int p) { return facing * aims.turns[static_cast<size_t>(p)]; };
+        const auto wanted = [&](int p) { return skewed * facing * aims.turns[static_cast<size_t>(p)]; };
 
         const Vec3 middle = m_rig.center(), speed = turned(home, m_rig.speed()), spin = turned(home, m_rig.parts[static_cast<size_t>(m_chest)].spin);
-        const Vec3 up = turned(home, turned(turnOf(m_chest), Y)) - want.up, hipsUp = turned(home, turned(turnOf(0), Y)) - turned(want.turns[0], Y);
-        const double heading = wrapped(m_way - this->way()), fast = speed.x - m_go;
+        const Vec3 up = turned(home, turned(back(skewed) * turnOf(m_chest), Y)) - want.up, hipsUp = turned(home, turned(back(skewed) * turnOf(0), Y)) - turned(want.turns[0], Y);
+        const Vec3 run = turned(home, m_run);
+        const double pace_ = this->fast();
+        const double goes = m_go * (1 - 0.6 * m_heeds) + run.x, sides = m_side * (1 - 0.6 * m_heeds) + run.z, urge = m_practice.urge / 100.0;
+        const double heading = wrapped(towards - this->way()), fast = speed.x - goes, aside = speed.z - sides;
+        bool runs = length(m_run) > 2.5; // Then it needs to step, whatever the motion does
         const double ground = m_rig.ground(m_rig.parts[0].at.x, m_rig.parts[0].at.z), tall = m_rig.parts[0].at.y - ground - want.hips;
         const double sway = std::sqrt(std::max(4.0, middle.y - ground) / m_rig.gravity), legLong = TALL;
         const double u = m_time / m_seconds, phase = m_loops ? 2 * PI * u : PI * std::min(1.0, u);
@@ -374,7 +545,7 @@ namespace voxigen
             hips.spin = hips.spin + (off * 160 - hips.spin * 18) * (help * FRAME);
             Rig::Part &chest = m_rig.parts[static_cast<size_t>(m_chest)];
             chest.spin = chest.spin + (asVector(wanted(m_chest) * back(turnOf(m_chest))) * 160 - chest.spin * 18) * (help * FRAME);
-            const Vec3 by = turned(facing, Vec3{-fast, 0, -speed.z}) * (help * 4 * FRAME) + Vec3{0, std::clamp(-tall * 30, 0.0, 60.0) * help * FRAME, 0};
+            const Vec3 by = turned(facing, Vec3{-fast, 0, -aside}) * (help * 4 * FRAME) + Vec3{0, std::clamp(-tall * 30, 0.0, 60.0) * help * FRAME, 0};
             for (Rig::Part &p : m_rig.parts) p.speed = p.speed + by;
         }
 
@@ -386,7 +557,7 @@ namespace voxigen
             j.aim = m_facing * back(aims.turns[a]) * aims.turns[p] * back(m_facing);
         }
         // From how it is counted to how the pieces lie, which is the same but for where the model faces
-        const auto aim = [&](int p, Quat q) { m_rig.joints[static_cast<size_t>(p)].aim = straight(m_facing * q * back(m_facing)); };
+        const auto aim = [&](int p, Quat q) { m_rig.joints[static_cast<size_t>(p)].aim = straight(m_facing * this->within(p, q) * back(m_facing)); };
         const auto relative = [&](int p) { return back(aims.turns[static_cast<size_t>(m_rig.joints[static_cast<size_t>(p)].above)]) * aims.turns[static_cast<size_t>(p)]; };
 
         const size_t legs = m_legs.size();
@@ -396,6 +567,28 @@ namespace voxigen
             const Leg &leg = m_legs[l];
             const int last = leg.foot >= 0 ? leg.foot : leg.shin >= 0 ? leg.shin : leg.thigh;
             feet[l] = turned(home, m_rig.parts[static_cast<size_t>(last)].at - middle);
+        }
+        Vec3 tips; // Where it is about to fall, as seen from between its feet
+        if (!knows.skills.empty() && legs)
+        {
+            Vec3 between, should;
+            for (size_t l = 0; l < legs; ++l) between = between + feet[l] * (1 / static_cast<double>(legs)), should = should + want.feet[l] * (1 / static_cast<double>(legs));
+            tips = Vec3{(should.x - between.x) * (pace_ > 1 ? 0 : 1) + fast * sway, 0, (should.z - between.z) * (pace_ > 1 ? 0 : 1) + aside * sway};
+            const double off = std::clamp((length(tips) - 1) / 4, 0.0, 1.0);
+            m_unsteady += (off - m_unsteady) * (off > m_unsteady ? 0.25 : 0.03); // Quickly there, and slowly gone
+            // Someone who stands steps to where they fall, with the foot that is free to go there, until it is over
+            const bool stands = pace_ < 1 && !runs && std::abs(m_turn) < 0.1 && std::all_of(want.down.begin(), want.down.end(), [](auto d) { return d != 0; });
+            if (!stands) m_catches = false;
+            else if (!m_catches && length(tips) > std::max(1.2, 4.5 - 3 * unsteadily[2]))
+            {
+                m_catches = true;
+                // The leg that carries less goes first
+                size_t light = 0;
+                for (size_t l = 1; l < legs; ++l) if (m_legs[l].press < m_legs[light].press) light = l;
+                m_beat = (m_legs[light].side > 0) != (m_legs[light].front > 0) ? 0.4 - PI : 0.4;
+            }
+            else if (m_catches && length(tips) < 0.9 && m_unsteady < 0.3) m_catches = false;
+            runs = runs || m_catches;
         }
         double leanX = 0, leanZ = 0, tempo = 1;
         m_effort = 0;
@@ -410,19 +603,30 @@ namespace voxigen
                 if (k != l) others = others + feet[k], othersWant = othersWant + want.feet[k], othersPress += m_legs[k].press, othersDown += want.down[k];
             const double n = std::max<double>(1, static_cast<double>(legs) - 1);
             // Without a motion there is only a beat. One side has it when the other does not, and front legs when hind ones do not.
-            const bool finds = m_free && m_go != 0;
-            const double beat = finds && (leg.side > 0) != (leg.front > 0) ? phase + PI : phase, bold = m_free ? 1.8 : 1;
+            const bool finds = (m_free && (this->fast() > 0 || std::abs(m_turn) > 0.1)) || runs;
+            const double own = runs ? m_beat : phase, beat = finds && (leg.side > 0) != (leg.front > 0) ? own + PI : own, bold = m_free ? 1.8 : 1;
             const bool down = finds ? std::sin(beat) < 0.35 : want.down[l] != 0, downSoon = finds ? std::sin(beat + 0.12 / m_seconds * 2 * PI) < 0.35 : soon.down[l] != 0;
             const Vec3 off = feet[l] - want.feet[l], offOthers = (others - othersWant) * (1 / n);
-            std::array<double, 8> fix = network.think({up.x * 3, up.z * s * 3, hipsUp.x * 3, hipsUp.z * s * 3, spin.x * s / 3, spin.y * s / 3, spin.z / 3, fast / 10, speed.z * s / 8,
+            const std::array<double, FollowNetwork::SENSES> feels{up.x * 3, up.z * s * 3, hipsUp.x * 3, hipsUp.z * s * 3, spin.x * s / 3, spin.y * s / 3, spin.z / 3, fast / 10, aside * s / 8,
                                                              off.x / 4, off.z * s / 4, offOthers.x / 4, offOthers.z * s / 4, leg.press * 2 - 0.5, othersPress * 2 - 0.5,
                                                              down ? 1.0 : 0.0, downSoon ? 1.0 : 0.0, othersDown / n, std::sin(beat), std::cos(beat), std::sin(2 * beat), heading * 2 * s, tall / 3,
-                                                             leg.front, speed.x / 15, s});
+                                                             leg.front, speed.x / 15, s};
+            std::array<double, Skill::MORE> more{};
+            if (!knows.skills.empty())
+            {
+                // It sees how high the ground is where this foot might go: under it, and one, two and three short steps ahead of where it is going
+                const Vec3 foot = m_rig.parts[static_cast<size_t>(leg.foot >= 0 ? leg.foot : leg.thigh)].at;
+                const double pace = std::hypot(goes, sides), ax = pace > 1 ? goes / pace : 1, az = pace > 1 ? sides / pace : 0;
+                const Vec3 along = turned(facing, Vec3{ax, 0, az});
+                for (size_t k = 0; k < 4; ++k) more[k] = std::clamp((m_rig.ground(foot.x + along.x * 3.2 * static_cast<double>(k), foot.z + along.z * 3.2 * static_cast<double>(k)) - ground) / 2, -2.0, 2.0);
+                more[4] = goes / 15, more[5] = sides * s / 10, more[6] = std::clamp(m_turn, -3.0, 3.0) * s, more[7] = m_heeds, more[8] = urge;
+            }
+            std::array<double, 8> fix = knows.think(feels, more, listens);
             for (double &f : fix) f *= bold;
             for (double f : fix) m_effort += std::abs(f) / (8.0 * static_cast<double>(legs));
             // A foot that brushes the ground on its way ahead goes on, as long as there is another to stand on
             const bool brushes = leg.press > 0.06 && !down && !downSoon && othersPress > 0.3, carries = leg.press > 0.06 && !brushes;
-            const double catchX = fast * sway, catchZ = speed.z * sway;
+            const double catchX = fast * sway, catchZ = aside * sway;
 
             const int above = m_rig.joints[static_cast<size_t>(leg.thigh)].above;
             const Quat over = turnOf(above), rel = relative(leg.thigh);
@@ -452,7 +656,7 @@ namespace voxigen
             {
                 stiffly(leg.shin, carries ? habit(15) : habit(14));
                 // Knees and elbows only bend one way, which is about the axis that the motion bends them about
-                const double more = 0.5 * fix[3] + loose * 0.3 + (carries ? 0 : habit(8)) + (brushes ? 0.35 : 0);
+                const double more = 0.5 * fix[3] + loose * 0.3 + (carries ? 0 : habit(8)) + (brushes ? 0.35 : 0) + 0.6 * unsteadily[1] * m_unsteady;
                 aim(leg.shin, relative(leg.shin) * about(Z, (leg.front > 0 ? 1 : -1) * more));
             }
             if (leg.foot >= 0)
@@ -471,12 +675,33 @@ namespace voxigen
         if (m_chest && legs)
         {
             const int above = m_rig.joints[static_cast<size_t>(m_chest)].above;
-            const Quat over = turnOf(above), lean = facing * about(X, 0.3 * leanZ) * about(Z, 0.4 * leanX + habit(7) * fast / 20) * home;
+            const Quat over = turnOf(above), 
+                // Whoever is in a hurry falls to where they want to be: the head leads, and to turn, a shoulder does
+                       lean = facing * about(Y, -0.6 * urge * std::clamp(heading, -1.0, 1.0)) * about(X, 0.3 * leanZ - 0.55 * urge * std::clamp(aside / 12, -1.0, 1.0)) * about(Z, 0.4 * leanX + habit(7) * fast / 20 + 0.55 * urge * std::clamp(fast / 12, -1.0, 1.0)) * home;
             aim(m_chest, blend(relative(m_chest), back(over) * lean * wanted(m_chest), std::clamp(habit(6), 0.0, 1.0)));
+            if (m_head && urge > 0)
+            {
+                const Quat neck = turnOf(m_rig.joints[static_cast<size_t>(m_head)].above), to = facing * about(Y, -0.8 * urge * std::clamp(heading, -1.2, 1.2)) * about(X, -0.4 * urge * std::clamp(aside / 12, -1.0, 1.0)) * about(Z, 0.4 * urge * std::clamp(fast / 12, -1.0, 1.0)) * home;
+                aim(m_head, blend(relative(m_head), back(neck) * to * wanted(m_head), 0.7));
+            }
         }
 
+        if (m_unsteady > 0.02) // Spread out, it is harder to tip over
+            for (int arm : m_arms)
+            {
+                const double s = m_sides[static_cast<size_t>(arm)], out = m_unsteady * (1.1 * unsteadily[0] + unsteadily[3] * std::clamp(-tips.z * s / 3, -1.0, 1.0));
+                aim(arm, about(X, -s * std::clamp(out, 0.0, 1.7)) * relative(arm));
+            }
         m_rig.step(FRAME, 10, m_fallen);
         m_time += FRAME * std::clamp(tempo, 0.4, 1.8);
+        m_beat += FRAME * 2 * PI / (length(m_run) > 9 ? 0.7 : 0.9);
+        if (m_held > 0) m_held -= FRAME;
+        else if (m_heeds > 0)
+        {
+            const double keeps = std::exp(-FRAME / 0.9);
+            m_run = m_run * keeps, m_veer *= keeps, m_heeds *= keeps;
+            if (m_heeds < 0.02) m_run = {}, m_veer = m_heeds = 0;
+        }
         const double weight = m_rig.mass() * m_rig.gravity;
         for (Leg &leg : m_legs)
         {
@@ -492,6 +717,52 @@ namespace voxigen
         }
     }
 
+    void Follower::sways(double much, double dizzy, uint32_t seed)
+    {
+        m_sways = much, m_dizzy = dizzy;
+        std::mt19937 random{seed * 97u + 5u};
+        for (double &w : m_waves) w = 2 * PI * static_cast<double>(random() % 1000) / 1000;
+    }
+    static std::array<double, 3> bent(Quat q, double side) // Swing, lean away from the middle, twist
+    {
+        const Vec3 v = asVector(q);
+        return {v.z, -v.x * side, v.y * side};
+    }
+    Quat Follower::within(int part, Quat bend) const
+    {
+        const Range &r = m_ranges[static_cast<size_t>(part)];
+        if (!r.known) return bend;
+        const double side = m_sides[static_cast<size_t>(part)];
+        auto b = bent(bend, side);
+        bool out = false;
+        for (size_t a = 0; a < 3; ++a)
+        {
+            const double v = std::clamp(b[a], r.most[2 * a], r.most[2 * a + 1]);
+            out |= v != b[a], b[a] = v;
+        }
+        if (!out) return bend;
+        const Vec3 v{-b[1] * side, b[2] * side, b[0]};
+        const double angle = length(v);
+        return angle < 1e-9 ? Quat{} : about(v * (1 / angle), angle);
+    }
+    double Follower::hurts() const
+    {
+        double sum = 0;
+        for (size_t p = 1; p < m_ranges.size(); ++p)
+        {
+            const Range &r = m_ranges[p];
+            if (!r.known) continue;
+            const auto above = static_cast<size_t>(m_rig.joints[p].above);
+            const auto b = bent(back(straight(m_rig.parts[above].turn * m_facing)) * straight(m_rig.parts[p].turn * m_facing), m_sides[p]);
+            for (size_t a = 0; a < 3; ++a) // Nothing at the end of what is comfortable, and all of it where the joint ends
+            {
+                const double over = b[a] > r.easy[2 * a + 1] ? (b[a] - r.easy[2 * a + 1]) / (r.most[2 * a + 1] - r.easy[2 * a + 1]) : b[a] < r.easy[2 * a] ? (r.easy[2 * a] - b[a]) / (r.easy[2 * a] - r.most[2 * a]) : 0;
+                sum += std::min(2.0, over * over);
+            }
+        }
+        return std::min(1.0, sum / 4);
+    }
+
     double Follower::off() const
     {
         const Moment &want = this->moment(m_time);
@@ -505,27 +776,143 @@ namespace voxigen
     double Follower::well() const
     {
         const Moment &want = this->moment(m_time);
-        const Vec3 speed = turned(back(about(Y, -m_way)), m_rig.speed());
-        const double wideness = std::max(5.0, 0.35 * m_go), tall = m_rig.parts[0].at.y - m_rig.ground(m_rig.parts[0].at.x, m_rig.parts[0].at.z) - want.hips;
+        const double towards = m_way + m_veer, keeps = 1 - m_heeds; // Whoever goes with a push need not do the motion at the time
+        const Quat home = back(about(Y, -towards));
+        const Vec3 speed = turned(home, m_rig.speed()), run = turned(home, m_run);
+        const double goes = m_go * (1 - 0.6 * m_heeds) + run.x, sides = m_side * (1 - 0.6 * m_heeds) + run.z, pace = std::hypot(goes, sides);
+        const double wideness = std::max(5.0, 0.35 * pace), tall = m_rig.parts[0].at.y - m_rig.ground(m_rig.parts[0].at.x, m_rig.parts[0].at.z) - want.hips;
+        const double faces = near(wrapped(towards - this->way()), 0.4);
         double feet = 0; // Whether the right ones are on the ground
         for (size_t l = 0; l < m_legs.size(); ++l) feet += (m_legs[l].press > 0.05) == (want.down[l] != 0);
         feet = m_legs.empty() ? 1 : feet / static_cast<double>(m_legs.size());
         if (m_free) // It may do it as it likes, as long as it stays up, gets on, and looks where it goes
         {
-            const double gets = std::abs(m_go) < 1 ? near(length(Vec3{speed.x, 0, speed.z}), 4) : std::clamp(speed.x / m_go, -0.5, 1.0) - 0.5 * std::clamp(speed.x / m_go - 1.3, 0.0, 1.0);
-            return 0.3 + 0.42 * gets + 0.05 * near(speed.z, 6) + 0.08 * near(wrapped(m_way - this->way()), 0.5) + 0.06 * near(tall, 3) + 0.12 * near(this->off(), 45) - 0.03 * m_effort;
+            const double along = pace > 1 ? (speed.x * goes + speed.z * sides) / pace : 0, across = pace > 1 ? (speed.z * goes - speed.x * sides) / pace : 0;
+            const double gets = pace < 1 ? near(length(Vec3{speed.x, 0, speed.z}), 4) : std::clamp(along / pace, -0.5, 1.0) - 0.5 * std::clamp(along / pace - 1.3, 0.0, 1.0);
+            return 0.3 + 0.42 * gets + 0.05 * near(across, 6) + 0.08 * near(wrapped(towards - this->way()), 0.5) + 0.06 * near(tall, 3) + 0.12 * near(this->off(), 45) - 0.03 * m_effort;
         }
-        return 0.14 + 0.32 * near(this->off(), 22) + 0.2 * near(speed.x - m_go, wideness) + 0.05 * near(speed.z, 5) + 0.08 * near(wrapped(m_way - this->way()), 0.4) + 0.14 * near(tall, 1.3) + 0.12 * feet - 0.05 * m_effort;
+        const double off = this->off(), turning = std::abs(m_turn) > 0.1 ? 0.12 : 0; // If turning is the point, facing the right way counts for more
+        // To stay up comes first, always: nothing counts once it has fallen. Then to get where it goes, then comfort. How much
+        // it should look like the motion besides is up to whoever teaches it.
+        const double match = m_practice.match / 50.0, share = keeps * std::min(1.0, match), extra = keeps * std::max(0.0, match - 1), rest = 1 - share;
+        const double does = 0.32 * near(off, 22) + 0.12 * feet, stays = 0.3 * near(tall, 3) + 0.14 * near(off, 60);
+        const double gets = 0.2 * near(speed.x - goes, wideness) + 0.05 * near(speed.z - sides, std::max(5.0, 0.35 * std::abs(sides)));
+        return 0.14 + (does * (share + 0.5 * extra) + (0.6 * stays + 0.4 * gets / 0.25 * 0.44) * rest) * (1 - turning) + 0.44 * turning * faces + gets + 0.08 * faces + 0.14 * near(tall, 1.3) - 0.05 * m_effort - 0.12 * this->hurts();
     }
 
     // --- learning
 
+    static constexpr double FRESH = 0.8, PACE = 1;     // How far the numbers of a new network are changed at a time, and how fast they go
+    static constexpr uint32_t PATIENCE = 60;           // Rounds without getting further, before it grows
     Teacher::Teacher(std::vector<float> from, int pairs) : m_mean(std::move(from)), m_pairs(pairs), m_new(m_mean.empty())
     {
         if (m_mean.empty()) m_mean.assign(FollowNetwork::ALL, 0);
         else m_level = 0.8; // It can do something already
         m_mean.resize(FollowNetwork::ALL);
         m_fast.assign(m_mean.size(), 0), m_wild.assign(m_mean.size(), 0);
+        this->shape();
+    }
+    Teacher::Teacher(Knowledge knows, double loose, int most, double level) : m_knows(std::move(knows)), m_pairs(PAIRS), m_new(false), m_level(level), m_most(std::min(most, Skill::MOST)), m_loose(loose), m_apart(true)
+    {
+        m_mean = m_knows.numbers();
+        m_fast.assign(m_mean.size(), 0), m_wild.assign(m_mean.size(), 0);
+        this->shape();
+    }
+    void Teacher::shape()
+    {
+        if (!m_knows.skills.empty()) m_fresh = static_cast<float>(FRESH * std::sqrt(std::min(1.0, 300.0 / m_knows.skills.back().size()))); // The more numbers, the less each changes at a time
+        const float below = m_knows.skills.empty() ? 1.0f : static_cast<float>(m_loose);
+        m_scale.assign(m_mean.size(), below);
+        for (size_t i = FollowNetwork::SIZE; i < static_cast<size_t>(FollowNetwork::ALL); ++i) m_scale[i] = 3 * below; // Rules of thumb count for more
+        if (!m_knows.skills.empty())
+            for (size_t i = m_mean.size() - static_cast<size_t>(m_knows.skills.back().size()); i < m_mean.size(); ++i) m_scale[i] = i + Skill::HABITS >= m_mean.size() ? 3.0f : m_fresh;
+    }
+    // Which neurons below do the most here: how much each changes while it tries, times how far that reaches. One that
+    // always says the same tells the new network nothing, however strong it is.
+    Knowledge Teacher::onTop(Knowledge below, const std::string &name, int neurons, Follower &body, std::vector<int> *ranked)
+    {
+        const auto many = static_cast<size_t>(below.neurons());
+        std::vector<double> sum(many), squares(many), heard, reach(many);
+        size_t times = 0;
+        body.listens = &heard;
+        for (uint32_t k = 0; k < 6; ++k)
+        {
+            const double level = 0.3 + 0.1 * k;
+            std::mt19937 random{k * 77u + 3u};
+            prepare(body, k, 0, level, random);
+            for (int f = 0; f < 150 && !body.fallen(); ++f)
+            {
+                body.steer(body.turns() * f * Follower::FRAME);
+                body.step(below);
+                for (size_t i = 0; i < heard.size(); ++i) sum[i % many] += heard[i], squares[i % many] += heard[i] * heard[i];
+                times += heard.size() / many;
+            }
+        }
+        body.listens = nullptr;
+        const auto outwards = [&](const float *w, int inputs, int own, size_t from) // How much its muscles listen to each
+        {
+            const float *muscles = w + own * inputs;
+            for (int m = 0; m < FollowNetwork::MUSCLES; ++m)
+                for (int n = 0; n < own; ++n) reach[from + static_cast<size_t>(n)] += std::abs(muscles[m * (own + 1) + 1 + n]);
+        };
+        outwards(below.first.weights.data(), FollowNetwork::SENSES + 1, FollowNetwork::NEURONS, 0);
+        size_t at = FollowNetwork::NEURONS;
+        for (const Skill &s : below.skills) outwards(s.weights.data(), s.inputs(), s.neurons, at), at += static_cast<size_t>(s.neurons);
+        std::vector<double> matters(many);
+        for (size_t i = 0; i < many; ++i)
+        {
+            const double mean = sum[i] / std::max<size_t>(1, times);
+            matters[i] = std::sqrt(std::max(0.0, squares[i] / std::max<size_t>(1, times) - mean * mean)) * (0.1 + reach[i]);
+        }
+        std::vector<int> order(many);
+        std::iota(order.begin(), order.end(), 0);
+        std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return matters[static_cast<size_t>(a)] > matters[static_cast<size_t>(b)]; });
+        if (ranked) *ranked = order;
+        Skill s;
+        s.name = name, s.neurons = std::clamp(neurons, 1, Skill::MOST);
+        s.links.assign(order.begin(), order.begin() + std::min<std::ptrdiff_t>(Skill::LINKS, static_cast<std::ptrdiff_t>(many)));
+        s.weights.assign(static_cast<size_t>(s.size()), 0);
+        std::mt19937 random{static_cast<uint32_t>(many * 31 + below.skills.size())};
+        std::normal_distribution<float> normal{0, 0.35f};
+        for (int i = 0; i < s.neurons * s.inputs(); ++i) s.weights[static_cast<size_t>(i)] = normal(random); // They feel something from the start, but the muscles don't listen yet
+        below.skills.push_back(std::move(s));
+        return below;
+    }
+    void Teacher::grow()
+    {
+        m_knows.numbers(m_mean);
+        Skill &s = m_knows.skills.back(), was = s;
+        const int in = s.inputs(), more = std::min(2, m_most - s.neurons), n = was.neurons;
+        if (more <= 0) return;
+        // The link that is listened to least makes room for the next in the ranking
+        if (!s.links.empty() && !m_ranked.empty())
+        {
+            std::vector<double> heard(s.links.size());
+            for (int k = 0; k < n; ++k)
+                for (size_t l = 0; l < heard.size(); ++l) heard[l] += std::abs(was.weights[static_cast<size_t>(k * in + 1 + Skill::SENSES) + l]);
+            const auto least = static_cast<size_t>(std::min_element(heard.begin(), heard.end()) - heard.begin());
+            const auto next = std::find_if(m_ranked.begin(), m_ranked.end(), [&](int i) { return std::find(s.links.begin(), s.links.end(), i) == s.links.end(); });
+            if (next != m_ranked.end())
+            {
+                s.links[least] = *next, m_ranked.erase(next);
+                for (int k = 0; k < n; ++k) was.weights[static_cast<size_t>(k * in + 1 + Skill::SENSES) + least] = 0;
+            }
+        }
+        s.neurons += more;
+        s.weights.assign(static_cast<size_t>(s.size()), 0);
+        std::copy_n(was.weights.begin(), n * in, s.weights.begin());
+        std::mt19937 random{m_round * 13u + 1u};
+        std::normal_distribution<float> normal{0, 0.35f};
+        for (int i = n * in; i < s.neurons * in; ++i) s.weights[static_cast<size_t>(i)] = normal(random);
+        for (int m = 0; m < Skill::MUSCLES; ++m)
+            std::copy_n(was.weights.begin() + n * in + m * (n + 1), n + 1, s.weights.begin() + s.neurons * in + m * (s.neurons + 1));
+        std::copy_n(was.habits(), Skill::HABITS, s.weights.end() - Skill::HABITS);
+        m_mean = m_knows.numbers();
+        const size_t own = m_mean.size() - static_cast<size_t>(s.size());
+        m_fast.resize(m_mean.size()), m_wild.resize(m_mean.size());
+        std::fill(m_fast.begin() + static_cast<std::ptrdiff_t>(own), m_fast.end(), 0.0f), std::fill(m_wild.begin() + static_cast<std::ptrdiff_t>(own), m_wild.end(), 1e-4f);
+        this->shape();
+        ++m_grown;
     }
     static constexpr double STEP = 0.07;
     static constexpr uint32_t THUMBS = 80; // Rounds for the rules of thumb alone. There are only a few of them, so that is quick.
@@ -533,8 +920,8 @@ namespace voxigen
     {
         std::mt19937 random{m_round * 7919u + static_cast<uint32_t>(pair) * 104729u + 17u};
         std::normal_distribution<float> normal;
-        std::vector<float> out(FollowNetwork::ALL);
-        for (size_t i = 0; i < out.size(); ++i) out[i] = normal(random) * (i >= static_cast<size_t>(FollowNetwork::SIZE) ? 3.0f : m_new && m_round < THUMBS ? 0.0f : 1.0f); // Rules of thumb count for more
+        std::vector<float> out(m_mean.size());
+        for (size_t i = 0; i < out.size(); ++i) out[i] = normal(random) * (m_new && m_round < THUMBS && i < static_cast<size_t>(FollowNetwork::SIZE) ? 0.0f : m_scale[i]);
         return out;
     }
     std::vector<float> Teacher::attempt(int which) const
@@ -544,9 +931,36 @@ namespace voxigen
         for (size_t i = 0; i < out.size(); ++i) out[i] += static_cast<float>((which % 2 ? -STEP : STEP) * (m_new ? 1 : 0.6)) * by[i];
         return out;
     }
-    double Teacher::live(Follower &body, const std::vector<float> &numbers, uint32_t round, double level, double *lasted)
+    // How it starts a try. The ground, what pulls it down, and whether it is on its way already are different every time.
+    double Teacher::prepare(Follower &body, uint32_t round, int life, double level, std::mt19937 &random)
     {
-        const FollowNetwork network = FollowNetwork::from(numbers);
+        const auto any = [&](double a, double b) { return a + (b - a) * static_cast<double>(random() % 10001) / 10000; };
+        body.help = std::clamp(1 - level, 0.0, 1.0);
+        // It gets as rough as it should be little by little. With one kind of ground, one time in four it is level.
+        const Motion::Practice &as = body.practice();
+        const double rough = std::clamp((level - 0.3) / 0.9, 0.0, 1.0); // All of it at 1.2, so that it can stand alone somewhere easier first
+        auto kind = as.ground;
+        if (as.also)
+        {
+            std::vector<int> kinds{static_cast<int>(as.ground)};
+            for (int k = 0; k < 5; ++k) if (as.also >> k & 1) kinds.push_back(k);
+            kind = static_cast<Motion::Practice::Ground>(kinds[random() % kinds.size()]);
+        }
+        else if (random() % 4 == 0) kind = Motion::Practice::Flat;
+        body.ground(kind, as.much / 100.0 * rough, round * 3 + static_cast<uint32_t>(life));
+        const double gravity = as.most ? as.gravity * std::pow(static_cast<double>(as.most) / as.gravity, any(0, 1)) : as.gravity;
+        body.gravity(1 + (gravity / 100.0 - 1) * rough);
+        body.grip(1 + (as.grip / 100.0 - 1) * rough), body.sways(as.sway / 100.0 * rough, as.dizzy / 100.0 * rough, round * 3 + static_cast<uint32_t>(life));
+        const double when = any(0, 1);
+        // Now and then it has to get going by itself. Those with an urge always practise that.
+        const bool still = body.fast() > 1 && level > 0.5 && as.urge > 0 && random() % 2;
+        body.place(0, 0, 0, when, !still);
+        if (std::abs(body.turns()) > 0.1) return body.turns() * (random() % 2 ? 1 : -1) * std::clamp(0.3 + level * 0.8, 0.0, 1.0);
+        // Those that go somewhere have to be able to turn
+        return body.fast() > 3 && random() % 3 ? any(-0.55, 0.55) * std::clamp(level * 1.2, 0.0, 1.0) : 0;
+    }
+    double Teacher::live(Follower &body, const Knowledge &knows, uint32_t round, double level, double *lasted)
+    {
         std::mt19937 random{round * 31337u + 5u};
         const auto any = [&](double a, double b) { return a + (b - a) * static_cast<double>(random() % 10001) / 10000; };
         double sum = 0, stood = 0;
@@ -554,27 +968,21 @@ namespace voxigen
         const int LIVES = level > 0.9 ? 1 : 2, FRAMES = level > 0.9 ? LONG : 210;
         for (int life = 0; life < LIVES; ++life)
         {
-            body.help = std::clamp(1 - level, 0.0, 1.0);
-            // It gets as rough as it should be little by little, and one time in four it is level
+            const double turns = prepare(body, round, life, level, random);
             const Motion::Practice &as = body.practice();
-            const double rough = std::clamp(level / 0.9, 0.0, 1.0);
-            body.ground(random() % 4 ? as.ground : Motion::Practice::Flat, as.much / 100.0 * rough, round * 3 + static_cast<uint32_t>(life));
-            body.gravity(1 + (as.gravity / 100.0 - 1) * rough);
-            body.place(0, 0, 0, any(0, 1));
-            // Those that go somewhere have to be able to turn
-            const double turns = body.fast() > 3 && random() % 3 ? any(-0.55, 0.55) * std::clamp(level * 1.2, 0.0, 1.0) : 0;
             double way = 0;
-            const double shoved = std::clamp(level - 0.9, 0.0, 1.1) * 8 * as.shoves / 100.0;
+            // To go along with a push has to be learned from the start
+            const double shoved = std::max(std::clamp(level - 0.9, 0.0, 1.1), as.yield / 100.0 * std::clamp(level * 0.7, 0.0, 0.6)) * 8 * as.shoves / 100.0;
             int next = 20 + static_cast<int>(random() % 50);
             for (int f = 0; f < FRAMES; ++f)
             {
                 if (f == next && shoved > 0)
                 {
                     const double a = any(0, 2 * PI), much = any(0.4, 1) * shoved;
-                    body.push({std::cos(a) * much, 0, std::sin(a) * much}), next += 60 + static_cast<int>(random() % 60);
+                    body.push({std::cos(a) * much, 0, std::sin(a) * much}), next += (as.yield > 40 ? 120 : 60) + static_cast<int>(random() % 60);
                 }
                 body.steer(way += turns * Follower::FRAME);
-                body.step(network);
+                body.step(knows);
                 if (body.fallen()) break;
                 sum += body.well(), stood += 1;
             }
@@ -590,21 +998,33 @@ namespace voxigen
         std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return scores[a] < scores[b]; });
         std::vector<double> rank(many);
         for (size_t i = 0; i < many; ++i) rank[order[i]] = static_cast<double>(i) / static_cast<double>(many - 1) - 0.5;
-        std::vector<double> way(m_mean.size());
+        std::vector<double> way(m_mean.size()), by_(many / 2);
+        // How much better one of a pair was than the other, next to how that differs between pairs
+        double wide = 1e-9;
+        for (size_t p = 0; p < many / 2; ++p) by_[p] = scores[2 * p] - scores[2 * p + 1], wide += by_[p] * by_[p];
+        wide = std::sqrt(wide / (static_cast<double>(many) / 2));
         for (size_t p = 0; p < many / 2; ++p)
         {
+            const double better = m_apart ? std::clamp(by_[p] / wide, -2.0, 2.0) * 0.4 : rank[2 * p] - rank[2 * p + 1];
             const std::vector<float> by = this->noise(static_cast<int>(p));
-            for (size_t i = 0; i < way.size(); ++i) way[i] += (rank[2 * p] - rank[2 * p + 1]) * by[i] / (static_cast<double>(many) / 2);
+            for (size_t i = 0; i < way.size(); ++i) way[i] += better * by[i] / (static_cast<double>(many) / 2);
         }
         ++m_round;
         const double rate = (m_new ? m_round <= THUMBS ? 0.09 : 0.03 : m_pairs > PAIRS ? 0.025 : 0.012) / (1 + m_round / (m_pairs > PAIRS ? 1500.0 : 400.0)), b1 = 0.9, b2 = 0.98;
         for (size_t i = 0; i < way.size(); ++i)
         {
+            if (m_scale[i] == 0) continue;
             const double g = way[i] - 0.004 * m_mean[i];
             m_fast[i] = static_cast<float>(b1 * m_fast[i] + (1 - b1) * g), m_wild[i] = static_cast<float>(b2 * m_wild[i] + (1 - b2) * g * g);
-            m_mean[i] += static_cast<float>(rate * (m_fast[i] / (1 - std::pow(b1, m_round))) / (std::sqrt(m_wild[i] / (1 - std::pow(b2, m_round))) + 1e-8));
+            m_mean[i] += static_cast<float>(rate * (m_scale[i] == m_fresh ? PACE : m_scale[i] < 1 ? m_scale[i] : 1.0) * (m_fast[i] / (1 - std::pow(b1, m_round))) / (std::sqrt(m_wild[i] / (1 - std::pow(b2, m_round))) + 1e-8));
             m_mean[i] = std::clamp(m_mean[i], -3.0f, 3.0f);
         }
         m_level = std::clamp(m_level + (lasted > 0.85 ? 0.03 : lasted > 0.7 ? 0.01 : lasted < 0.4 ? -0.02 : 0), 0.0, 2.0);
+        // When it gets no further, it gets more neurons
+        if (m_knows.skills.empty() || m_most <= m_knows.skills.back().neurons) return;
+        const double score = std::accumulate(scores.begin(), scores.begin() + static_cast<std::ptrdiff_t>(many), 0.0) / static_cast<double>(many) + m_level; // Harder counts, too
+        m_usual = m_usual < 0 ? score : m_usual * 0.9 + score * 0.1;
+        if (m_usual > m_best + 0.01) m_best = m_usual, m_since = m_round;
+        if (m_round - m_since >= PATIENCE) this->grow(), m_since = m_round, m_best = m_usual;
     }
 }

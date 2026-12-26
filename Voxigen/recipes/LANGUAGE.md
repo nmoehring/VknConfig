@@ -212,11 +212,20 @@ A motion is a text of its own, not a part of a place. It doesn't say which model
     loop                      and then again, or: once
     go 135                    how fast it goes ahead: percent of the height of the hips, in a second
     flies                     it leaves the ground. Without this, whatever is lowest is always on it.
-    practice hills 40 gravity 60 shoves 100     what it is practised on: flat, hills, steps, rubble or slope, how rough that is, and
-                              the rest in percent of what they are otherwise
+    side 60                   how far it goes sideways, to its right, as go
+    turn 80                   how far it turns, in degrees a second
+    practice flat hills 40 gravity 60 to 150 shoves 100     what it is practised on: flat, hills, steps, rubble or slope, any of them, how rough
+                              they are, and the rest in percent of what they are otherwise. After that, any of these:
+        yield 50              what a push means: 0 resists it, 100 goes wherever it leads
+        urge 30               how much it throws itself where it wants to go, head and shoulders first
+        match 50              0: only to stay up, get there and be comfortable. 100: to look like the motion
+        grip 60               how well the ground holds a foot
+        sway 40               how much the ground tips, like a ship
+        dizzy 40              how wrong its sense of up is
     free                      nobody shows it how: it finds its own way to go. Bones aren't needed then.
     learned ^<CX^DebT...      what a body learned by practising it, one letter for each number of its network. Leave
                               it out, and the motion is only shown. With it, whoever follows it has weight and can fall.
+    skill sidestep 6 links 3 9 ...  a network on top of that: its name, how many neurons it has, which of those below it listens to, and its letters
     move side 0 4 90          the hips: ahead or side, in percent of their height. And move up, for what flies: how far
                               its lowest part is off the ground then.
     bone thigh.l swing 4 24 90 4 30       a bone, and how it turns: swing, turn or lean, in degrees

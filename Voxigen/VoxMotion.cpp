@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cctype>
 #include <cmath>
 #include <map>
 #include <stdexcept>
@@ -382,26 +383,45 @@ namespace voxigen
                 a = whole.find_first_not_of(" \t", a + 6);
                 if (a == std::string::npos) fail("It needs a name, like motion Walk.");
                 m.name = whole.substr(a, b - a + 1), named = true;
-                if (m.name.size() > 80) fail("That name is too long.");
+                if (m.name.size() > 200) fail("That name is too long.");
             }
             else if (w[0] == "seconds") { m.seconds = number(1); if (m.seconds < 0.05 || m.seconds > 600) fail("It can take from 0.05 to 600 seconds."); }
             else if (w[0] == "once" || w[0] == "loop") { if (!m.m_names.empty()) fail("Say " + w[0] + " before the bones."); m.loops = w[0] == "loop"; }
             else if (w[0] == "go") m.go = std::clamp(number(1), -2000.0, 2000.0);
+            else if (w[0] == "side") m.side = std::clamp(number(1), -2000.0, 2000.0);
+            else if (w[0] == "turn") m.turns = std::clamp(number(1), -720.0, 720.0);
+            else if (w[0] == "skill") // skill sidestep 6 links 0 3 11 and its letters
+            {
+                std::string all;
+                for (size_t k = 1; k < w.size(); ++k) all += (k > 1 ? " " : "") + w[k];
+                if (w.size() < 4 || all.size() > 4000 || m.skills.size() >= 6) fail("A skill is a name, how many neurons it has, links, and its letters.");
+                m.skills.push_back(all);
+            }
             else if (w[0] == "flies") m.flies = true;
             else if (w[0] == "free") m.free = true;
             else if (w[0] == "practice") // practice hills 40 gravity 60 shoves 100
             {
                 const auto &all = grounds();
+                Practice &p = m.practice;
                 for (size_t k = 1; k < w.size(); ++k)
                 {
                     const auto kind = std::find(all.begin(), all.end(), w[k]);
-                    int *to = kind != all.end() ? &m.practice.much : w[k] == "gravity" ? &m.practice.gravity : w[k] == "shoves" ? &m.practice.shoves : nullptr;
-                    if (!to) fail("Practice is on flat, hills, steps, rubble or slope, and then how much, like practice hills 40 gravity 60 shoves 100.");
-                    if (kind != all.end()) m.practice.ground = static_cast<Practice::Ground>(kind - all.begin());
-                    if (++k >= w.size()) { if (to == &m.practice.much) break; fail("Say how much " + w[k - 1] + ", in percent."); }
+                    if (kind != all.end()) // Several kinds may stand in a row
+                    {
+                        const auto which = static_cast<uint32_t>(kind - all.begin());
+                        if (k == 1) p.ground = static_cast<Practice::Ground>(which);
+                        else p.also |= 1u << which;
+                        if (k + 1 < w.size() && std::isdigit(static_cast<unsigned char>(w[k + 1][0]))) p.much = static_cast<int>(std::lround(number(++k)));
+                        continue;
+                    }
+                    int *to = w[k] == "gravity" ? &p.gravity : w[k] == "to" ? &p.most : w[k] == "shoves" ? &p.shoves : w[k] == "yield" ? &p.yield : w[k] == "urge" ? &p.urge : w[k] == "match" ? &p.match : w[k] == "grip" ? &p.grip : w[k] == "sway" ? &p.sway : w[k] == "dizzy" ? &p.dizzy : nullptr;
+                    if (!to) fail("Practice is on flat, hills, steps, rubble or slope, or several, and then how much, like practice hills rubble 40 gravity 60 to 150 shoves 100 yield 30 urge 20.");
+                    if (++k >= w.size()) fail("Say how much " + w[k - 1] + ", in percent.");
                     *to = static_cast<int>(std::lround(number(k)));
                 }
-                m.practice.much = std::clamp(m.practice.much, 0, 100), m.practice.gravity = std::clamp(m.practice.gravity, 5, 300), m.practice.shoves = std::clamp(m.practice.shoves, 0, 300);
+                p.also &= ~(1u << p.ground);
+                p.much = std::clamp(p.much, 0, 100), p.gravity = std::clamp(p.gravity, 5, 300), p.shoves = std::clamp(p.shoves, 0, 300), p.yield = std::clamp(p.yield, 0, 100), p.urge = std::clamp(p.urge, 0, 100), p.match = std::clamp(p.match, 0, 100), p.grip = std::clamp(p.grip, 5, 200), p.sway = std::clamp(p.sway, 0, 100), p.dizzy = std::clamp(p.dizzy, 0, 100);
+                p.most = p.most > p.gravity ? std::min(p.most, 300) : 0;
             }
             else if (w[0] == "learned") { if (w.size() != 2 || w[1].size() < 100 || w[1].size() > 4000) fail("What was learned is one long word, and some of it is missing."); m.learned = w[1]; }
             else if (w[0] == "move")
@@ -448,10 +468,25 @@ namespace voxigen
         };
         std::string out = "motion " + name + "\nseconds " + shown(seconds, 2) + (loops ? "\nloop\n" : "\nonce\n");
         if (std::abs(go) >= 0.5) out += "go " + shown(go, 0) + "\n";
+        if (std::abs(side) >= 0.5) out += "side " + shown(side, 0) + "\n";
+        if (std::abs(turns) >= 0.5) out += "turn " + shown(turns, 0) + "\n";
         if (flies) out += "flies\n";
         if (free) out += "free\n";
-        if (practice != Practice{}) out += "practice " + grounds()[practice.ground] + " " + std::to_string(practice.much) + " gravity " + std::to_string(practice.gravity) + " shoves " + std::to_string(practice.shoves) + "\n";
+        if (practice != Practice{})
+        {
+            out += "practice " + grounds()[practice.ground];
+            for (size_t k = 0; k < grounds().size(); ++k) if (practice.also >> k & 1) out += " " + grounds()[k];
+            out += " " + std::to_string(practice.much) + " gravity " + std::to_string(practice.gravity) + (practice.most ? " to " + std::to_string(practice.most) : "") + " shoves " + std::to_string(practice.shoves);
+            if (practice.yield) out += " yield " + std::to_string(practice.yield);
+            if (practice.urge) out += " urge " + std::to_string(practice.urge);
+            if (practice.match != 50) out += " match " + std::to_string(practice.match);
+            if (practice.grip != 100) out += " grip " + std::to_string(practice.grip);
+            if (practice.sway) out += " sway " + std::to_string(practice.sway);
+            if (practice.dizzy) out += " dizzy " + std::to_string(practice.dizzy);
+            out += "\n";
+        }
         if (!learned.empty()) out += "learned " + learned + "\n";
+        for (const std::string &one : skills) out += "skill " + one + "\n";
         const auto wave = [&](const std::string &what, const Wave &w)
         {
             std::string line;
