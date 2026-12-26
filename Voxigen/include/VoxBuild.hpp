@@ -25,7 +25,7 @@ namespace voxigen
             double stiff{1}; ///< 0 turns freely, like a hinge or a chain. 1 is as good as glued.
         };
         /// scale is how long a voxel is. Everything is held in the air above x, z until the first step.
-        Build(std::vector<VoxDag> pieces, std::vector<Link> links, double scale, std::function<double(double, double)> ground, double x, double z, double above);
+        Build(std::vector<VoxDag> pieces, std::vector<Link> links, double scale, std::function<double(double, double)> ground, double x, double z, double above, double much = 1); ///< much: how strong gravity is, next to here
         Build(const Build &) = delete;
         Build &operator=(const Build &) = delete;
 

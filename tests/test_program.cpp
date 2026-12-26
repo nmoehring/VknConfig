@@ -145,3 +145,50 @@ TEST(ProgramTest, EverythingThatComesWithItCanBeRead)
         EXPECT_TRUE(r.good()) << name << " " << r.line() << ": " << r.error();
     }
 }
+
+TEST(Recipe, GoesOnWithMoreLines)
+{
+    using namespace voxigen;
+    const std::string first = "world 32\ngrow a 45\nbox 0:32 0:2 0:32 wood if on(a, x, z)\n", more = first + "origin 0 0 0\nball 16 8 16 9 red\n";
+    Recipe before{first, 5}, after{more, 5}, whole{more, 5}, other{more, 6};
+    before.grow(before.steps());
+    before.changes();
+    EXPECT_FALSE(other.goOn(before));
+    ASSERT_TRUE(after.goOn(before));
+    after.grow(after.steps()), whole.grow(whole.steps());
+    for (uint32_t z = 0; z < 32; ++z)
+        for (uint32_t y = 0; y < 32; ++y)
+            for (uint32_t x = 0; x < 32; ++x) ASSERT_EQ(after.get(x, y, z), whole.get(x, y, z));
+}
+
+TEST(Recipe, PutsModelsAndKnowsItsGravityAndSky)
+{
+    using namespace voxigen;
+    auto tree = std::make_shared<VoxDag>(4u);
+    tree->set(3, 1, 5, 7), tree->set(4, 1, 5, 7), tree->set(3, 2, 5, 9); // Two long, two high, one deep
+    Recipe::models()["thing"] = {tree, 0, {3, 1, 5}, {5, 3, 6}};
+    const std::string text = "world 64 fine 2\ngravity 40\nhour 22 30\nday 60\nbox 0:64 0:2 0:64 wood\nmodel thing 20 2 20\nmodel thing 40 2 40 turn 1\nmodel nobody 1 1 1";
+    Recipe r{text, 1};
+    ASSERT_TRUE(r.good()) << r.error();
+    r.grow(r.steps());
+    EXPECT_EQ(r.gravity(), 40);
+    EXPECT_EQ(r.hour(), 22 * 60 + 30);
+    EXPECT_EQ(r.day(), 60);
+    ASSERT_EQ(r.missing().size(), 1u);
+    EXPECT_EQ(r.missing()[0], "nobody");
+    ASSERT_EQ(r.placed().size(), 2u);
+    EXPECT_EQ(r.placed()[1].line, 7);
+    int seven = 0, nine = 0;
+    for (uint32_t z = 0; z < 64; ++z)
+        for (uint32_t y = 0; y < 64; ++y)
+            for (uint32_t x = 0; x < 64; ++x) seven += r.get(x, y, z) == 7, nine += r.get(x, y, z) == 9;
+    EXPECT_EQ(seven, 2 * 2 * 8);
+    EXPECT_EQ(nine, 2 * 8); // Each voxel is two a side here
+    EXPECT_EQ(r.get(18, 2, 19), 7u);
+    EXPECT_EQ(r.get(18, 4, 19), 9u);
+    EXPECT_EQ(r.get(20, 4, 19), 0u);
+    const auto &p = r.placed()[1];
+    EXPECT_EQ(p.to[0] - p.from[0], 2);
+    EXPECT_EQ(p.to[2] - p.from[2], 4);
+    Recipe::models().clear();
+}

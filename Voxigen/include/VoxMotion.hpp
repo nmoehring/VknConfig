@@ -11,6 +11,7 @@
 
 #include <memory>
 #include <optional>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -65,6 +66,17 @@ namespace voxigen
         double seconds{1};
         bool loops{true};
         double go{0};      ///< How fast it goes ahead, in percent of the height of the hips in a second
+        /// Nobody shows it how. Its bones only say how it holds itself, and it finds its own way to go.
+        bool free{false};
+        struct Practice ///< Where it is practised
+        {
+            enum Ground { Flat, Hills, Steps, Rubble, Slope } ground{Flat};
+            int much{50};     ///< How rough that is, in percent
+            int gravity{100}; ///< Of what it is here, in percent
+            int shoves{100};  ///< How hard it is shoved about once it can stand, in percent
+            bool operator==(const Practice &) const = default;
+        } practice;
+        static const std::vector<std::string> &grounds();
         std::string learned; ///< What a body has learned about doing it, as letters (see VoxFollow.hpp), or nothing
         bool flies{false}; ///< Whether it leaves the ground. If not, whatever is lowest is on it.
 
@@ -140,7 +152,9 @@ namespace voxigen
         std::vector<Rig::Pose> pose(const Motion &motion, double t) const;
         /// The same as one tree, in a box of this many levels, whose voxels are as long as this many of its own
         VoxDag drawn(const Motion &motion, double t, uint32_t levels, double small = 1) const { return this->drawn(this->pose(motion, t), levels, small); }
-        VoxDag drawn(const std::vector<Rig::Pose> &poses, uint32_t levels, double small = 1) const;
+        /// floor says how high the ground is at x, z from its middle, in its own voxels, and what it is made of. A round piece of it is shown.
+        using Floor = std::function<std::pair<double, Material>(double x, double z)>;
+        VoxDag drawn(const std::vector<Rig::Pose> &poses, uint32_t levels, double small = 1, const Floor &floor = {}) const;
         double hips() const { return m_height; } ///< How high they are, in voxels
         double low() const { return m_low; }     ///< Where its feet are
         Quat facing() const { return m_facing; }

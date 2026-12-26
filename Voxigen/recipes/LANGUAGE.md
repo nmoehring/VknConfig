@@ -122,6 +122,12 @@ Air with nothing around it stays air, so start from something: a line of wood on
                               trough that is dry. They have to find out which is which. With spots, people decide
                               for themselves where to go.
     grill 23 15 65            a hot plate with patties on it, on top of what is at x y z
+    model cat 60 0 40 turn 1  a model of yours from the shelf, its middle at x z and its foot at y, a quarter turn
+                              round. Its name is written with a to z, 0 to 9 and _ only. A model isn't part of
+                              the text: where there is none of that name, its place stays empty.
+    gravity 40                how strong gravity is, 5 to 300 percent of what it is otherwise
+    hour 14 30                what time it is when you arrive, 0 to 23, and minutes. This is what decides the light.
+    day 120                   how many seconds a whole day takes, from 10. Without it, or with 0, time stands still.
 
 You and they can step up 3 voxels. Leave 31 voxels of room above any floor. There can be
 floors over floors, up to three, with stairs between them.
@@ -206,6 +212,9 @@ A motion is a text of its own, not a part of a place. It doesn't say which model
     loop                      and then again, or: once
     go 135                    how fast it goes ahead: percent of the height of the hips, in a second
     flies                     it leaves the ground. Without this, whatever is lowest is always on it.
+    practice hills 40 gravity 60 shoves 100     what it is practised on: flat, hills, steps, rubble or slope, how rough that is, and
+                              the rest in percent of what they are otherwise
+    free                      nobody shows it how: it finds its own way to go. Bones aren't needed then.
     learned ^<CX^DebT...      what a body learned by practising it, one letter for each number of its network. Leave
                               it out, and the motion is only shown. With it, whoever follows it has weight and can fall.
     move side 0 4 90          the hips: ahead or side, in percent of their height. And move up, for what flies: how far

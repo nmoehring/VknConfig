@@ -106,7 +106,7 @@ namespace voxigen
     }
 
     Follower::Follower(const Puppet &puppet, const Motion &motion, std::function<double(double, double)> ground)
-        : m_facing(puppet.m_facing), m_scale(TALL / puppet.m_height), m_seconds(motion.seconds), m_go(motion.go / 100 * TALL), m_loops(motion.loops)
+        : m_facing(puppet.m_facing), m_scale(TALL / puppet.m_height), m_seconds(motion.seconds), m_go(motion.go / 100 * TALL), m_loops(motion.loops), m_free(motion.free), m_practice(motion.practice)
     {
         const size_t many = puppet.m_pieces.size();
         m_rig.gravity = GRAVITY;
@@ -257,6 +257,32 @@ namespace voxigen
         this->place(0, 0, 0, 0);
     }
 
+    void Follower::ground(Motion::Practice::Ground kind, double much, uint32_t seed)
+    {
+        using enum Motion::Practice::Ground;
+        std::mt19937 random{seed * 2654435761u + 9u};
+        const auto any = [&](double a, double b) { return a + (b - a) * static_cast<double>(random() % 10001) / 10000; };
+        const double a = any(0, 6.28), b = any(0, 6.28), c = any(0, 6.28), way = any(0, 6.28);
+        const auto start = [](double x, double z) { return std::clamp((std::hypot(x, z) - 4) / 8, 0.0, 1.0); };
+        const auto rolling = [=](double x, double z) { return (std::sin(x * 0.13 + a) + std::sin(z * 0.16 + b) + 0.6 * std::sin((x + z) * 0.23 + c)) / 2.6; };
+        if (kind == Hills)
+            m_rig.ground = [=](double x, double z) { return 3.4 * much * start(x, z) * (rolling(x, z) + 1); };
+        else if (kind == Steps) // Terraces, each as high as a stair
+            m_rig.ground = [=](double x, double z) { return 1.1 * much * std::floor(start(x, z) * (rolling(x, z) + 1) * 3.5); };
+        else if (kind == Rubble)
+            m_rig.ground = [=](double x, double z)
+            {
+                const auto i = static_cast<uint32_t>(static_cast<int>(std::floor(x / 2.6))), k = static_cast<uint32_t>(static_cast<int>(std::floor(z / 2.6)));
+                uint32_t h = (i * 374761393u + k * 668265263u + seed * 2246822519u);
+                h = (h ^ (h >> 13)) * 1274126177u;
+                return 1.5 * much * start(x, z) * static_cast<double>((h ^ (h >> 16)) % 4) / 3;
+            };
+        else if (kind == Slope)
+            m_rig.ground = [=](double x, double z) { return 0.28 * much * (x * std::cos(way) + z * std::sin(way)); };
+        else
+            m_rig.ground = [](double, double) { return 0.0; };
+    }
+
     const Follower::Moment &Follower::moment(double t) const
     {
         const auto last = static_cast<double>(m_moments.size() - 1);
@@ -299,10 +325,23 @@ namespace voxigen
         return {p.at, p.turn};
     }
 
+    Puppet::Floor Follower::floor() const
+    {
+        const Vec3 hips = m_rig.parts[0].at;
+        const Quat out = back(m_facing * back(about(Y, -m_way)));
+        return [this, hips, out, under = m_rig.ground(hips.x, hips.z)](double x, double z) -> std::pair<double, Material>
+        {
+            const Vec3 at = turned(out, Vec3{x, 0, z}) * m_scale + hips;
+            const int square = static_cast<int>(std::floor(at.x / 6)) + static_cast<int>(std::floor(at.z / 6));
+            return {(m_rig.ground(at.x, at.z) - under) / m_scale, square & 1 ? Paper : Plate};
+        };
+    }
+
     std::vector<Rig::Pose> Follower::drawn(double half, double low) const
     {
         std::vector<Rig::Pose> out;
-        const Vec3 hips = m_rig.parts[0].at;
+        Vec3 hips = m_rig.parts[0].at;
+        low -= m_rig.ground(hips.x, hips.z) / m_scale;
         const Quat home = back(about(Y, -m_way));
         for (int p : m_partOf)
         {
@@ -324,7 +363,7 @@ namespace voxigen
         const Vec3 up = turned(home, turned(turnOf(m_chest), Y)) - want.up, hipsUp = turned(home, turned(turnOf(0), Y)) - turned(want.turns[0], Y);
         const double heading = wrapped(m_way - this->way()), fast = speed.x - m_go;
         const double ground = m_rig.ground(m_rig.parts[0].at.x, m_rig.parts[0].at.z), tall = m_rig.parts[0].at.y - ground - want.hips;
-        const double sway = std::sqrt(std::max(4.0, middle.y - ground) / GRAVITY), legLong = TALL;
+        const double sway = std::sqrt(std::max(4.0, middle.y - ground) / m_rig.gravity), legLong = TALL;
         const double u = m_time / m_seconds, phase = m_loops ? 2 * PI * u : PI * std::min(1.0, u);
 
         if (help > 0)
@@ -370,14 +409,19 @@ namespace voxigen
             for (size_t k = 0; k < legs; ++k)
                 if (k != l) others = others + feet[k], othersWant = othersWant + want.feet[k], othersPress += m_legs[k].press, othersDown += want.down[k];
             const double n = std::max<double>(1, static_cast<double>(legs) - 1);
+            // Without a motion there is only a beat. One side has it when the other does not, and front legs when hind ones do not.
+            const bool finds = m_free && m_go != 0;
+            const double beat = finds && (leg.side > 0) != (leg.front > 0) ? phase + PI : phase, bold = m_free ? 1.8 : 1;
+            const bool down = finds ? std::sin(beat) < 0.35 : want.down[l] != 0, downSoon = finds ? std::sin(beat + 0.12 / m_seconds * 2 * PI) < 0.35 : soon.down[l] != 0;
             const Vec3 off = feet[l] - want.feet[l], offOthers = (others - othersWant) * (1 / n);
-            const std::array<double, 8> fix = network.think({up.x * 3, up.z * s * 3, hipsUp.x * 3, hipsUp.z * s * 3, spin.x * s / 3, spin.y * s / 3, spin.z / 3, fast / 10, speed.z * s / 8,
+            std::array<double, 8> fix = network.think({up.x * 3, up.z * s * 3, hipsUp.x * 3, hipsUp.z * s * 3, spin.x * s / 3, spin.y * s / 3, spin.z / 3, fast / 10, speed.z * s / 8,
                                                              off.x / 4, off.z * s / 4, offOthers.x / 4, offOthers.z * s / 4, leg.press * 2 - 0.5, othersPress * 2 - 0.5,
-                                                             want.down[l] ? 1.0 : 0.0, soon.down[l] ? 1.0 : 0.0, othersDown / n, std::sin(phase), std::cos(phase), std::sin(2 * phase), heading * 2 * s, tall / 3,
+                                                             down ? 1.0 : 0.0, downSoon ? 1.0 : 0.0, othersDown / n, std::sin(beat), std::cos(beat), std::sin(2 * beat), heading * 2 * s, tall / 3,
                                                              leg.front, speed.x / 15, s});
+            for (double &f : fix) f *= bold;
             for (double f : fix) m_effort += std::abs(f) / (8.0 * static_cast<double>(legs));
             // A foot that brushes the ground on its way ahead goes on, as long as there is another to stand on
-            const bool brushes = leg.press > 0.06 && !want.down[l] && !soon.down[l] && othersPress > 0.3, carries = leg.press > 0.06 && !brushes;
+            const bool brushes = leg.press > 0.06 && !down && !downSoon && othersPress > 0.3, carries = leg.press > 0.06 && !brushes;
             const double catchX = fast * sway, catchZ = speed.z * sway;
 
             const int above = m_rig.joints[static_cast<size_t>(leg.thigh)].above;
@@ -402,8 +446,8 @@ namespace voxigen
                 if (p >= 0) m_rig.joints[static_cast<size_t>(p)].drag = std::max(0.05, habit(carries ? 18 : 19)) * (p == leg.foot ? 0.6 : 1) * m_rig.mass() * GRAVITY;
             stiffly(leg.thigh, carries ? 1 : habit(14));
             if (leg.foot >= 0) stiffly(leg.foot, habit(16));
-            if (carries && !want.down[l] && soon.down[l]) tempo += habit(17);
-            if (!carries && want.down[l] && !this->moment(m_time - 0.12).down[l]) tempo -= habit(17);
+            if (carries && !down && downSoon) tempo += habit(17);
+            if (!finds && !carries && want.down[l] && !this->moment(m_time - 0.12).down[l]) tempo -= habit(17);
             if (leg.shin >= 0)
             {
                 stiffly(leg.shin, carries ? habit(15) : habit(14));
@@ -433,7 +477,7 @@ namespace voxigen
 
         m_rig.step(FRAME, 10, m_fallen);
         m_time += FRAME * std::clamp(tempo, 0.4, 1.8);
-        const double weight = m_rig.mass() * GRAVITY;
+        const double weight = m_rig.mass() * m_rig.gravity;
         for (Leg &leg : m_legs)
         {
             double press = 0;
@@ -466,6 +510,11 @@ namespace voxigen
         double feet = 0; // Whether the right ones are on the ground
         for (size_t l = 0; l < m_legs.size(); ++l) feet += (m_legs[l].press > 0.05) == (want.down[l] != 0);
         feet = m_legs.empty() ? 1 : feet / static_cast<double>(m_legs.size());
+        if (m_free) // It may do it as it likes, as long as it stays up, gets on, and looks where it goes
+        {
+            const double gets = std::abs(m_go) < 1 ? near(length(Vec3{speed.x, 0, speed.z}), 4) : std::clamp(speed.x / m_go, -0.5, 1.0) - 0.5 * std::clamp(speed.x / m_go - 1.3, 0.0, 1.0);
+            return 0.3 + 0.42 * gets + 0.05 * near(speed.z, 6) + 0.08 * near(wrapped(m_way - this->way()), 0.5) + 0.06 * near(tall, 3) + 0.12 * near(this->off(), 45) - 0.03 * m_effort;
+        }
         return 0.14 + 0.32 * near(this->off(), 22) + 0.2 * near(speed.x - m_go, wideness) + 0.05 * near(speed.z, 5) + 0.08 * near(wrapped(m_way - this->way()), 0.4) + 0.14 * near(tall, 1.3) + 0.12 * feet - 0.05 * m_effort;
     }
 
@@ -506,11 +555,16 @@ namespace voxigen
         for (int life = 0; life < LIVES; ++life)
         {
             body.help = std::clamp(1 - level, 0.0, 1.0);
+            // It gets as rough as it should be little by little, and one time in four it is level
+            const Motion::Practice &as = body.practice();
+            const double rough = std::clamp(level / 0.9, 0.0, 1.0);
+            body.ground(random() % 4 ? as.ground : Motion::Practice::Flat, as.much / 100.0 * rough, round * 3 + static_cast<uint32_t>(life));
+            body.gravity(1 + (as.gravity / 100.0 - 1) * rough);
             body.place(0, 0, 0, any(0, 1));
             // Those that go somewhere have to be able to turn
             const double turns = body.fast() > 3 && random() % 3 ? any(-0.55, 0.55) * std::clamp(level * 1.2, 0.0, 1.0) : 0;
             double way = 0;
-            const double shoved = std::clamp(level - 0.9, 0.0, 1.1) * 8;
+            const double shoved = std::clamp(level - 0.9, 0.0, 1.1) * 8 * as.shoves / 100.0;
             int next = 20 + static_cast<int>(random() % 50);
             for (int f = 0; f < FRAMES; ++f)
             {

@@ -12,8 +12,10 @@ int main(int, char **args)
 {
     std::ifstream in{args[1]};
     const std::string text{std::istreambuf_iterator<char>(in), {}};
-    const Motion motion = Motion::read(text);
+    Motion motion = Motion::read(text);
+    if (const char *more = std::getenv("MORE")) motion = Motion::read(text + "\n" + more);
     const Puppet who = Puppet::person(std::stoi(args[2]));
+    const double level_ = std::getenv("FROM_NOTHING") ? 0 : 0.5;
     std::vector<Follower> bodies(2, Follower{who, motion});
     std::printf("legs: %d\n", bodies[0].stands());
     Teacher teacher{std::getenv("FROM_NOTHING") ? std::vector<float>{} : FollowNetwork::learned().numbers()};

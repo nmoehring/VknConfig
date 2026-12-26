@@ -7,7 +7,7 @@ namespace voxigen
     // As for people. What is larger than they are falls further in the same time, or it would look as light as a balloon.
     static constexpr double GRAVITY = 140, THEIR_HEIGHT = 26;
 
-    Build::Build(std::vector<VoxDag> pieces, std::vector<Link> links, double scale, std::function<double(double, double)> ground, double x, double z, double above)
+    Build::Build(std::vector<VoxDag> pieces, std::vector<Link> links, double scale, std::function<double(double, double)> ground, double x, double z, double above, double much)
         : m_links(std::move(links)), m_scale(scale), m_ground(std::move(ground))
     {
         for (VoxDag &t : pieces)
@@ -78,7 +78,7 @@ namespace voxigen
                 }
             m_flesh.push_back(std::move(flesh));
         }
-        m_gravity = GRAVITY * std::clamp((high - low) / THEIR_HEIGHT, 1.0, 2.5);
+        m_gravity = GRAVITY * much * std::clamp((high - low) / THEIR_HEIGHT, 1.0, 2.5);
         m_weight *= m_gravity;
         m_parts = weighed.parts;
         const double half = m_trees.empty() ? 0 : m_trees[0].size() * scale / 2;

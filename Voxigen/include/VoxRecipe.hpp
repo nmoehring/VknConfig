@@ -149,6 +149,30 @@ namespace voxigen
         const std::array<int, 5> &view() const { return m_view; }
         const std::optional<std::array<int, 3>> &grill() const { return m_grill; }
 
+        int gravity() const { return m_gravity; } ///< In percent of what it is here
+        int hour() const { return m_hour; }       ///< The time of day it starts at, in minutes, or -1 if it doesn't say
+        int day() const { return m_day; }         ///< How many seconds a day takes. 0 is a day that stands still.
+
+        /// Models that a recipe can put somewhere by name, with model. fine is how often its voxels were halved.
+        struct Model
+        {
+            std::shared_ptr<const VoxDag> tree;
+            int fine{0};
+            std::array<int, 3> from{}, to{}; ///< What it takes up of its box
+        };
+        static std::map<std::string, Model> &models();
+        struct Placed ///< Where one was put: its middle, its foot, and the room it takes
+        {
+            std::string name;
+            std::array<int, 3> from, to;
+            int line; ///< Of the text
+        };
+        const std::vector<Placed> &placed() const { return m_placed; }
+        const std::vector<std::string> &missing() const { return m_missing; } ///< Models it asks for that aren't here
+
+        /// Goes on from where another one is, if this is the same with more lines at its end. Then only those are left to do.
+        bool goOn(Recipe &before);
+
         /// Does the steps from the last one done up to this one, so that it can be watched
         void grow(size_t step);
         Material get(uint32_t x, uint32_t y, uint32_t z) const { return y < m_tall ? m_voxels.get(static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)) : 0u; }
@@ -213,7 +237,7 @@ namespace voxigen
         };
         struct Step // One box, already in its place, or one moment in the life of something
         {
-            enum Kind : uint8_t { Paint, Live, Sprout } kind{Paint};
+            enum Kind : uint8_t { Paint, Live, Sprout, Stamp } kind{Paint};
             std::array<int, 3> from, to;
             Frame origin;
             Code paint, when;
@@ -243,6 +267,12 @@ namespace voxigen
             char kind; // n number, w word, o operator, e end
             bool starts{false}; // A minus that starts a number: a space before it and none after
         };
+        /// How many voxels of a place there are for so many of a model
+        static std::pair<int, int> scale(int fine, int halved)
+        {
+            const int own = 1 << halved;
+            return own >= fine ? std::pair{1, own / fine} : std::pair{fine / own, 1};
+        }
         friend class RecipeReader;
         struct Memory; // What the reader knew at the end, for when something happens
 
@@ -275,6 +305,10 @@ namespace voxigen
         std::array<int, 5> m_view{-1, 0, 0, 0, 1};
         std::optional<std::array<int, 3>> m_grill;
         size_t m_done{0};
+        int m_gravity{100}, m_hour{-1}, m_day{0};
+        std::vector<Model> m_models; // Those that steps point to
+        std::vector<Placed> m_placed;
+        std::vector<std::string> m_missing;
         std::shared_ptr<Memory> m_memory;
         std::vector<Key> m_keys;
         std::vector<std::string> m_sliders;

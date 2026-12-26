@@ -39,6 +39,10 @@ namespace voxigen
         void steer(double way) { m_way = way; }
         void step(const FollowNetwork &network);
         void push(Vec3 speed);
+        void gravity(double much) { m_rig.gravity = GRAVITY * much; } ///< 1 is as it is here
+        /// The ground is like this from now on. A little of it around 0, 0 is level, to start from.
+        void ground(Motion::Practice::Ground kind, double much, uint32_t seed);
+        const Motion::Practice &practice() const { return m_practice; }
         double help{0}; ///< A hand that holds it upright, from 0 to 1
 
         bool fallen() const { return m_fallen; }
@@ -53,6 +57,7 @@ namespace voxigen
         double fast() const { return m_go; }
         /// As the puppet's own pieces would be, in the middle of their box, so that it can be drawn there
         std::vector<Rig::Pose> drawn(double half, double low) const;
+        Puppet::Floor floor() const; ///< The ground around it, as drawn() turns it, in squares
         int pieces() const { return static_cast<int>(m_partOf.size()); }
         /// Of a piece of the puppet, and where it balances, from the corner of its tree
         Rig::Pose pose(int piece) const;
@@ -84,7 +89,8 @@ namespace voxigen
         std::vector<double> m_matters, m_stiff;
         Quat m_facing;
         double m_scale, m_seconds, m_go, m_time{0}, m_way{0}, m_effort{0};
-        bool m_loops, m_fallen{false};
+        bool m_loops, m_free, m_fallen{false};
+        Motion::Practice m_practice;
         int m_chest{0};
     };
 

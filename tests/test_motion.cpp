@@ -381,3 +381,16 @@ TEST(FollowTest, FallsAloneAndLearnsNotTo)
     }
     EXPECT_GT(exam(teacher.numbers()), before);
 }
+
+TEST(Motion, KeepsWhereItIsPractised)
+{
+    const Motion m = Motion::read("motion Mine\nseconds 1\nloop\ngo 100\nfree\npractice hills 40 gravity 60 shoves 0");
+    EXPECT_TRUE(m.free);
+    const Motion again = Motion::read(m.write());
+    EXPECT_TRUE(again.free);
+    EXPECT_EQ(again.practice, m.practice);
+    EXPECT_EQ(again.practice.ground, Motion::Practice::Hills);
+    EXPECT_EQ(again.practice.gravity, 60);
+    EXPECT_EQ(again.practice.shoves, 0);
+    EXPECT_THROW(Motion::read("motion Mine\nfree\npractice sideways"), Motion::Wrong);
+}

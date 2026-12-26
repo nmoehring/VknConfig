@@ -323,6 +323,12 @@ namespace voxigen
 
     static const std::array<std::string, 3> TURNS{"lean", "turn", "swing"}, MOVES{"ahead", "up", "side"};
 
+    const std::vector<std::string> &Motion::grounds()
+    {
+        static const std::vector<std::string> all{"flat", "hills", "steps", "rubble", "slope"}; // In the order of Practice::Ground
+        return all;
+    }
+
     Motion Motion::read(const std::string &text)
     {
         Motion m;
@@ -382,6 +388,21 @@ namespace voxigen
             else if (w[0] == "once" || w[0] == "loop") { if (!m.m_names.empty()) fail("Say " + w[0] + " before the bones."); m.loops = w[0] == "loop"; }
             else if (w[0] == "go") m.go = std::clamp(number(1), -2000.0, 2000.0);
             else if (w[0] == "flies") m.flies = true;
+            else if (w[0] == "free") m.free = true;
+            else if (w[0] == "practice") // practice hills 40 gravity 60 shoves 100
+            {
+                const auto &all = grounds();
+                for (size_t k = 1; k < w.size(); ++k)
+                {
+                    const auto kind = std::find(all.begin(), all.end(), w[k]);
+                    int *to = kind != all.end() ? &m.practice.much : w[k] == "gravity" ? &m.practice.gravity : w[k] == "shoves" ? &m.practice.shoves : nullptr;
+                    if (!to) fail("Practice is on flat, hills, steps, rubble or slope, and then how much, like practice hills 40 gravity 60 shoves 100.");
+                    if (kind != all.end()) m.practice.ground = static_cast<Practice::Ground>(kind - all.begin());
+                    if (++k >= w.size()) { if (to == &m.practice.much) break; fail("Say how much " + w[k - 1] + ", in percent."); }
+                    *to = static_cast<int>(std::lround(number(k)));
+                }
+                m.practice.much = std::clamp(m.practice.much, 0, 100), m.practice.gravity = std::clamp(m.practice.gravity, 5, 300), m.practice.shoves = std::clamp(m.practice.shoves, 0, 300);
+            }
             else if (w[0] == "learned") { if (w.size() != 2 || w[1].size() < 100 || w[1].size() > 4000) fail("What was learned is one long word, and some of it is missing."); m.learned = w[1]; }
             else if (w[0] == "move")
             {
@@ -406,7 +427,7 @@ namespace voxigen
         }
         if (!named)
             throw Wrong{1, "Start with motion and its name, like motion Walk."};
-        if (m.m_names.empty())
+        if (!m.free && m.m_names.empty())
             throw Wrong{0, "Nothing moves in it yet. Try: bone thigh.l swing 0 25 90"};
         return m;
     }
@@ -428,6 +449,8 @@ namespace voxigen
         std::string out = "motion " + name + "\nseconds " + shown(seconds, 2) + (loops ? "\nloop\n" : "\nonce\n");
         if (std::abs(go) >= 0.5) out += "go " + shown(go, 0) + "\n";
         if (flies) out += "flies\n";
+        if (free) out += "free\n";
+        if (practice != Practice{}) out += "practice " + grounds()[practice.ground] + " " + std::to_string(practice.much) + " gravity " + std::to_string(practice.gravity) + " shoves " + std::to_string(practice.shoves) + "\n";
         if (!learned.empty()) out += "learned " + learned + "\n";
         const auto wave = [&](const std::string &what, const Wave &w)
         {
@@ -789,7 +812,7 @@ namespace voxigen
 
     std::vector<Rig::Pose> Puppet::pose(const Motion &motion, double t) const { return this->placed(this->turns(motion, t), motion.move(t) * m_height, motion.flies); }
 
-    VoxDag Puppet::drawn(const std::vector<Rig::Pose> &poses, uint32_t levels, double small) const
+    VoxDag Puppet::drawn(const std::vector<Rig::Pose> &poses, uint32_t levels, double small, const Floor &floor) const
     {
         VoxDag out{levels};
         if (m_pieces.empty())
@@ -798,12 +821,23 @@ namespace voxigen
         // small is how many of its voxels are as long as one of these
         const double shift = (n - own / small) / 2.0;
         std::vector<uint8_t> grid(static_cast<size_t>(n) * n * n);
+        const int lift = floor ? n / 8 : 0;
+        if (floor)
+            for (int z = 0; z < n; ++z)
+                for (int x = 0; x < n; ++x)
+                {
+                    const double dx = x + 0.5 - n / 2.0, dz = z + 0.5 - n / 2.0;
+                    if (std::hypot(dx, dz) > n * 0.36) continue;
+                    const auto [high, what] = floor(dx * small, dz * small);
+                    const int top = std::clamp(lift + static_cast<int>(std::lround(high / small)), 1, n);
+                    for (int y = std::max(0, top - 3); y < top; ++y) grid[(static_cast<size_t>(z) * n + y) * n + x] = what;
+                }
         for (int i : m_order)
         {
             const auto p = static_cast<size_t>(i);
             if (m_corners[p].empty()) continue;
             const auto &b = m_boxes[p];
-            const Vec3 at = poses[p].at * (1 / small) + Vec3{shift, 0, shift};
+            const Vec3 at = poses[p].at * (1 / small) + Vec3{shift, static_cast<double>(lift), shift};
             double from[3]{1e9, 1e9, 1e9}, to[3]{-1e9, -1e9, -1e9};
             for (int c = 0; c < 8; ++c)
             {
