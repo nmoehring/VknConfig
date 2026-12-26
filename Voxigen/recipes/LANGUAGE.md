@@ -126,6 +126,10 @@ Air with nothing around it stays air, so start from something: a line of wood on
                               round. Its name is written with a to z, 0 to 9 and _ only. A model isn't part of
                               the text: where there is none of that name, its place stays empty.
     gravity 40                how strong gravity is, 5 to 300 percent of what it is otherwise
+    wind 45                   it blows in gusts, 0 to 100 percent of a storm. Whoever learned to move by itself feels it
+    sway 60                   everything tips about like a ship, 0 to 100. It is felt and not seen
+    grip glass 12             how well that material holds a foot, in percent of what is usual. 12 is ice
+    start 60 40               someone can start to practise here, x and z. Up to 200 of them, or places are chosen for you
     hour 14 30                what time it is when you arrive, 0 to 23, and minutes. This is what decides the light.
     day 120                   how many seconds a whole day takes, from 10. Without it, or with 0, time stands still.
 
@@ -225,6 +229,7 @@ A motion is a text of its own, not a part of a place. It doesn't say which model
         wind 40               how hard it blows, in gusts, from another side every time
         carry 20              the most it holds in its hands, in percent of its own weight
         pack 30               and the most it has on its back
+    in ice                    it practises in that world instead, on its ground and with its wind, sway, grip and gravity
     free                      nobody shows it how: it finds its own way to go. Bones aren't needed then.
     learned ^<CX^DebT...      what a body learned by practising it, one letter for each number of its network. Leave
                               it out, and the motion is only shown. With it, whoever follows it has weight and can fall.

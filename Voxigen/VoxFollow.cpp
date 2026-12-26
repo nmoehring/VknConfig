@@ -293,7 +293,7 @@ namespace voxigen
             j.strong = strong * weight, j.stiff = stiff * weight, j.damp = 12, j.drag = (l ? l->drag : std::clamp(heavy * 1.5, 0.008, 0.9)) * weight;
         }
 
-        for (const Rig::Joint &j : m_rig.joints) m_stiff.push_back(j.stiff);
+        for (const Rig::Joint &j : m_rig.joints) m_stiff.push_back(j.stiff), m_strong.push_back(j.strong);
 
         // The motion, as it should be at every moment
         const int steps = std::max(2, static_cast<int>(std::lround(m_seconds / FRAME)));
@@ -326,7 +326,16 @@ namespace voxigen
         }
         this->travel();
         for (Moment &m : m_moments) m.up = turned(m.turns[static_cast<size_t>(m_chest)], Y), m.hips = m.at[0].y;
+        if (!m_free)
+        {
+            std::vector<double> low;
+            for (const Moment &m : m_moments) low.push_back(std::clamp(std::max((0.62 - m.hips / TALL) / 0.2, (0.62 - m.up.y) / 0.3), 0.0, 1.0));
+            const int wide = std::max(1, static_cast<int>(std::lround(0.12 / (m_seconds / steps)))), many_ = static_cast<int>(low.size());
+            for (int k = 0; k < many_; ++k) // A little before and after as well
+                for (int i = std::max(0, k - wide); i <= std::min(many_ - 1, k + wide); ++i) m_moments[static_cast<size_t>(k)].low = std::max(m_moments[static_cast<size_t>(k)].low, low[static_cast<size_t>(i)] * (1 - std::abs(i - k) / (wide + 1.0)));
+        }
 
+        for (const Moment &m : m_moments) m_hasLow = m_hasLow || m.low > 0.3;
         // Legs are whatever limbs come to the ground in it
         for (size_t p = 1; p < many; ++p)
         {
@@ -339,7 +348,7 @@ namespace voxigen
             const int last = leg.foot >= 0 ? leg.foot : leg.shin >= 0 ? leg.shin : leg.thigh;
             double lowest = 1e9;
             for (const Moment &m : m_moments) lowest = std::min({lowest, low(static_cast<size_t>(last), m), leg.toes >= 0 ? low(static_cast<size_t>(leg.toes), m) : 1e9});
-            if (lowest > 0.06 * TALL)
+            if (lowest > (motion.recorded() && kind == "thigh" ? 0.35 : 0.06) * TALL) // Recordings are not always right about where the floor is
             {
                 if (kind == "upperarm") m_arms.push_back(static_cast<int>(p));
                 continue;
@@ -392,6 +401,8 @@ namespace voxigen
 
     // Someone who is recorded goes here and there and turns round. That is taken out of the motion, as where it should go and
     // face at every moment, so that what is left is how it moves as seen from itself.
+    // How far something is turned about straight up, however much it leans besides. Upside down there is no answer, and it stays as it was.
+    double Follower::yawOf(Quat q, double was) { return q.y * q.y + q.w * q.w > 0.02 ? -2 * std::atan2(q.y, q.w) : was; }
     void Follower::travel()
     {
         const size_t many = m_moments.size();
@@ -400,9 +411,7 @@ namespace voxigen
         double was = 0;
         for (size_t s = 0; s < many; ++s)
         {
-            const Vec3 f = turned(m_moments[s].turns[0], X);
-            // Lying down or upside down it faces nowhere, so it still faces where it did
-            const double now = std::hypot(f.x, f.z) > 0.35 ? std::atan2(f.z, f.x) : was;
+            const double now = yawOf(m_moments[s].turns[0], was);
             was = yaw[s] = s ? was + wrapped(now - was) : now;
         }
         double least = 1e9, most = -1e9, far = 0;
@@ -497,6 +506,41 @@ namespace voxigen
             m_rig.ground = [](double, double) { return 0.0; };
     }
 
+    double Field::avoid(double x, double z, double way, double step) const
+    {
+        const double here = this->height(x, z);
+        const auto blocked = [&](double w, double far)
+        {
+            for (const double beside : {0.0, 2.6, -2.6}) // As wide as whoever walks there
+            {
+                const double a = x + std::cos(w) * far - std::sin(w) * beside, b = z + std::sin(w) * far + std::cos(w) * beside;
+                if (a < 4 || b < 4 || a > wide * cell - 4 || b > wide * cell - 4 || std::abs(this->height(a, b) - here) > step) return true;
+            }
+            return false;
+        };
+        const double much = blocked(way, 4) || blocked(way, 7) ? 1 : blocked(way, 10) || blocked(way, 13) ? 0.7 : blocked(way, 17) || blocked(way, 21) || blocked(way, 26) ? 0.4 : 0; // The sooner, the more gently
+        if (much == 0) return 0;
+        for (double off = 0.4; off < 3.2; off += 0.4) // The first way out, to either side
+            for (double s : {1.0, -1.0})
+                if (!blocked(way + s * off, 4) && !blocked(way + s * off, 7) && !blocked(way + s * off, 13) && !blocked(way + s * off, 20)) return s * much;
+        return much;
+    }
+    std::array<double, 3> Field::start(uint32_t seed) const
+    {
+        std::mt19937 random{seed};
+        const auto &at = starts[random() % starts.size()];
+        double way = 0;
+        for (int i = 0; i < 12; ++i)
+            if (way = (static_cast<double>(random() % 10001) / 5000 - 1) * PI; this->avoid(at[0], at[1], way, 2.6) == 0) break;
+        return {at[0], at[1], way};
+    }
+    void Follower::in(std::shared_ptr<const Field> field, double rough, double x, double z)
+    {
+        m_field = std::move(field);
+        const double here = m_field->height(x, z);
+        m_rig.ground = [f = m_field, here, rough](double a, double b) { return here + (f->height(a, b) - here) * rough; };
+        m_rig.slick = [f = m_field, rough](double a, double b) { return 1 + (f->grip[f->at(a, b)] - 1) * rough; };
+    }
     const Follower::Moment &Follower::moment(double t) const
     {
         const auto last = static_cast<double>(m_moments.size() - 1);
@@ -507,7 +551,7 @@ namespace voxigen
 
     void Follower::place(double x, double z, double way, double when, bool moving)
     {
-        m_way = way, m_time = when * m_seconds, m_fallen = false, m_effort = 0, m_run = {}, m_veer = m_heeds = m_beat = m_held = 0, m_clock = m_unsteady = 0, m_catches = false, m_rig.drift = m_blows = {};
+        m_way = way, m_time = when * m_seconds, m_fallen = false, m_effort = 0, m_run = {}, m_veer = m_heeds = m_beat = m_held = 0, m_clock = m_unsteady = 0, m_wrong = m_wasLow = 0, m_catches = false, m_rig.drift = m_blows = {};
         const Moment &now = this->moment(m_time), &next = this->moment(m_time + 2 * FRAME);
         const bool moves = moving && (m_loops || m_time + 2 * FRAME <= m_seconds);
         m_way = m_base = way - this->yawAt(m_time); // It faces that way now, wherever in the motion this is
@@ -541,8 +585,7 @@ namespace voxigen
     Vec3 Follower::at() const { return m_rig.parts[0].at; }
     double Follower::way() const
     {
-        const Vec3 f = turned(m_rig.parts[0].turn, turned(m_facing, turned(back(this->moment(m_time).turns[0]), X)));
-        return std::atan2(f.z, f.x);
+        return yawOf(straight(m_rig.parts[0].turn * m_facing) * back(this->moment(m_time).turns[0]), m_way);
     }
     Rig::Pose Follower::pose(int piece) const
     {
@@ -558,7 +601,7 @@ namespace voxigen
         {
             const Vec3 at = turned(out, Vec3{x, 0, z}) * m_scale + hips;
             const int square = static_cast<int>(std::floor(at.x / 6)) + static_cast<int>(std::floor(at.z / 6));
-            return {(m_rig.ground(at.x, at.z) - under) / m_scale, square & 1 ? Paper : Plate};
+            return {(m_rig.ground(at.x, at.z) - under) / m_scale, m_field ? static_cast<Material>(m_field->made[m_field->at(at.x, at.z)]) : square & 1 ? Paper : Plate};
         };
     }
 
@@ -623,6 +666,7 @@ namespace voxigen
         const Vec3 run = turned(home, m_run);
         const double pace_ = this->fast();
         const double on = this->ended() ? 0 : 1, goes = on * want.goes.x * (1 - 0.6 * m_heeds) + run.x, sides = on * want.goes.z * (1 - 0.6 * m_heeds) + run.z, urge = m_practice.urge / 100.0;
+        const double low = want.low, held = 1 - low, weight_ = m_rig.mass() * GRAVITY;
         const double heading = wrapped(towards - this->way()), fast = speed.x - goes, aside = speed.z - sides;
         bool runs = length(m_run) > 2.5; // Then it needs to step, whatever the motion does
         const double ground = m_rig.ground(m_rig.parts[0].at.x, m_rig.parts[0].at.z), tall = m_rig.parts[0].at.y - ground - want.hips;
@@ -637,7 +681,7 @@ namespace voxigen
             hips.spin = hips.spin + (off * 160 - hips.spin * 18) * (help * FRAME);
             Rig::Part &chest = m_rig.parts[static_cast<size_t>(m_chest)];
             chest.spin = chest.spin + (asVector(wanted(m_chest) * back(turnOf(m_chest))) * 160 - chest.spin * 18) * (help * FRAME);
-            const Vec3 by = turned(facing, Vec3{-fast, 0, -aside}) * (help * 4 * FRAME) + Vec3{0, std::clamp(-tall * 30, 0.0, 60.0) * help * FRAME, 0};
+            const Vec3 by = turned(facing, Vec3{-fast, 0, -aside}) * (help * 4 * FRAME) + Vec3{0, (m_hasLow ? std::clamp(-tall * 60 - m_rig.speed().y * 14, 0.0, 1.7 * m_rig.gravity) : std::clamp(-tall * 30, 0.0, 60.0)) * help * FRAME, 0}; // To get up takes more of it
             for (Rig::Part &p : m_rig.parts) p.speed = p.speed + by;
         }
 
@@ -669,7 +713,8 @@ namespace voxigen
             const double off = std::clamp((length(tips) - 1) / 4, 0.0, 1.0);
             m_unsteady += (off - m_unsteady) * (off > m_unsteady ? 0.25 : 0.03); // Quickly there, and slowly gone
             // Someone who stands steps to where they fall, with the foot that is free to go there, until it is over
-            const bool stands = pace_ < 1 && !runs && std::abs(m_turn) < 0.1 && std::all_of(want.down.begin(), want.down.end(), [](auto d) { return d != 0; });
+            m_unsteady *= held;
+            const bool stands = low < 0.05 && pace_ < 1 && !runs && std::abs(m_turn) < 0.1 && std::all_of(want.down.begin(), want.down.end(), [](auto d) { return d != 0; });
             if (!stands) m_catches = false;
             else if (!m_catches && length(tips) > std::max(1.2, 4.5 - 3 * unsteadily[2]))
             {
@@ -740,19 +785,19 @@ namespace voxigen
             }
             swing = std::clamp(swing, -0.9, 0.9), out = std::clamp(out, -0.6, 0.6);
             const Quat bend = facing * about(Y, -turn) * about(X, -s * out) * about(Z, swing) * home;
-            aim(leg.thigh, back(over) * bend * over * hip);
+            aim(leg.thigh, low > 0 ? blend(back(over) * bend * over * hip, about(X, -s * 0.35 * fix[1]) * about(Z, 0.45 * fix[0]) * rel, low) : back(over) * bend * over * hip);
             const auto stiffly = [&](int p, double much) { m_rig.joints[static_cast<size_t>(p)].stiff = m_stiff[static_cast<size_t>(p)] * std::clamp(much, 0.15, 1.6); };
             for (int p : {leg.thigh, leg.shin, leg.foot})
                 if (p >= 0) m_rig.joints[static_cast<size_t>(p)].drag = std::max(0.05, habit(carries ? 18 : 19)) * (p == leg.foot ? 0.6 : 1) * m_rig.mass() * GRAVITY;
             stiffly(leg.thigh, carries ? 1 : habit(14));
             if (leg.foot >= 0) stiffly(leg.foot, habit(16));
-            if (carries && !down && downSoon) tempo += habit(17);
-            if (!finds && !carries && want.down[l] && !this->moment(m_time - 0.12).down[l]) tempo -= habit(17);
+            if (carries && !down && downSoon) tempo += held * habit(17);
+            if (!finds && !carries && want.down[l] && !this->moment(m_time - 0.12).down[l]) tempo -= held * habit(17);
             if (leg.shin >= 0)
             {
                 stiffly(leg.shin, carries ? habit(15) : habit(14));
                 // Knees and elbows only bend one way, which is about the axis that the motion bends them about
-                const double more = 0.5 * fix[3] + loose * 0.3 + (carries ? 0 : habit(8)) + (brushes ? 0.35 : 0) + 0.6 * unsteadily[1] * m_unsteady;
+                const double more = 0.5 * fix[3] + held * (loose * 0.3 + (carries ? 0 : habit(8)) + (brushes ? 0.35 : 0) + 0.6 * unsteadily[1] * m_unsteady);
                 aim(leg.shin, relative(leg.shin) * about(Z, (leg.front > 0 ? 1 : -1) * more));
             }
             if (leg.foot >= 0)
@@ -764,7 +809,7 @@ namespace voxigen
                 if (carries) toe += habit(4) * ahead, edge += habit(5) * aside;
                 else sole = blend(sole, back(shin) * wanted(leg.foot), std::clamp(habit(12), 0.0, 1.0));
                 const Quat press = facing * about(X, std::clamp(edge, -0.4, 0.4)) * about(Z, -std::clamp(toe, -0.6, 0.6)) * home;
-                aim(leg.foot, back(shin) * press * shin * sole);
+                aim(leg.foot, low > 0 ? blend(back(shin) * press * shin * sole, relative(leg.foot) * about(Z, 0.4 * fix[4]), low) : back(shin) * press * shin * sole);
             }
             leanX += fix[6] / static_cast<double>(legs), leanZ += fix[7] * s / static_cast<double>(legs);
         }
@@ -774,7 +819,7 @@ namespace voxigen
             const Quat over = turnOf(above), 
                 // Whoever is in a hurry falls to where they want to be: the head leads, and to turn, a shoulder does
                        lean = facing * about(Y, -0.6 * urge * std::clamp(heading, -1.0, 1.0)) * about(X, 0.3 * leanZ - 0.55 * urge * std::clamp(aside / 12, -1.0, 1.0)) * about(Z, 0.4 * leanX + habit(7) * fast / 20 + 0.55 * urge * std::clamp(fast / 12, -1.0, 1.0)) * home;
-            aim(m_chest, blend(relative(m_chest), back(over) * lean * wanted(m_chest), std::clamp(habit(6), 0.0, 1.0)));
+            aim(m_chest, blend(relative(m_chest), back(over) * lean * wanted(m_chest), std::clamp(habit(6), 0.0, 1.0) * (1 - 0.6 * low)));
             if (m_head && urge > 0)
             {
                 const Quat neck = turnOf(m_rig.joints[static_cast<size_t>(m_head)].above), to = facing * about(Y, -0.8 * urge * std::clamp(heading, -1.2, 1.2)) * about(X, -0.4 * urge * std::clamp(aside / 12, -1.0, 1.0)) * about(Z, 0.4 * urge * std::clamp(fast / 12, -1.0, 1.0)) * home;
@@ -788,7 +833,17 @@ namespace voxigen
                 const double s = m_sides[static_cast<size_t>(arm)], out = m_unsteady * (1.1 * unsteadily[0] + unsteadily[3] * std::clamp(-tips.z * s / 3, -1.0, 1.0));
                 aim(arm, about(X, -s * std::clamp(out, 0.0, 1.7)) * relative(arm));
             }
-        m_rig.step(FRAME, 10, m_fallen || want.hips < 0.6 * std::min(TALL, m_moments.front().hips + 0.4 * TALL)); // On the floor all of it touches
+        // Down there, arms carry weight as well, and everybody puts more into it
+        for (size_t p = 1; p < m_rig.joints.size(); ++p)
+        {
+            Rig::Joint &j = m_rig.joints[p];
+            const double more = 1 + low * (m_strong[p] < 3 * weight_ ? 2.2 : 0.4);
+            j.strong = m_strong[p] * more;
+            if (low > 0) j.stiff = m_stiff[p] * more;
+            else if (m_wasLow > 0) j.stiff = m_stiff[p];
+        }
+        m_wasLow = low;
+        m_rig.step(FRAME, 10, m_fallen || m_hasLow); // Whoever may be on the floor can touch it with everything
         m_time += FRAME * std::clamp(tempo, 0.4, 1.8);
         m_beat += FRAME * 2 * PI / (length(m_run) > 9 ? 0.7 : 0.9);
         if (m_held > 0) m_held -= FRAME;
@@ -809,7 +864,12 @@ namespace voxigen
         {
             const Moment &now = this->moment(m_time);
             const Vec3 stands = turned(back(about(Y, -this->way())), turned(turnOf(m_chest), Y));
-            m_fallen = m_fallen || dot(stands, now.up) < 0.45 || m_rig.parts[0].at.y - m_rig.ground(m_rig.parts[0].at.x, m_rig.parts[0].at.z) < 0.6 * std::min(now.hips, TALL);
+            const double high = m_rig.parts[0].at.y - m_rig.ground(m_rig.parts[0].at.x, m_rig.parts[0].at.z);
+            // Fallen is whoever is down when they should be up. On the way up or down there is a little time to make up for it.
+            const bool wrong = dot(stands, now.up) < 0.45 - 0.45 * now.low || high < 0.6 * std::min(now.hips, TALL) - 1.5 * now.low;
+            const bool stretch = m_hasLow;
+            m_wrong = wrong ? m_wrong + FRAME : 0;
+            m_fallen = m_fallen || (wrong && (!stretch || m_wrong > 0.5));
         }
     }
 
@@ -876,7 +936,8 @@ namespace voxigen
         const Quat home = back(about(Y, -towards));
         const Vec3 speed = turned(home, m_rig.speed()), run = turned(home, m_run);
         const double on = this->ended() ? 0 : 1, goes = on * want.goes.x * (1 - 0.6 * m_heeds) + run.x, sides = on * want.goes.z * (1 - 0.6 * m_heeds) + run.z, pace = std::hypot(goes, sides);
-        const double wideness = std::max(5.0, 0.35 * pace), tall = m_rig.parts[0].at.y - m_rig.ground(m_rig.parts[0].at.x, m_rig.parts[0].at.z) - want.hips;
+        const double wideness = m_hasLow ? std::max(1.5, 0.5 * pace) : std::max(5.0, 0.35 * pace), // Crawling is slow, so standing still would pass for it
+                     tall = m_rig.parts[0].at.y - m_rig.ground(m_rig.parts[0].at.x, m_rig.parts[0].at.z) - want.hips;
         const double faces = near(wrapped(towards - this->way()), 0.4);
         double feet = 0; // Whether the right ones are on the ground
         for (size_t l = 0; l < m_legs.size(); ++l) feet += (m_legs[l].press > 0.05) == (want.down[l] != 0);
@@ -1043,21 +1104,27 @@ namespace voxigen
             kind = static_cast<Motion::Practice::Ground>(kinds[random() % kinds.size()]);
         }
         else if (random() % 4 == 0) kind = Motion::Practice::Flat;
-        body.ground(kind, as.much / 100.0 * rough, round * 3 + static_cast<uint32_t>(life));
-        const double gravity = as.most ? as.gravity * std::pow(static_cast<double>(as.most) / as.gravity, any(0, 1)) : as.gravity;
+        const auto &field = body.field();
+        if (!field) body.ground(kind, as.much / 100.0 * rough, round * 3 + static_cast<uint32_t>(life));
+        const double gravity = field ? 100 : as.most ? as.gravity * std::pow(static_cast<double>(as.most) / as.gravity, any(0, 1)) : as.gravity;
         body.gravity(1 + (gravity / 100.0 - 1) * rough);
-        body.grip(1 + (as.grip / 100.0 - 1) * rough), body.sways(as.sway / 100.0 * rough, as.dizzy / 100.0 * rough, round * 3 + static_cast<uint32_t>(life));
+        body.grip(1 + (as.grip / 100.0 - 1) * rough), body.sways(std::max(as.sway / 100.0, field ? field->sway : 0) * rough, as.dizzy / 100.0 * rough, round * 3 + static_cast<uint32_t>(life));
         // Each of the things that pull on it is there in two tries out of three, and as strong as it happens to be, up to what was asked for.
         // So it learns each by itself, and all of them together.
         const auto some = [&](int much) { return much && random() % 3 ? much / 100.0 * rough * any(0.3, 1) : 0.0; };
-        const double from_ = any(0, 2 * PI), blows = 0.25 * some(as.wind), holds = some(as.carry), shared = random() % 3 ? 0 : 0.5;
+        const double from_ = any(0, 2 * PI), blows = 0.25 * some(std::max(as.wind, field ? static_cast<int>(field->wind * 100) : 0)), holds = some(as.carry), shared = random() % 3 ? 0 : 0.5;
         const bool leftHand = random() % 2;
         body.wind({std::cos(from_) * blows, 0, std::sin(from_) * blows});
         if (as.carry || as.pack) body.load(holds * (leftHand ? 1 - shared : shared), holds * (leftHand ? shared : 1 - shared), some(as.pack));
         const double when = any(0, 1);
         // Now and then it has to get going by itself. Those with an urge always practise that.
         const bool still = body.fast() > 1 && level > 0.5 && as.urge > 0 && random() % 2;
-        body.place(0, 0, 0, when, !still);
+        if (!field) body.place(0, 0, 0, when, !still);
+        else
+        {
+            const auto at = field->start(static_cast<uint32_t>(random()));
+            body.in(field, rough, at[0], at[1]), body.place(at[0], at[1], at[2], when, !still);
+        }
         if (std::abs(body.turns()) > 0.1) return body.turns() * (random() % 2 ? 1 : -1) * std::clamp(0.3 + level * 0.8, 0.0, 1.0);
         // Those that go somewhere have to be able to turn
         return body.fast() > 3 && random() % 3 ? any(-0.55, 0.55) * std::clamp(level * 1.2, 0.0, 1.0) : 0;
@@ -1084,7 +1151,14 @@ namespace voxigen
                     const double a = any(0, 2 * PI), much = any(0.4, 1) * shoved;
                     body.push({std::cos(a) * much, 0, std::sin(a) * much}), next += (as.yield > 40 ? 120 : 60) + static_cast<int>(random() % 60);
                 }
-                if (body.ended()) way = 0, body.place(0, 0, 0, any(0, 0.9)); // Another go, from somewhere else in it
+                if (body.ended()) // Another go, from somewhere else in it
+                {
+                    way = 0;
+                    const auto &field = body.field();
+                    const auto at = field ? field->start(static_cast<uint32_t>(random())) : std::array<double, 3>{};
+                    body.place(at[0], at[1], at[2], any(0, 0.9));
+                }
+                if (body.field() && f % 6 == 0) way += 0.1 * body.field()->avoid(body.at().x, body.at().z, body.way(), 2.6); // Nobody has to walk into a wall
                 body.steer((way += turns * Follower::FRAME) + body.base());
                 body.step(knows);
                 if (body.fallen()) break;

@@ -68,6 +68,8 @@ namespace voxigen
 
         /// A recording of a part of this one, from and to between 0 and 1. If it loops, its end is brought to its start.
         Motion part(double from, double to, bool loop) const;
+        /// Where in it something goes round best, as parts of how long it is
+        std::pair<double, double> round() const;
 
         std::string name{"A motion"};
         double seconds{1};
@@ -97,6 +99,7 @@ namespace voxigen
             bool operator==(const Practice &) const = default;
         } practice;
         static const std::vector<std::string> &grounds();
+        std::string place; ///< The world it is practised in, or nothing
         double side{0}, turns{0}; ///< How far it goes sideways, as go, and how far it turns, in degrees a second
         std::vector<std::string> skills; ///< Networks on top of the first, one after the other (see Skill in VoxFollow.hpp)
         std::string learned; ///< What a body has learned about doing it, as letters (see VoxFollow.hpp), or nothing
@@ -134,6 +137,7 @@ namespace voxigen
         };
         static Keys keyed(const std::vector<Quat> &turns, double close, bool loops);
         static Path pathed(const std::vector<Vec3> &places, double close);
+        void ahead(); // Turns a recording so that it starts out facing ahead
         std::vector<Keys> m_keys;
         Path m_path;
         double m_rate{30};

@@ -9,6 +9,7 @@
  */
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <random>
 
@@ -67,6 +68,27 @@ namespace voxigen
         Out think(const std::array<double, FollowNetwork::SENSES> &senses, const std::array<double, Skill::MORE> &more, std::vector<double> *inside = nullptr) const;
     };
 
+    class Recipe;
+    /// The ground of a world, as large as it is for someone whose hips are at Follower::TALL
+    struct Field
+    {
+        int wide{0};
+        double cell{1};
+        std::vector<float> high, grip; ///< Of each place, x first. grip is next to what is usual.
+        std::vector<uint8_t> made;     ///< Of which material
+        std::vector<std::array<float, 2>> starts;
+        double wind{0}, sway{0};
+        double tempo{1}; ///< Where things fall slowly, bodies move slowly, too, and then it is the same for them. So this is all that is left of gravity: how fast time goes.
+        size_t at(double x, double z) const { return static_cast<size_t>(std::clamp(static_cast<int>(std::floor(z / cell)), 0, wide - 1)) * static_cast<size_t>(wide) + static_cast<size_t>(std::clamp(static_cast<int>(std::floor(x / cell)), 0, wide - 1)); }
+        double height(double x, double z) const { return high[this->at(x, z)]; }
+        /// That of a place that has grown, for someone for whom k of its voxels are as long as one here
+        static Field of(const Recipe &place, double k);
+        /// Whether something is in the way ahead: which way to turn, or 0
+        double avoid(double x, double z, double way, double step) const;
+        /// Somewhere to start, x and z, and a way with some room ahead
+        std::array<double, 3> start(uint32_t seed) const;
+    };
+
     class Follower
     {
     public:
@@ -79,6 +101,9 @@ namespace voxigen
         void step(const Knowledge &knows);
         std::vector<double> *listens{nullptr}; ///< Gets what the neurons say, leg after leg, if it is there
         void push(Vec3 speed);
+        /// It is in a world from now on. rough: how much of its ups and downs there is, from 0 to 1, as seen from x, z.
+        void in(std::shared_ptr<const Field> field, double rough, double x, double z);
+        const std::shared_ptr<const Field> &field() const { return m_field; }
         void gravity(double much) { m_rig.gravity = GRAVITY * much; } ///< 1 is as it is here
         /// The ground is like this from now on. A little of it around 0, 0 is level, to start from.
         void ground(Motion::Practice::Ground kind, double much, uint32_t seed);
@@ -104,8 +129,10 @@ namespace voxigen
         void load(double left, double right, double back);
         /// Blows at it from now on, that hard, next to its own weight. It comes and goes.
         void wind(Vec3 force) { m_wind = force; }
+        void slick(std::function<double(double x, double z)> how) { m_rig.slick = std::move(how); } ///< How well the ground holds there, next to elsewhere
         void grip(double much) { m_rig.grip = 0.9 * much; }
         double unsteady() const { return m_unsteady; }
+        std::array<double, 4> look() const { const Moment &m = this->moment(m_time); return {m_rig.parts[0].at.y - m_rig.ground(m_rig.parts[0].at.x, m_rig.parts[0].at.z), m.hips, m.low, m.up.y}; } ///< How high its hips are and should be, and how much of it is on the floor
         double hurts() const; ///< How far its joints are out of where they are comfortable, from 0 to 1
         double heeds() const { return m_heeds; } ///< How much it goes along with a push now, from 0 to 1
         /// As the puppet's own pieces would be, in the middle of their box, so that it can be drawn there
@@ -132,6 +159,7 @@ namespace voxigen
             Vec3 middle, up; // Of the weight, and of the chest
             Vec3 goes;     // How fast, as seen from the way it faces then
             double yaw{0}; // And that way
+            double low{0}; // From 0, on its feet, to 1, down on the floor, where all of it can touch and nothing has to be balanced
             double hips{0};
             std::vector<Vec3> feet; // From the middle of the weight
             std::vector<char> down;
@@ -141,7 +169,9 @@ namespace voxigen
         std::vector<int> m_partOf, m_pieceOf;
         std::vector<Leg> m_legs;
         std::vector<Moment> m_moments;
-        std::vector<double> m_matters, m_stiff;
+        std::vector<double> m_matters, m_stiff, m_strong;
+        bool m_hasLow{false}; // Whether any of the motion is on the floor
+        double m_wasLow{0}, m_wrong{0}; // For how long it has been far from what it should do
         Quat m_facing;
         double m_scale, m_seconds, m_go, m_time{0}, m_way{0}, m_effort{0};
         double m_side, m_turn;
@@ -156,8 +186,10 @@ namespace voxigen
         bool m_travels{false}; // The motion itself says where it goes and turns, and not only how fast
         double m_turned{0};    // By every time round of it
         double m_base{0};
+        std::shared_ptr<const Field> m_field;
         double yawAt(double t) const;
         void travel();
+        static double yawOf(Quat q, double was);
         double m_clock{0}, m_sways{0}, m_dizzy{0}, m_unsteady{0};
         std::array<double, 4> m_waves{};
         bool m_catches{false};

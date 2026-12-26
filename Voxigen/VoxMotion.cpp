@@ -487,6 +487,7 @@ namespace voxigen
                 p.most = p.most > p.gravity ? std::min(p.most, 300) : 0;
             }
             else if (w[0] == "learned") { if (w.size() != 2 || w[1].size() < 100 || w[1].size() > 4000) fail("What was learned is one long word, and some of it is missing."); m.learned = w[1]; }
+            else if (w[0] == "in") { if (w.size() != 2 || w[1].size() > 40) fail("in needs the name of one world."); m.place = w[1]; }
             else if (w[0] == "like") fail("The recording that this was learned from is not on this device.");
             else if (w[0] == "keys") // keys thigh.l and its signs, or keys path
             {
@@ -581,6 +582,7 @@ namespace voxigen
             if (practice.dizzy) out += " dizzy " + std::to_string(practice.dizzy);
             out += "\n";
         }
+        if (!place.empty()) out += "in " + place + "\n";
         if (!learned.empty()) out += "learned " + learned + "\n";
         for (const std::string &one : skills) out += "skill " + one + "\n";
         const auto wave = [&](const std::string &what, const Wave &w)
@@ -702,6 +704,55 @@ namespace voxigen
             out.times.push_back(static_cast<float>(i)), out.places.push_back(places[i]);
         return out;
     }
+    static double yawIn(Quat q) { return -2 * std::atan2(q.y, q.w); }
+    void Motion::ahead()
+    {
+        const int hips = this->find("hips");
+        if (hips < 0 || !recorded()) return;
+        double x = 0, z = 0;
+        for (int k = 0; k <= (loops ? 40 : 0); ++k)
+            if (const double yaw = yawIn(this->turn(hips, seconds * k / 40.0 * (1 - 1e-6))); true) x += std::cos(yaw), z += std::sin(yaw);
+        const Quat back_ = about({0, 1, 0}, std::atan2(z, x));
+        for (Keys &k : m_keys) for (Quat &q : k.turns) q = straight(back_ * q);
+        for (Vec3 &p : m_path.places) p = turned(back_, p);
+        const Vec3 on = turned(back_, {go, 0, side});
+        go = on.x, side = on.z;
+    }
+    std::pair<double, double> Motion::round() const
+    {
+        const double each = 1.0 / 15;
+        const int many = std::min(1200, static_cast<int>(seconds / each));
+        std::vector<int> main;
+        for (size_t b = 0; b < m_names.size(); ++b)
+            if (limb(m_names[b]) || m_names[b] == "chest" || m_names.size() < 12) main.push_back(static_cast<int>(b));
+        const int hips = this->find("hips");
+        if (many < 10 || main.empty()) return {0, 1};
+        std::vector<std::vector<Quat>> all;
+        for (int f = 0; f < many; ++f)
+        {
+            const Quat back_ = hips < 0 ? Quat{} : about({0, 1, 0}, yawIn(this->turn(hips, f * each)));
+            std::vector<Quat> now;
+            for (int b : main) now.push_back(back_ * this->turn(b, f * each));
+            all.push_back(std::move(now));
+        }
+        const auto off = [&](int a, int b) { double sum = 0; for (size_t i = 0; i < main.size(); ++i) sum += std::pow(apart(all[static_cast<size_t>(a)][i], all[static_cast<size_t>(b)][i]), 2); return std::sqrt(sum / static_cast<double>(main.size())); };
+        std::vector<double> goes{0}; // How much it has moved until then
+        for (int f = 1; f < many; ++f) goes.push_back(goes.back() + off(f - 1, f));
+        const auto gone = [&](int a, int b) { const Vec3 p = this->move(a * each), q = this->move(b * each); return std::hypot(q.x - p.x, q.z - p.z) / ((b - a) * each); };
+        std::vector<double> paces; // How fast it usually gets ahead: what goes round should, too
+        for (int f = 0; f + 15 < many; f += 5) paces.push_back(gone(f, f + 15));
+        std::sort(paces.begin(), paces.end());
+        const double pace = paces.empty() ? 0 : paces[paces.size() * 6 / 10];
+        double best = 1e9;
+        std::pair<double, double> out{0, 1};
+        for (int a = 1; a + 8 < many; ++a)
+            for (int b = a + 8; b < std::min(many - 1, a + 60); ++b)
+            {
+                const double moves = goes[static_cast<size_t>(b)] - goes[static_cast<size_t>(a)], odd = off(a, b) + 0.5 * off(a - 1, b - 1) + 0.5 * off(a + 1, b + 1);
+                if (const double how = (odd + 0.03) / std::min(1.6, moves + 0.05) + 0.0015 * (b - a) + 0.25 * std::max(0.0, 1 - gone(a, b) / (pace + 1e-3)); how < best) best = how, out = {a * each / seconds, b * each / seconds}; // Standing still goes round, too, but that isn't meant
+            }
+        return out;
+    }
     Motion Motion::part(double from, double to, bool loop) const
     {
         Motion out = *this;
@@ -742,6 +793,7 @@ namespace voxigen
             out.go = out.side = 0;
         }
         out.m_path = pathed(places, 0.4);
+        out.ahead();
         return out;
     }
     std::array<Motion::Wave, 3> Motion::fitted(const std::vector<Quat> &turns, int frames, double close, bool loops)
@@ -930,6 +982,7 @@ namespace voxigen
             m.m_moves[a] = fitted(moves[a], 1.5, trend[a], m.loops);
             if (a != 1 && m.loops) m.m_moves[a].middle = 0;
         }
+        if (how.exact) m.ahead();
         if (off) *off = worst;
         return m;
     }

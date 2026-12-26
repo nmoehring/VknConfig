@@ -1,6 +1,7 @@
 // Puts a new network on top of what someone knows, as in the app, and tells how well that goes (see VoxFollow.hpp).
 //   ./skill <motion.txt> <which person> <rounds> <name> <neurons> <most> <loose, 0 to 1> [file with what is known already]
 // MORE is added to the motion's words, like MORE="practice flat hills rubble 60 gravity 60 to 150 shoves 100 yield 50".
+// IN is the file of a world to practise in.
 // NONE=1 trains the first network by itself instead. OUT is a file to write all of it to.
 #include <chrono>
 #include <cstdio>
@@ -9,6 +10,7 @@
 #include <thread>
 
 #include "VoxFollow.hpp"
+#include "VoxRecipe.hpp"
 using namespace voxigen;
 static std::string all(const char *file) { std::ifstream in{file}; return {std::istreambuf_iterator<char>(in), {}}; }
 int main(int many, char **args)
@@ -17,6 +19,14 @@ int main(int many, char **args)
     Motion motion = Motion::read(text);
     const Puppet who = Puppet::person(std::stoi(args[2]));
     std::vector<Follower> bodies(2, Follower{who, motion});
+    if (const char *world = std::getenv("IN"))
+    {
+        Recipe place{all(world), 1};
+        place.grow(place.steps());
+        const auto field = std::make_shared<Field>(Field::of(place, 0.375 / (Follower::TALL / who.hips())));
+        std::printf("%d wide, %zu starts\n", field->wide, field->starts.size());
+        for (auto &b : bodies) b.in(field, 1, field->starts[0][0], field->starts[0][1]);
+    }
     Knowledge below{FollowNetwork::learned()};
     if (many > 8) below = Knowledge::read(Motion::read(all(args[8]))).value();
     std::vector<int> ranked;

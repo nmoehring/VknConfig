@@ -9,6 +9,7 @@
 #include "../Voxigen/include/VoxMotion.hpp"
 #include "../Voxigen/include/VoxPosing.hpp"
 #include "../Voxigen/include/VoxFollow.hpp"
+#include "../Voxigen/include/VoxRecipe.hpp"
 
 using namespace voxigen;
 
@@ -496,4 +497,49 @@ TEST(MotionTest, ARecordingIsKeptAsItIs)
     EXPECT_NEAR(part.seconds, again.seconds / 2, 0.05);
     EXPECT_GT(part.go, 50);
     EXPECT_THROW(Motion::read("motion Lost\nlike abc123"), Motion::Wrong);
+}
+
+TEST(MotionTest, FindsWhereItGoesRound)
+{
+    // Three seconds of standing, and then steps of one second each, going off to the side of where the recording began
+    std::string text = "HIERARCHY\nROOT Hips\n{\nOFFSET 0 0 0\nCHANNELS 6 Xposition Yposition Zposition Zrotation Yrotation Xrotation\n";
+    for (const std::string side : {"Left", "Right"})
+        text += "JOINT " + side + "UpLeg\n{\nOFFSET " + (side == "Left" ? "1.6" : "-1.6") + " 0 0\nCHANNELS 3 Zrotation Yrotation Xrotation\nJOINT " + side + "Leg\n{\nOFFSET 0 -7 0\nCHANNELS 3 Zrotation Yrotation Xrotation\nJOINT " + side + "Foot\n{\nOFFSET 0 -7 0\nCHANNELS 3 Zrotation Yrotation Xrotation\nEnd Site\n{\nOFFSET 0 -1 2\n}\n}\n}\n}\n";
+    text += "}\nMOTION\nFrames: 240\nFrame Time: 0.0333333\n";
+    for (int f = 0; f < 240; ++f)
+    {
+        const double t = std::max(0.0, f / 30.0 - 3), swing = t > 0 ? 25 * std::sin(t * 6.283185) : 0;
+        text += std::to_string(t * 12) + " 15 0 0 90 0";
+        for (int s : {1, -1}) text += " 0 0 " + std::to_string(s * swing) + " 0 0 " + std::to_string(t > 0 ? 15 + 15 * std::sin(t * 6.283185 * 1 + s) : 0) + " 0 0 0";
+        text += "\n";
+    }
+    const Take take = Take::fromBvh(text);
+    const Motion all = Motion::from(take, {Motion::Fit::Once, 0, -1, 0.5, true});
+    const auto [from, to] = all.round();
+    EXPECT_GT(from * all.seconds, 2.6);
+    EXPECT_NEAR((to - from) * all.seconds, 1, 0.12);
+    const Motion loop = all.part(from, to, true);
+    EXPECT_TRUE(loop.loops);
+    EXPECT_GT(loop.go, 50); // Ahead is where it faces
+    EXPECT_NEAR(loop.side, 0, 10);
+}
+
+TEST(FollowTest, PractisesInAWorld)
+{
+    Recipe place{"name Hall\nworld 128\ngravity 25\nwind 30\nsway 10\ngrip glass 20\nbox 0:128 0:4 0:128 paper\nbox 0:64 3 0:128 glass\nbox 100:128 4:40 0:128 stone\nstart 40 60\nwalk 20 64\n", 1};
+    ASSERT_TRUE(place.good()) << place.error();
+    place.grow(place.steps());
+    const auto field = std::make_shared<Field>(Field::of(place, 2));
+    EXPECT_EQ(field->wide, 128);
+    EXPECT_NEAR(field->tempo, 0.5, 1e-9);
+    EXPECT_NEAR(field->height(10, 30), 2, 1e-5); // Half as many of theirs
+    EXPECT_NEAR(field->grip[field->at(10, 30)], 0.2, 1e-5);
+    EXPECT_NEAR(field->grip[field->at(40, 30)], 1, 1e-5);
+    ASSERT_EQ(field->starts.size(), 1u);
+    EXPECT_NEAR(field->starts[0][0], 20, 1e-5);
+    EXPECT_EQ(field->avoid(20, 30, 0, 2.6), 0);
+    EXPECT_NE(field->avoid(43, 30, 0, 2.6), 0); // There is a wall
+    // The place is in the words of whoever practises there
+    const Motion m = Motion::read("motion Mine\nseconds 1\nloop\ngo 100\nfree\nin ice");
+    EXPECT_EQ(Motion::read(m.write()).place, "ice");
 }

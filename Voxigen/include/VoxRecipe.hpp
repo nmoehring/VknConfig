@@ -149,6 +149,10 @@ namespace voxigen
         const std::array<int, 5> &view() const { return m_view; }
         const std::optional<std::array<int, 3>> &grill() const { return m_grill; }
 
+        int wind() const { return m_wind; }       ///< For bodies that learned to move, in percent of a storm
+        int sway() const { return m_sway; }       ///< How much it tips about, like a ship
+        int grip(int material) const { return m_grips.contains(material) ? m_grips.at(material) : 100; } ///< In percent
+        const std::vector<std::array<int, 2>> &starts() const { return m_starts; } ///< Where someone can start to practise
         int gravity() const { return m_gravity; } ///< In percent of what it is here
         int hour() const { return m_hour; }       ///< The time of day it starts at, in minutes, or -1 if it doesn't say
         int day() const { return m_day; }         ///< How many seconds a day takes. 0 is a day that stands still.
@@ -305,6 +309,9 @@ namespace voxigen
         std::array<int, 5> m_view{-1, 0, 0, 0, 1};
         std::optional<std::array<int, 3>> m_grill;
         size_t m_done{0};
+        int m_wind{0}, m_sway{0};
+        std::map<int, int> m_grips;
+        std::vector<std::array<int, 2>> m_starts;
         int m_gravity{100}, m_hour{-1}, m_day{0};
         std::vector<Model> m_models; // Those that steps point to
         std::vector<Placed> m_placed;

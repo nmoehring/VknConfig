@@ -147,6 +147,7 @@ namespace voxigen
         bool walled{false};
         double gravity{70};
         double grip{0.9}; ///< How well feet hold on to the ground, next to how hard they are pressed on it
+        std::function<double(double x, double z)> slick; ///< How well the ground holds there, next to elsewhere, if that differs
         Vec3 drift;       ///< Pulls on all of it sideways, as when the ground tips
 
         /// How large the part's voxels are, next to the world's, is the scale. Nothing on it is heavier than heaviest.

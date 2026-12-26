@@ -306,7 +306,7 @@ namespace voxigen
         r = turned(p.turn, corner - p.center);
         Vec3 slid = p.at + r - c.hold;
         slid.y = 0;
-        const double far = length(slid), most = grip * std::max(held, 0.5 * (held + c.pressed * dt * dt));
+        const double far = length(slid), most = grip * (slick ? slick(now.x, now.z) : 1) * std::max(held, 0.5 * (held + c.pressed * dt * dt));
         if (far > 1e-9 && shove(slid * (-1 / far), most, far) >= most)
             c.hold = p.at + turned(p.turn, corner - p.center);
     }

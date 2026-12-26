@@ -144,7 +144,7 @@ namespace voxigen
             return out;
         }
 
-        const std::vector<std::string> VERBS{"kind", "map", "sprout", "live", "become", "rooms", "here", "step", "world", "turn", "let", "grow", "rule", "origin", "box", "ball", "tube", "carve", "repeat", "make", "put", "write", "end", "person", "stand", "walk", "grill", "spot", "slider", "gravity", "hour", "day", "model"};
+        const std::vector<std::string> VERBS{"kind", "map", "sprout", "live", "become", "rooms", "here", "step", "world", "turn", "let", "grow", "rule", "origin", "box", "ball", "tube", "carve", "repeat", "make", "put", "write", "end", "person", "stand", "walk", "grill", "spot", "slider", "gravity", "hour", "day", "model", "wind", "sway", "grip", "start"};
     }
 
     const std::vector<std::string> &Recipe::materials()
@@ -972,7 +972,7 @@ namespace voxigen
                     r.m_line = static_cast<int>(i) + 1;
                     continue;
                 }
-                if (m_out && (verb == "world" || verb == "person" || verb == "walk" || verb == "stand" || verb == "spot" || verb == "grill" || verb == "gravity" || verb == "hour" || verb == "day" || verb == "slider" || verb == "value"))
+                if (m_out && (verb == "world" || verb == "person" || verb == "walk" || verb == "stand" || verb == "spot" || verb == "grill" || verb == "gravity" || verb == "wind" || verb == "sway" || verb == "grip" || verb == "start" || verb == "hour" || verb == "day" || verb == "slider" || verb == "value"))
                     fail("It is too late for " + verb + " once it has grown. That belongs outside of key and when.");
                 if (verb == "set" || verb == "say" || verb == "buzz" || verb == "go" || verb == "again" || verb == "open")
                     does(verb, scope);
@@ -1108,6 +1108,19 @@ namespace voxigen
             }
             else if (verb == "gravity") // gravity 40, in percent
                 r.m_gravity = std::clamp(number(), 5, 300);
+            else if (verb == "wind") r.m_wind = std::clamp(number(), 0, 100);
+            else if (verb == "sway") r.m_sway = std::clamp(number(), 0, 100);
+            else if (verb == "grip") // grip glass 15: how well that holds a foot, in percent
+            {
+                const int what = number();
+                r.m_grips[what] = std::clamp(number(), 2, 200);
+            }
+            else if (verb == "start") // start 40 60, where someone can start to practise
+            {
+                const int x = number(), z = number();
+                const auto at = scope.origin.point(x, 0, z);
+                if (r.m_starts.size() < 200) r.m_starts.push_back({at[0], at[2]});
+            }
             else if (verb == "hour") // hour 14, and minutes
             {
                 const int hour = rest(number(), 24);
