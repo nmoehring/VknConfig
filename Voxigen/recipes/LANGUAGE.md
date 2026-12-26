@@ -206,6 +206,8 @@ A motion is a text of its own, not a part of a place. It doesn't say which model
     loop                      and then again, or: once
     go 135                    how fast it goes ahead: percent of the height of the hips, in a second
     flies                     it leaves the ground. Without this, whatever is lowest is always on it.
+    learned ^<CX^DebT...      what a body learned by practising it, one letter for each number of its network. Leave
+                              it out, and the motion is only shown. With it, whoever follows it has weight and can fall.
     move side 0 4 90          the hips: ahead or side, in percent of their height. And move up, for what flies: how far
                               its lowest part is off the ground then.
     bone thigh.l swing 4 24 90 4 30       a bone, and how it turns: swing, turn or lean, in degrees

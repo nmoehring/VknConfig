@@ -1,4 +1,5 @@
 // Skeletons and motions: names, fitting, and that anything with bones can follow
+#include <random>
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -7,6 +8,7 @@
 
 #include "../Voxigen/include/VoxMotion.hpp"
 #include "../Voxigen/include/VoxPosing.hpp"
+#include "../Voxigen/include/VoxFollow.hpp"
 
 using namespace voxigen;
 
@@ -324,4 +326,58 @@ TEST(PosingTest, SidesCanBeAlikeOrSwapped)
     step.swapped(0, 0.5);
     EXPECT_LT(length(end("thigh.r", 0.5) - mirrored(end("thigh.l", 0))), 1);
     EXPECT_LT(length(end("thigh.l", 0.5) - mirrored(end("thigh.r", 0))), 1);
+}
+
+TEST(FollowTest, WhatWasLearnedFitsInTheWords)
+{
+    std::vector<float> all(FollowNetwork::ALL);
+    std::mt19937 random{4};
+    for (float &v : all) v = static_cast<float>(random() % 2001) / 1000 - 1;
+    const std::string letters = FollowNetwork::from(all).write();
+    EXPECT_EQ(letters.size(), all.size());
+    const auto again = FollowNetwork::read(letters);
+    ASSERT_TRUE(again);
+    for (size_t i = 0; i < all.size(); ++i) EXPECT_NEAR(again->numbers()[i], all[i], 0.045);
+    EXPECT_EQ(again->write(), letters);
+    EXPECT_FALSE(FollowNetwork::read("abc"));
+    EXPECT_TRUE(FollowNetwork::read(FollowNetwork::learned().write()));
+
+    Motion m = Motion::read("motion Stand\nseconds 2\nloop\nbone chest swing -1 2 0\n");
+    m.learned = letters;
+    EXPECT_EQ(Motion::read(m.write()).learned, letters);
+}
+
+TEST(FollowTest, FallsAloneAndLearnsNotTo)
+{
+    const Motion stand = Motion::read("motion Stand\nseconds 2\nloop\nbone chest swing -1 2 0\nbone thigh.l swing 0\nbone thigh.r swing 0\n");
+    Follower body{Puppet::person(3), stand};
+    ASSERT_TRUE(body.stands());
+    // Shoved over, it falls, and stays down
+    body.place(5, -3, 0.5, 0);
+    EXPECT_NEAR(body.way(), 0.5, 0.01);
+    EXPECT_NEAR(body.at().x, 5, 0.01);
+    body.push({120, 0, 0});
+    for (int f = 0; f < 120; ++f) body.step({});
+    EXPECT_TRUE(body.fallen());
+    EXPECT_GT(body.at().y, 0);
+    // With a hand on its back it doesn't
+    body.place(0, 0, 0, 0);
+    body.help = 1;
+    for (int f = 0; f < 120; ++f) body.step({});
+    EXPECT_FALSE(body.fallen());
+
+    // Every round is the same for whoever makes its tries, and it gets better
+    Teacher teacher, other;
+    const auto exam = [&](const std::vector<float> &w) { double sum = 0; for (uint32_t i = 0; i < 6; ++i) sum += Teacher::live(body, w, 5000 + i, 1); return sum / 6; };
+    const double before = exam(teacher.numbers());
+    for (int r = 0; r < 12; ++r)
+    {
+        other.become(teacher.numbers(), teacher.round(), teacher.level());
+        EXPECT_EQ(other.attempt(3), teacher.attempt(3));
+        std::vector<float> scores;
+        double stood = 0;
+        for (int i = 0; i < 2 * Teacher::PAIRS; ++i) { double l; scores.push_back(static_cast<float>(Teacher::live(body, teacher.attempt(i), teacher.round(), teacher.level(), &l))), stood += l / (2 * Teacher::PAIRS); }
+        teacher.learn(scores, stood);
+    }
+    EXPECT_GT(exam(teacher.numbers()), before);
 }

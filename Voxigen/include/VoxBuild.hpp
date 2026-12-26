@@ -63,6 +63,6 @@ namespace voxigen
         std::vector<char> m_broken;
         std::vector<double> m_pulls;
         std::vector<Body> m_bodies;
-        double m_weight{0};
+        double m_weight{0}, m_gravity{140};
     };
 }

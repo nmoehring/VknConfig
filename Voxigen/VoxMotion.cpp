@@ -382,6 +382,7 @@ namespace voxigen
             else if (w[0] == "once" || w[0] == "loop") { if (!m.m_names.empty()) fail("Say " + w[0] + " before the bones."); m.loops = w[0] == "loop"; }
             else if (w[0] == "go") m.go = std::clamp(number(1), -2000.0, 2000.0);
             else if (w[0] == "flies") m.flies = true;
+            else if (w[0] == "learned") { if (w.size() != 2 || w[1].size() < 100 || w[1].size() > 4000) fail("What was learned is one long word, and some of it is missing."); m.learned = w[1]; }
             else if (w[0] == "move")
             {
                 const auto which = std::find(MOVES.begin(), MOVES.end(), w.size() > 1 ? w[1] : "");
@@ -427,6 +428,7 @@ namespace voxigen
         std::string out = "motion " + name + "\nseconds " + shown(seconds, 2) + (loops ? "\nloop\n" : "\nonce\n");
         if (std::abs(go) >= 0.5) out += "go " + shown(go, 0) + "\n";
         if (flies) out += "flies\n";
+        if (!learned.empty()) out += "learned " + learned + "\n";
         const auto wave = [&](const std::string &what, const Wave &w)
         {
             std::string line;

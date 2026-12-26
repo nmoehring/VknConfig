@@ -65,6 +65,7 @@ namespace voxigen
         double seconds{1};
         bool loops{true};
         double go{0};      ///< How fast it goes ahead, in percent of the height of the hips in a second
+        std::string learned; ///< What a body has learned about doing it, as letters (see VoxFollow.hpp), or nothing
         bool flies{false}; ///< Whether it leaves the ground. If not, whatever is lowest is on it.
 
         const std::vector<std::string> &bones() const { return m_names; }
@@ -141,9 +142,11 @@ namespace voxigen
         VoxDag drawn(const Motion &motion, double t, uint32_t levels, double small = 1) const { return this->drawn(this->pose(motion, t), levels, small); }
         VoxDag drawn(const std::vector<Rig::Pose> &poses, uint32_t levels, double small = 1) const;
         double hips() const { return m_height; } ///< How high they are, in voxels
+        double low() const { return m_low; }     ///< Where its feet are
         Quat facing() const { return m_facing; }
 
     private:
+        friend class Follower;
         friend class Posing;
         /// How every piece is turned at a moment, and where it all is if they are turned like that. joints: where they hang.
         std::vector<Quat> turns(const Motion &motion, double t) const;

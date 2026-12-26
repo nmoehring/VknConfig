@@ -4,7 +4,8 @@
 
 namespace voxigen
 {
-    static constexpr double GRAVITY = 140; // As for people
+    // As for people. What is larger than they are falls further in the same time, or it would look as light as a balloon.
+    static constexpr double GRAVITY = 140, THEIR_HEIGHT = 26;
 
     Build::Build(std::vector<VoxDag> pieces, std::vector<Link> links, double scale, std::function<double(double, double)> ground, double x, double z, double above)
         : m_links(std::move(links)), m_scale(scale), m_ground(std::move(ground))
@@ -18,12 +19,12 @@ namespace voxigen
         m_pulls.assign(m_links.size(), 0);
         Rig weighed;
         weighed.parts.resize(m_trees.size());
-        double low = 1e9;
+        double low = 1e9, high = -1e9;
         for (size_t i = 0; i < m_trees.size(); ++i)
         {
             const VoxDag &t = m_trees[i];
             weighed.weigh(static_cast<int>(i), t, scale);
-            m_weight += GRAVITY / weighed.parts[i].lighter;
+            m_weight += 1 / weighed.parts[i].lighter;
             const int n = static_cast<int>(t.size());
             // The corners it can stand on: the furthest it reaches in each of 26 directions
             std::array<double, 26> most;
@@ -54,7 +55,7 @@ namespace voxigen
                             ++which;
                         }
             });
-            low = std::min(low, from[1] * scale);
+            low = std::min(low, from[1] * scale), high = std::max(high, to[1] * scale);
             std::vector<Vec3> own;
             for (const Vec3 &c : corner)
                 if (std::none_of(own.begin(), own.end(), [&](const Vec3 &o) { return length(o - c * scale) < 0.3; }))
@@ -77,6 +78,8 @@ namespace voxigen
                 }
             m_flesh.push_back(std::move(flesh));
         }
+        m_gravity = GRAVITY * std::clamp((high - low) / THEIR_HEIGHT, 1.0, 2.5);
+        m_weight *= m_gravity;
         m_parts = weighed.parts;
         const double half = m_trees.empty() ? 0 : m_trees[0].size() * scale / 2;
         const Vec3 corner{x - half, m_ground(x, z) + above - low, z - half};
@@ -104,7 +107,7 @@ namespace voxigen
             Body body;
             body.rig = std::make_unique<Rig>();
             body.rig->ground = m_ground;
-            body.rig->gravity = GRAVITY;
+            body.rig->gravity = m_gravity;
             body.pieces.push_back(root), body.links.push_back(-1);
             done[static_cast<size_t>(root)] = 1;
             Rig &rig = *body.rig;
