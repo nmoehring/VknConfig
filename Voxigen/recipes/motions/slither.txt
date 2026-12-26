@@ -1,4 +1,4 @@
-motion 這う / はう / Slither
+motion 這う・原版 / はう / Original slither
 seconds 1.6
 loop
 go 180

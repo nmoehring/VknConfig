@@ -450,3 +450,50 @@ TEST(FollowTest, GoesAlongWithAPushOrDoesNot)
     for (int i = 0; i < 400 && !gives.fallen(); ++i) gives.step(knows);
     if (!gives.fallen()) { EXPECT_LT(gives.heeds(), 0.1); }
 }
+
+TEST(MotionTest, ARecordingIsKeptAsItIs)
+{
+    // As the CMU recordings are: a joint between the hips and the thigh, and someone with their arms out to begin with
+    std::string text = "HIERARCHY\nROOT Hips\n{\nOFFSET 0 0 0\nCHANNELS 6 Xposition Yposition Zposition Zrotation Yrotation Xrotation\n";
+    const auto joint = [&](const std::string &name, const std::string &off, const std::string &in) { return "JOINT " + name + "\n{\nOFFSET " + off + "\nCHANNELS 3 Zrotation Yrotation Xrotation\n" + in + "}\n"; };
+    const std::string end = "End Site\n{\nOFFSET 0 -1 0\n}\n";
+    for (const std::string side : {"Left", "Right"})
+    {
+        const std::string x = side == "Left" ? "1.6 " : "-1.6 ";
+        text += joint(side.substr(0, 1) + "HipJoint", "0 0 0", joint(side + "UpLeg", x + "-1.8 0", joint(side + "Leg", "0 -7 0", joint(side + "Foot", "0 -7 0", end))));
+        text += joint(side + "Arm", (side == "Left" ? std::string("3") : std::string("-3")) + " 6 0", joint(side + "ForeArm", (side == "Left" ? std::string("5") : std::string("-5")) + " 0 0", end));
+    }
+    text += joint("Spine", "0 2 0", joint("Head", "0 5 0", end)) + "}\nMOTION\nFrames: 61\nFrame Time: 0.0333333\n";
+    for (int f = 0; f < 61; ++f)
+    {
+        const double t = f ? 1 : 0;
+        text += "0 16 " + std::to_string(f * 0.4) + " 0 0 0";
+        for (int s : {1, -1}) // Hip joint, thigh, shin and foot, then the arm and the forearm
+            text += " 0 0 0 0 0 " + std::to_string(t * s * 25 * std::sin(f * 0.31)) + " 0 0 " + std::to_string(t * (20 + 15 * std::sin(f * 0.5))) + " 0 0 0 " + std::to_string(t * s * -70) + " 0 0 0 0 0";
+        text += " 0 " + std::to_string(t * f) + " 0 0 0 0\n";
+    }
+    const Take take = Take::fromBvh(text);
+    const auto names = boneNames(take.bones);
+    const auto find = [&](const char *n) { return static_cast<size_t>(std::find(names.begin(), names.end(), n) - names.begin()); };
+    ASSERT_LT(find("shin.l"), names.size());
+    EXPECT_EQ(take.bones[find("shin.l")].name, "LeftLeg");
+    EXPECT_EQ(take.bones[find("thigh.r")].name, "RightUpLeg");
+    ASSERT_TRUE(Motion::showsPose(take));
+    double off = 0;
+    const Motion m = Motion::from(take, {Motion::Fit::Once, 0, -1, 0.5, true}, &off), again = Motion::read(m.write());
+    EXPECT_LT(off, 0.51);
+    ASSERT_TRUE(again.recorded());
+    const Quat home = about({0, 1, 0}, 1.5707963267948966);
+    for (int f = 1; f < 61; ++f)
+        for (const auto &[a, b] : {std::pair{"thigh.l", "shin.l"}, std::pair{"shin.l", "foot.l"}, std::pair{"upperarm.r", "forearm.r"}})
+        {
+            const auto &now = take.frames[static_cast<size_t>(f)];
+            const Vec3 was = turned(home, now[find(b)].at - now[find(a)].at), is = turned(again.turn(again.find(a), (f - 1) / 60.0 * 60 / 59 * again.seconds), {0, -1, 0});
+            EXPECT_GT(dot(was, is) / length(was), std::cos(0.021)) << a << " at " << f;
+        }
+    EXPECT_GT(again.move(again.seconds).x, 1.2); // It went that way
+    const Motion part = Motion::read(again.part(0.25, 0.75, true).write());
+    EXPECT_NEAR(part.seconds, again.seconds / 2, 0.05);
+    EXPECT_GT(part.go, 50);
+    EXPECT_THROW(Motion::read("motion Lost\nlike abc123"), Motion::Wrong);
+}

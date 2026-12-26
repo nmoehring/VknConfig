@@ -33,14 +33,16 @@ namespace voxigen
     /// turned out to matter. What it says is added to what they say, so with nothing learned yet it changes nothing.
     struct Skill
     {
-        static constexpr int MORE = 9, SENSES = FollowNetwork::SENSES + MORE, MUSCLES = FollowNetwork::MUSCLES;
+        static constexpr int EARLIER = 9; ///< Those from before they could feel what they carry have only this many more senses
+        static constexpr int MORE = 14, SENSES = FollowNetwork::SENSES + MORE, MUSCLES = FollowNetwork::MUSCLES;
         static constexpr int LINKS = 6, LEAST = 4, MOST = 16; ///< Neurons it starts with and can grow to
         std::string name;
         int neurons{0};
+        int more{MORE};
         std::vector<int> links; ///< Neurons of those below, counted through from the first network's
         std::vector<float> weights; ///< The last ones say how far it moves each rule of thumb
         static constexpr int HABITS = FollowNetwork::HABITS + 4; ///< Those of the first network, and what it does when it is unsteady
-        int inputs() const { return 1 + SENSES + static_cast<int>(links.size()); }
+        int inputs() const { return 1 + FollowNetwork::SENSES + more + static_cast<int>(links.size()); }
         int size() const { return neurons * inputs() + (neurons + 1) * MUSCLES + HABITS; }
         const float *habits() const { return weights.data() + weights.size() - HABITS; }
         std::string write() const;
@@ -81,6 +83,9 @@ namespace voxigen
         /// The ground is like this from now on. A little of it around 0, 0 is level, to start from.
         void ground(Motion::Practice::Ground kind, double much, uint32_t seed);
         const Motion::Practice &practice() const { return m_practice; }
+        double base() const { return m_base; } ///< What to steer to so that it faces as it was placed
+        bool ended() const { return !m_loops && m_time > m_seconds; } ///< The motion is over, and it holds how that ended
+        void again() { m_way += this->yawAt(m_seconds), m_base += this->yawAt(m_seconds), m_time = 0; }   ///< From the start, where it stands now
         double help{0}; ///< A hand that holds it upright, from 0 to 1
 
         bool fallen() const { return m_fallen; }
@@ -95,6 +100,10 @@ namespace voxigen
         double fast() const { return std::hypot(m_go, m_side); }
         double turns() const { return m_turn; } ///< In radians a second
         void sways(double much, double dizzy, uint32_t seed); ///< The ground tips about, and it feels up where it is not, from now on. Both from 0 to 1.
+        /// Something in its left and right hand and on its back, in parts of what it weighs itself
+        void load(double left, double right, double back);
+        /// Blows at it from now on, that hard, next to its own weight. It comes and goes.
+        void wind(Vec3 force) { m_wind = force; }
         void grip(double much) { m_rig.grip = 0.9 * much; }
         double unsteady() const { return m_unsteady; }
         double hurts() const; ///< How far its joints are out of where they are comfortable, from 0 to 1
@@ -121,6 +130,8 @@ namespace voxigen
             std::vector<Quat> turns; // Of each part, as seen by someone who faces along x
             std::vector<Vec3> at;
             Vec3 middle, up; // Of the weight, and of the chest
+            Vec3 goes;     // How fast, as seen from the way it faces then
+            double yaw{0}; // And that way
             double hips{0};
             std::vector<Vec3> feet; // From the middle of the weight
             std::vector<char> down;
@@ -138,6 +149,15 @@ namespace voxigen
         Vec3 m_run;
         double m_veer{0}, m_heeds{0}, m_beat{0}, m_held{0};
         int m_head{0};
+        std::vector<Rig::Part> m_bare; // As it is without anything on it
+        std::array<int, 2> m_hands{0, 0};
+        std::array<double, 3> m_loads{};
+        Vec3 m_wind, m_blows;
+        bool m_travels{false}; // The motion itself says where it goes and turns, and not only how fast
+        double m_turned{0};    // By every time round of it
+        double m_base{0};
+        double yawAt(double t) const;
+        void travel();
         double m_clock{0}, m_sways{0}, m_dizzy{0}, m_unsteady{0};
         std::array<double, 4> m_waves{};
         bool m_catches{false};

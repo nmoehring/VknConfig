@@ -111,7 +111,7 @@ namespace voxigen
         {
             const auto has = [&](std::initializer_list<const char *> any) { return std::any_of(any.begin(), any.end(), [&](const char *w) { return std::find(words[i].begin(), words[i].end(), w) != words[i].end(); }); };
             side[i] = has({"left", "l"}) ? 'l' : has({"right", "r"}) ? 'r' : 0;
-            if (has({"end", "site", "top", "ik", "pole", "target", "eye", "jaw"}))
+            if (has({"end", "site", "top", "ik", "pole", "target", "eye", "jaw", "twist", "roll"}))
                 continue;
             if (side[i]) // One letter for each finger, and they are told apart by their order
             {
@@ -149,6 +149,11 @@ namespace voxigen
             for (size_t k = 0; k < all.size() && k < roles.size(); ++k)
                 give(all[k], roles[k]);
         };
+        // Some have another joint between the hips and the thigh, or the chest and the arm. Whatever a thigh hangs on is no leg.
+        for (size_t i = 0; i < n; ++i)
+            if (out[i] == "thigh.l" || out[i] == "thigh.r" || out[i] == "upperarm.l" || out[i] == "upperarm.r")
+                for (int a = bones[i].above; a >= 0; a = bones[static_cast<size_t>(a)].above)
+                    if (group[static_cast<size_t>(a)] == 'l' || group[static_cast<size_t>(a)] == 'a') group[static_cast<size_t>(a)] = 0;
         for (char s : {'l', 'r'})
         {
             fill('l', s, {"thigh", "shin", "foot", "toes"});
@@ -315,12 +320,69 @@ namespace voxigen
         const auto i = std::find(m_names.begin(), m_names.end(), bone);
         return i == m_names.end() ? -1 : static_cast<int>(i - m_names.begin());
     }
+    // Which two moments t is between, and how far
+    static std::pair<size_t, double> between(const std::vector<float> &times, double frame)
+    {
+        const auto next = std::upper_bound(times.begin(), times.end(), static_cast<float>(frame));
+        if (next == times.begin()) return {0, 0};
+        const auto i = static_cast<size_t>(next - times.begin()) - 1;
+        if (next == times.end()) return {i, 0};
+        return {i, (frame - times[i]) / (*next - times[i])};
+    }
+    static Quat partly(Quat a, Quat b, double t) // Turning evenly from one to the other
+    {
+        const Quat d = straight(back(a) * b);
+        const Vec3 v = asVector(d);
+        const double angle = length(v);
+        return angle < 1e-9 ? a : straight(a * about(v * (1 / angle), angle * t));
+    }
+    size_t Motion::moments() const
+    {
+        size_t n = m_path.times.size();
+        for (const Keys &k : m_keys) n += k.times.size();
+        return n;
+    }
+    static double wound(double t, double seconds, bool loops) { return loops ? t - std::floor(t / seconds) * seconds : std::clamp(t, 0.0, seconds); }
     Quat Motion::turn(int bone, double t) const
     {
+        if (!m_keys.empty())
+        {
+            const Keys &k = m_keys[static_cast<size_t>(bone)];
+            if (k.times.empty()) return {};
+            const auto [i, part] = between(k.times, wound(t, seconds, loops) * m_rate);
+            return part > 0 ? partly(k.turns[i], k.turns[i + 1], part) : k.turns[i];
+        }
         const auto &w = m_turns[static_cast<size_t>(bone)];
         return fromVector(Vec3{at(w[0], t), at(w[1], t), at(w[2], t)} * DEGREE);
     }
-    Vec3 Motion::move(double t) const { return Vec3{at(m_moves[0], t), at(m_moves[1], t), at(m_moves[2], t)} * 0.01; }
+    Vec3 Motion::move(double t) const
+    {
+        if (!m_path.times.empty())
+        {
+            const auto [i, part] = between(m_path.times, wound(t, seconds, loops) * m_rate);
+            return (part > 0 ? m_path.places[i] + (m_path.places[i + 1] - m_path.places[i]) * part : m_path.places[i]) * 0.01;
+        }
+        return Vec3{at(m_moves[0], t), at(m_moves[1], t), at(m_moves[2], t)} * 0.01;
+    }
+
+    // Numbers as signs, for recordings: so many signs of 89 kinds for each
+    static constexpr int SIGNS = 89;
+    static void sign(std::string &out, double value, double most, int signs)
+    {
+        double all = 1;
+        for (int i = 0; i < signs; ++i) all *= SIGNS;
+        auto n = static_cast<long long>(std::llround((std::clamp(value / most, -1.0, 1.0) + 1) / 2 * (all - 1)));
+        std::string own(static_cast<size_t>(signs), ' ');
+        for (int i = signs; i-- > 0;) own[static_cast<size_t>(i)] = static_cast<char>('%' + n % SIGNS), n /= SIGNS;
+        out += own;
+    }
+    static double unsign(const std::string &in, size_t &at, double most, int signs)
+    {
+        double all = 1, n = 0;
+        for (int i = 0; i < signs; ++i) all *= SIGNS, n = n * SIGNS + (in[at++] - '%');
+        return (n / (all - 1) * 2 - 1) * most;
+    }
+    static constexpr double FAR_AWAY = 20000; // Percent of the height of the hips: how far a recording can go
 
     static const std::array<std::string, 3> TURNS{"lean", "turn", "swing"}, MOVES{"ahead", "up", "side"};
 
@@ -333,8 +395,9 @@ namespace voxigen
     Motion Motion::read(const std::string &text)
     {
         Motion m;
-        if (text.size() > 60000)
-            throw Wrong{0, "This is longer than 60,000 characters."};
+        const bool recording = text.find("\nkeys ") != std::string::npos;
+        if (text.size() > (recording ? 600000 : 60000))
+            throw Wrong{0, recording ? "This is longer than 600,000 characters." : "This is longer than 60,000 characters."};
         int line = 0;
         bool named = false;
         for (size_t from = 0; from <= text.size();)
@@ -414,16 +477,39 @@ namespace voxigen
                         if (k + 1 < w.size() && std::isdigit(static_cast<unsigned char>(w[k + 1][0]))) p.much = static_cast<int>(std::lround(number(++k)));
                         continue;
                     }
-                    int *to = w[k] == "gravity" ? &p.gravity : w[k] == "to" ? &p.most : w[k] == "shoves" ? &p.shoves : w[k] == "yield" ? &p.yield : w[k] == "urge" ? &p.urge : w[k] == "match" ? &p.match : w[k] == "grip" ? &p.grip : w[k] == "sway" ? &p.sway : w[k] == "dizzy" ? &p.dizzy : nullptr;
+                    int *to = w[k] == "gravity" ? &p.gravity : w[k] == "to" ? &p.most : w[k] == "shoves" ? &p.shoves : w[k] == "yield" ? &p.yield : w[k] == "urge" ? &p.urge : w[k] == "match" ? &p.match : w[k] == "grip" ? &p.grip : w[k] == "sway" ? &p.sway : w[k] == "dizzy" ? &p.dizzy : w[k] == "wind" ? &p.wind : w[k] == "carry" ? &p.carry : w[k] == "pack" ? &p.pack : nullptr;
                     if (!to) fail("Practice is on flat, hills, steps, rubble or slope, or several, and then how much, like practice hills rubble 40 gravity 60 to 150 shoves 100 yield 30 urge 20.");
                     if (++k >= w.size()) fail("Say how much " + w[k - 1] + ", in percent.");
                     *to = static_cast<int>(std::lround(number(k)));
                 }
                 p.also &= ~(1u << p.ground);
-                p.much = std::clamp(p.much, 0, 100), p.gravity = std::clamp(p.gravity, 5, 300), p.shoves = std::clamp(p.shoves, 0, 300), p.yield = std::clamp(p.yield, 0, 100), p.urge = std::clamp(p.urge, 0, 100), p.match = std::clamp(p.match, 0, 100), p.grip = std::clamp(p.grip, 5, 200), p.sway = std::clamp(p.sway, 0, 100), p.dizzy = std::clamp(p.dizzy, 0, 100);
+                p.much = std::clamp(p.much, 0, 100), p.gravity = std::clamp(p.gravity, 5, 300), p.shoves = std::clamp(p.shoves, 0, 300), p.yield = std::clamp(p.yield, 0, 100), p.urge = std::clamp(p.urge, 0, 100), p.match = std::clamp(p.match, 0, 100), p.grip = std::clamp(p.grip, 5, 200), p.sway = std::clamp(p.sway, 0, 100), p.dizzy = std::clamp(p.dizzy, 0, 100), p.wind = std::clamp(p.wind, 0, 100), p.carry = std::clamp(p.carry, 0, 60), p.pack = std::clamp(p.pack, 0, 80);
                 p.most = p.most > p.gravity ? std::min(p.most, 300) : 0;
             }
             else if (w[0] == "learned") { if (w.size() != 2 || w[1].size() < 100 || w[1].size() > 4000) fail("What was learned is one long word, and some of it is missing."); m.learned = w[1]; }
+            else if (w[0] == "like") fail("The recording that this was learned from is not on this device.");
+            else if (w[0] == "keys") // keys thigh.l and its signs, or keys path
+            {
+                const size_t each = w.size() > 1 && w[1] == "path" ? 11 : 8;
+                if (w.size() != 3 || w[2].size() % each || w[2].size() < each || w[2].size() / each > 7900) fail("A recording is keys, a bone, and one long word. Some of it is missing.");
+                for (char c : w[2]) if (c < '%' || c >= '%' + SIGNS) fail("There is a sign in this recording that doesn't belong there.");
+                std::vector<float> times;
+                std::vector<Quat> turns;
+                for (size_t at = 0; at < w[2].size();)
+                {
+                    const double when = std::round((unsign(w[2], at, 1, 2) + 1) / 2 * (SIGNS * SIGNS - 1));
+                    if (!times.empty() && when <= times.back()) fail("The moments of this recording are not in order.");
+                    times.push_back(static_cast<float>(when));
+                    Vec3 v;
+                    const bool path = each == 11;
+                    v.x = unsign(w[2], at, path ? FAR_AWAY : PI, path ? 3 : 2), v.y = unsign(w[2], at, path ? FAR_AWAY : PI, path ? 3 : 2), v.z = unsign(w[2], at, path ? FAR_AWAY : PI, path ? 3 : 2);
+                    if (path) m.m_path.places.push_back(v);
+                    else turns.push_back(fromVector(v));
+                }
+                if (each == 11) m.m_path.times = std::move(times);
+                else if (m.m_names.size() >= 100 || m.find(w[1]) >= 0) fail("There is another recording of this bone, or there are more than 100.");
+                else m.m_names.push_back(w[1]), m.m_keys.push_back({std::move(times), std::move(turns)}), m.m_turns.emplace_back();
+            }
             else if (w[0] == "move")
             {
                 const auto which = std::find(MOVES.begin(), MOVES.end(), w.size() > 1 ? w[1] : "");
@@ -447,6 +533,13 @@ namespace voxigen
         }
         if (!named)
             throw Wrong{1, "Start with motion and its name, like motion Walk."};
+        if (!m.m_keys.empty()) // The last moment is where it ends, however long it takes
+        {
+            if (m.m_keys.size() != m.m_names.size()) throw Wrong{0, "A motion is a recording or made of waves, and not both."};
+            float last = m.m_path.times.empty() ? 1 : m.m_path.times.back();
+            for (const Keys &k : m.m_keys) last = std::max(last, k.times.back());
+            m.m_rate = last / m.seconds;
+        }
         if (!m.free && m.m_names.empty())
             throw Wrong{0, "Nothing moves in it yet. Try: bone thigh.l swing 0 25 90"};
         return m;
@@ -466,7 +559,7 @@ namespace voxigen
             }
             return s == "-0" ? "0" : s;
         };
-        std::string out = "motion " + name + "\nseconds " + shown(seconds, 2) + (loops ? "\nloop\n" : "\nonce\n");
+        std::string out = "motion " + name + "\nseconds " + shown(seconds, m_keys.empty() ? 2 : 4) + (loops ? "\nloop\n" : "\nonce\n");
         if (std::abs(go) >= 0.5) out += "go " + shown(go, 0) + "\n";
         if (std::abs(side) >= 0.5) out += "side " + shown(side, 0) + "\n";
         if (std::abs(turns) >= 0.5) out += "turn " + shown(turns, 0) + "\n";
@@ -482,6 +575,9 @@ namespace voxigen
             if (practice.match != 50) out += " match " + std::to_string(practice.match);
             if (practice.grip != 100) out += " grip " + std::to_string(practice.grip);
             if (practice.sway) out += " sway " + std::to_string(practice.sway);
+            if (practice.wind) out += " wind " + std::to_string(practice.wind);
+            if (practice.carry) out += " carry " + std::to_string(practice.carry);
+            if (practice.pack) out += " pack " + std::to_string(practice.pack);
             if (practice.dizzy) out += " dizzy " + std::to_string(practice.dizzy);
             out += "\n";
         }
@@ -501,6 +597,32 @@ namespace voxigen
             }
             out += line + "\n";
         };
+        if (!m_keys.empty())
+        {
+            const auto when = [](std::string &to, double frame) { sign(to, frame / (SIGNS * SIGNS - 1) * 2 - 1, 1, 2); };
+            if (!m_path.times.empty())
+            {
+                out += "keys path ";
+                for (size_t i = 0; i < m_path.times.size(); ++i)
+                {
+                    when(out, m_path.times[i]);
+                    for (double v : {m_path.places[i].x, m_path.places[i].y, m_path.places[i].z}) sign(out, v, FAR_AWAY, 3);
+                }
+                out += "\n";
+            }
+            for (size_t b = 0; b < m_keys.size(); ++b)
+            {
+                out += "keys " + m_names[b] + " ";
+                for (size_t i = 0; i < m_keys[b].times.size(); ++i)
+                {
+                    when(out, m_keys[b].times[i]);
+                    const Vec3 v = asVector(m_keys[b].turns[i]);
+                    for (double a : {v.x, v.y, v.z}) sign(out, a, PI, 2);
+                }
+                out += "\n";
+            }
+            return out;
+        }
         for (size_t a = 0; a < 3; ++a) wave("move " + MOVES[a], m_moves[a]);
         for (size_t i = 0; i < m_names.size(); ++i)
         {
@@ -547,6 +669,81 @@ namespace voxigen
         return w;
     }
 
+    // Keeps as few moments as it can so that all of the others are that close to the way between them
+    template <class Off>
+    static std::vector<size_t> chosen(size_t many, const Off &off)
+    {
+        std::vector<size_t> out{0};
+        for (size_t at = 0; at + 1 < many;)
+        {
+            size_t good = at + 1;
+            for (size_t to = at + 2; to < many && to - at < 240; ++to)
+            {
+                bool fits = true;
+                for (size_t k = at + 1; fits && k < to; ++k) fits = off(at, to, k);
+                if (!fits) { if (to - good > 3) break; continue; }
+                good = to;
+            }
+            out.push_back(at = good);
+        }
+        return out;
+    }
+    Motion::Keys Motion::keyed(const std::vector<Quat> &turns, double close, bool)
+    {
+        Keys out;
+        for (size_t i : chosen(turns.size(), [&](size_t a, size_t b, size_t k) { return apart(partly(turns[a], turns[b], static_cast<double>(k - a) / static_cast<double>(b - a)), turns[k]) < close; }))
+            out.times.push_back(static_cast<float>(i)), out.turns.push_back(straight(turns[i]));
+        return out;
+    }
+    Motion::Path Motion::pathed(const std::vector<Vec3> &places, double close)
+    {
+        Path out;
+        for (size_t i : chosen(places.size(), [&](size_t a, size_t b, size_t k) { return length(places[a] + (places[b] - places[a]) * (static_cast<double>(k - a) / static_cast<double>(b - a)) - places[k]) < close; }))
+            out.times.push_back(static_cast<float>(i)), out.places.push_back(places[i]);
+        return out;
+    }
+    Motion Motion::part(double from, double to, bool loop) const
+    {
+        Motion out = *this;
+        from = std::clamp(from, 0.0, 1.0), to = std::clamp(to, from, 1.0);
+        const double rate = recorded() ? m_rate : 30, long_ = std::max((to - from) * seconds, 2 / rate);
+        const int frames = std::max(2, static_cast<int>(std::lround(long_ * rate)));
+        const auto when = [&](int f) { return std::min(from * seconds + f / rate, seconds * (loops ? 1 - 1e-6 : 1)); };
+        out.loops = loop, out.seconds = frames / rate, out.m_rate = rate;
+        out.m_keys.clear(), out.m_turns.assign(m_names.size(), {}), out.m_moves = {}, out.learned.clear(), out.skills.clear();
+        for (size_t b = 0; b < m_names.size(); ++b)
+        {
+            std::vector<Quat> q;
+            for (int f = 0; f <= frames; ++f) q.push_back(this->turn(static_cast<int>(b), when(f)));
+            if (loop)
+            {
+                const Vec3 gap = asVector(straight(back(q.back()) * q[0]));
+                if (const double angle = length(gap); angle > 1e-9)
+                    for (int f = 1; f <= frames; ++f) q[static_cast<size_t>(f)] = straight(q[static_cast<size_t>(f)] * about(gap * (1 / angle), angle * f / frames));
+            }
+            out.m_keys.push_back(keyed(q, 0.5 * DEGREE, loop));
+        }
+        std::vector<Vec3> places;
+        const Vec3 start = this->move(when(0));
+        for (int f = 0; f <= frames; ++f)
+        {
+            const Vec3 p = this->move(when(f));
+            places.push_back(Vec3{(p.x - start.x) * 100, p.y * 100, (p.z - start.z) * 100});
+        }
+        if (loop) // What it gets on by in one round is how fast it goes
+        {
+            const Vec3 far{places.back().x, places.back().y - places[0].y, places.back().z};
+            for (int f = 0; f <= frames; ++f) places[static_cast<size_t>(f)] = places[static_cast<size_t>(f)] - far * (static_cast<double>(f) / frames);
+            out.go = go + far.x / out.seconds, out.side = side + far.z / out.seconds;
+        }
+        else if (loops) // It went on by itself, and now that is a part of where it goes
+        {
+            for (int f = 0; f <= frames; ++f) places[static_cast<size_t>(f)] = places[static_cast<size_t>(f)] + Vec3{go, 0, side} * (f / rate);
+            out.go = out.side = 0;
+        }
+        out.m_path = pathed(places, 0.4);
+        return out;
+    }
     std::array<Motion::Wave, 3> Motion::fitted(const std::vector<Quat> &turns, int frames, double close, bool loops)
     {
         std::vector<Vec3> v;
@@ -572,6 +769,18 @@ namespace voxigen
         return waves;
     }
 
+    bool Motion::showsPose(const Take &take)
+    {
+        if (take.frames.size() < 5) return false;
+        const auto jump = [&](size_t a, size_t b)
+        {
+            double sum = 0;
+            for (size_t i = 0; i < take.bones.size(); ++i) sum += apart(take.frames[a][i].turn, take.frames[b][i].turn);
+            return sum / static_cast<double>(take.bones.size()) / DEGREE;
+        };
+        const double first = jump(0, 1), others = std::max(jump(1, 2), jump(2, 3));
+        return first > 6 && first > 6 * others;
+    }
     Motion Motion::from(const Take &take, Fit how, double *off)
     {
         const size_t bones = take.bones.size();
@@ -579,7 +788,12 @@ namespace voxigen
             throw std::runtime_error("Nothing moves in it.");
         const std::vector<std::string> names = boneNames(take.bones);
         std::vector<Vec3> rest(bones);
-        for (size_t i = 0; i < bones; ++i) rest[i] = take.bones[i].rest.at;
+        // Many recordings start with someone who only stands there with their arms out, to say how the skeleton is meant. That
+        // is no part of the motion, but it is the best there is to go by for what each bone is.
+        std::vector<Rig::Pose> still(bones);
+        const bool shows = showsPose(take);
+        for (size_t i = 0; i < bones; ++i) still[i] = shows ? take.frames[0][i] : take.bones[i].rest, rest[i] = still[i].at;
+        if (shows && how.from <= 0) how.from = 1;
         const auto find = [&](const std::string &n) { return static_cast<int>(std::find(names.begin(), names.end(), n) - names.begin()); };
         const Vec3 up = upOf(names, rest);
         const Quat faces = facing(names, rest, up, std::abs(up.y) > 0.5 ? Vec3{0, 0, 1} : Vec3{0, 1, 0});
@@ -605,7 +819,7 @@ namespace voxigen
         const auto direction = [&](size_t i, int f)
         {
             const Quat &now = take.frames[static_cast<size_t>(f)][i].turn;
-            return back(faces) * now * back(take.bones[i].rest.turn) * faces * hang[i];
+            return back(faces) * now * back(still[i].turn) * faces * hang[i];
         };
         std::vector<size_t> main; // Those that matter for whether two moments are alike
         for (size_t i = 0; i < bones; ++i)
@@ -638,7 +852,7 @@ namespace voxigen
         Motion m;
         m.loops = loop == Fit::Loops && to > from;
         const int frames = m.loops ? to - from : to - from + 1; // The last one of a loop is the first one again
-        m.seconds = std::max(0.05, (to - from) / take.rate);
+        m.seconds = std::max(0.05, (to - from) / take.rate), m.m_rate = take.rate;
         const size_t hips = static_cast<size_t>(std::min(find("hips"), static_cast<int>(bones) - 1));
         double worst = 0;
         std::vector<int> kept(bones, -1); // The bone whose turning says enough about this one's
@@ -659,9 +873,20 @@ namespace voxigen
             }
             kept[i] = static_cast<int>(i);
             if (m.m_names.size() >= 100) continue;
-            m.m_names.push_back(names[i]), m.m_turns.push_back(fitted(q, frames, how.close, m.loops));
+            m.m_names.push_back(names[i]);
+            if (how.exact)
+            {
+                if (m.loops) // Where it ends is brought to where it starts, a little at every moment
+                {
+                    const Vec3 gap = asVector(straight(back(q[static_cast<size_t>(frames)]) * q[0]));
+                    const double angle = length(gap);
+                    for (int f = 1; f <= frames && angle > 1e-9; ++f) q[static_cast<size_t>(f)] = straight(q[static_cast<size_t>(f)] * about(gap * (1 / angle), angle * f / frames));
+                }
+                m.m_turns.emplace_back(), m.m_keys.push_back(keyed(q, std::min(how.close, 1.0) * DEGREE, m.loops));
+            }
+            else m.m_turns.push_back(fitted(q, frames, how.close, m.loops));
             for (int f = 0; f < frames; ++f)
-                worst = std::max(worst, apart(q[static_cast<size_t>(f)], m.turn(static_cast<int>(m.m_names.size()) - 1, f / take.rate)) / DEGREE);
+                worst = std::max(worst, apart(q[static_cast<size_t>(f)], m.turn(static_cast<int>(m.m_names.size()) - 1, f / m.m_rate)) / DEGREE);
         }
         // Where the hips go
         const auto height = [&](Vec3 p) { return dot(p, up); };
@@ -679,7 +904,7 @@ namespace voxigen
             const double lowest = under(f);
             floor = std::min(floor, lowest), high = std::max(high, lowest);
         }
-        m.flies = high - floor > 0.18 * tall;
+        m.flies = high - floor > (how.exact ? 0.03 : 0.18) * tall;
         std::array<std::vector<double>, 3> moves;
         const Vec3 start = take.frames[static_cast<size_t>(from)][hips].at;
         const auto moved = [&](int f)
@@ -692,7 +917,15 @@ namespace voxigen
         far.y = 0;
         m.go = m.loops ? far.x / m.seconds : 0;
         const std::array<double, 3> trend{far.x, far.y, far.z};
-        for (size_t a = 0; a < 3; ++a)
+        if (m.loops && std::abs(far.z / m.seconds) > 8) m.side = far.z / m.seconds;
+        if (how.exact)
+        {
+            std::vector<Vec3> places;
+            for (int f = 0; f < frames; ++f) places.push_back(Vec3{moves[0][static_cast<size_t>(f)], std::max(0.0, moves[1][static_cast<size_t>(f)] - 1.5), moves[2][static_cast<size_t>(f)]} - far * (static_cast<double>(f) / std::max(1, frames)));
+            if (m.loops) places.push_back(places[0]);
+            m.m_path = pathed(places, 0.4);
+        }
+        else for (size_t a = 0; a < 3; ++a)
         {
             m.m_moves[a] = fitted(moves[a], 1.5, trend[a], m.loops);
             if (a != 1 && m.loops) m.m_moves[a].middle = 0;

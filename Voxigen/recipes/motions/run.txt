@@ -1,4 +1,4 @@
-motion 走る / はしる / Run
+motion 走る・原版 / はしる / Original run
 seconds 0.62
 loop
 go 330

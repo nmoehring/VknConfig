@@ -1,4 +1,4 @@
-motion 横歩き / よこあるき / Sidestep
+motion 横歩き・原版 / よこあるき / Original sidestep
 seconds 0.95
 loop
 side 60

@@ -1,4 +1,4 @@
-motion その場で回る / そのばでまわる / Turn around
+motion その場で回る・原版 / そのばでまわる / Original turn around
 seconds 0.9
 loop
 turn 80

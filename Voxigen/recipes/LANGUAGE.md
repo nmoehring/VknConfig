@@ -222,12 +222,17 @@ A motion is a text of its own, not a part of a place. It doesn't say which model
         grip 60               how well the ground holds a foot
         sway 40               how much the ground tips, like a ship
         dizzy 40              how wrong its sense of up is
+        wind 40               how hard it blows, in gusts, from another side every time
+        carry 20              the most it holds in its hands, in percent of its own weight
+        pack 30               and the most it has on its back
     free                      nobody shows it how: it finds its own way to go. Bones aren't needed then.
     learned ^<CX^DebT...      what a body learned by practising it, one letter for each number of its network. Leave
                               it out, and the motion is only shown. With it, whoever follows it has weight and can fall.
     skill sidestep 6 links 3 9 ...  a network on top of that: its name, how many neurons it has, which of those below it listens to, and its letters
     move side 0 4 90          the hips: ahead or side, in percent of their height. And move up, for what flies: how far
                               its lowest part is off the ground then.
+    keys thigh.l %&Q...       instead of all the waves: a recording, as it was. For each bone, the moments that matter and how it is
+                              turned then, within half a degree, and keys path for where the hips go. Too long to write by hand.
     bone thigh.l swing 4 24 90 4 30       a bone, and how it turns: swing, turn or lean, in degrees
 
 After that come a middle, and then waves in pairs: how much, and from where in the wave, 0 to 360. The first wave takes the

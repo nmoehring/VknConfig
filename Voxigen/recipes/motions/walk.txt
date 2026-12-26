@@ -1,4 +1,4 @@
-motion 歩く / あるく / Walk
+motion 歩く・原版 / あるく / Original walk
 seconds 1.05
 loop
 go 135

@@ -1,4 +1,4 @@
-motion 手を振る / てをふる / Wave
+motion 手を振る・原版 / てをふる / Original wave
 seconds 1.2
 loop
 

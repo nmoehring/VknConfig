@@ -1,4 +1,4 @@
-motion 踊る / おどる / Dance
+motion 踊る・原版 / おどる / Original dance
 seconds 2
 loop
 

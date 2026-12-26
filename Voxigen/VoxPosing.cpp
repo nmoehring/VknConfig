@@ -346,7 +346,9 @@ namespace voxigen
             changed[p] = (above >= 0 && changed[static_cast<size_t>(above)]) || std::any_of(m_keys.begin(), m_keys.end(), [&](const Key &k) { return length(k.turns[p]) > 1e-6; });
             any = any || changed[p];
         }
-        const int frames = std::clamp(static_cast<int>(std::lround(m_motion.seconds * 30)), 48, 240), count = m_motion.loops ? frames : frames + 1;
+        const bool recorded = m_motion.recorded();
+        const double last = m_motion.m_rate * m_motion.seconds;
+        const int frames = recorded ? std::max(1, static_cast<int>(std::lround(last))) : std::clamp(static_cast<int>(std::lround(m_motion.seconds * 30)), 48, 240), count = m_motion.loops ? frames : frames + 1;
         std::vector<std::vector<Quat>> all(many);
         std::array<std::vector<double>, 3> moves;
         for (int f = 0; f <= frames; ++f)
@@ -364,7 +366,7 @@ namespace voxigen
             const std::string &name = m_puppet.m_names[p];
             if (!changed[p] || name.empty()) continue;
             if (const int was = out.find(name); was >= 0)
-                out.m_names.erase(out.m_names.begin() + was), out.m_turns.erase(out.m_turns.begin() + was);
+                out.m_names.erase(out.m_names.begin() + was), out.m_turns.erase(out.m_turns.begin() + was), out.m_keys.empty() ? void() : void(out.m_keys.erase(out.m_keys.begin() + was));
             double still = 0;
             const int above = m_puppet.m_above[p];
             if (above >= 0)
@@ -373,13 +375,28 @@ namespace voxigen
             if (out.m_names.size() >= 100) continue;
             std::vector<Quat> ways;
             for (const Quat &q : all[p]) ways.push_back(straight(back(m_puppet.m_facing) * q * m_puppet.m_facing * back(m_puppet.m_straight[p])));
-            out.m_names.push_back(name), out.m_turns.push_back(Motion::fitted(ways, count, close, m_motion.loops));
+            out.m_names.push_back(name);
+            if (recorded) // It stays a recording
+            {
+                Motion::Keys own = Motion::keyed(ways, 0.5 * DEGREE, m_motion.loops);
+                for (float &t : own.times) t = std::round(t * static_cast<float>(last / frames));
+                out.m_turns.emplace_back(), out.m_keys.push_back(std::move(own));
+            }
+            else out.m_turns.push_back(Motion::fitted(ways, count, close, m_motion.loops));
             if (off)
                 for (int f = 0; f < count; ++f)
                     *off = std::max(*off, apart(ways[static_cast<size_t>(f)], out.turn(static_cast<int>(out.m_names.size()) - 1, m_motion.seconds * f / frames)) / DEGREE);
         }
         if (std::any_of(m_keys.begin(), m_keys.end(), [](const Key &k) { return length(k.moves) > 1e-6; }))
-            for (size_t a = 0; a < 3; ++a) out.m_moves[a] = Motion::fitted(moves[a], 1.5, 0, m_motion.loops);
+            if (recorded)
+            {
+                std::vector<Vec3> places;
+                for (size_t f = 0; f < moves[0].size(); ++f) places.push_back({moves[0][f], moves[1][f], moves[2][f]});
+                if (m_motion.loops) places.push_back(places[0]);
+                out.m_path = Motion::pathed(places, 0.4);
+                for (float &t : out.m_path.times) t = std::round(t * static_cast<float>(last / frames));
+            }
+            else for (size_t a = 0; a < 3; ++a) out.m_moves[a] = Motion::fitted(moves[a], 1.5, 0, m_motion.loops);
         return out;
     }
 }

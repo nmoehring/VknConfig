@@ -1,4 +1,4 @@
-motion 立つ / たつ / Breathe
+motion 立つ・原版 / たつ / Original breathe
 seconds 3.4
 loop
 

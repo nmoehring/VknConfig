@@ -58,9 +58,16 @@ namespace voxigen
             enum Loop { Once, Loops, Find, Guess } loop{Guess};
             int from{0}, to{-1};   ///< Which frames
             double close{3};       ///< How many degrees it may be off
+            bool exact{false};     ///< Keep the recording itself, and only leave out moments that lie between others
         };
         /// Finds the waves for a recording. off is how far any bone is from it at most, in degrees.
         static Motion from(const Take &take, Fit how, double *off = nullptr);
+
+        /// Whether the first frame is only there to show the skeleton
+        static bool showsPose(const Take &take);
+
+        /// A recording of a part of this one, from and to between 0 and 1. If it loops, its end is brought to its start.
+        Motion part(double from, double to, bool loop) const;
 
         std::string name{"A motion"};
         double seconds{1};
@@ -83,6 +90,9 @@ namespace voxigen
             int match{50}; ///< What counts more. 0: only to stay up, get on and be comfortable. 100: to look like the motion.
             int grip{100}; ///< How well the ground holds a foot, in percent
             int sway{0};   ///< How much the ground tips about, like a ship. 100 is a storm.
+            int wind{0};   ///< How hard it blows, from any side and in gusts. 100 pushes with a quarter of its own weight.
+            int carry{0};  ///< The most it holds in one hand, or both, in percent of its own weight
+            int pack{0};   ///< The most it has on its back, in percent of its own weight
             int dizzy{0};  ///< How wrong its sense of up is, and never the same way for long
             bool operator==(const Practice &) const = default;
         } practice;
@@ -94,6 +104,8 @@ namespace voxigen
 
         const std::vector<std::string> &bones() const { return m_names; }
         int find(const std::string &bone) const; ///< Or -1
+        bool recorded() const { return !m_keys.empty(); } ///< Whether it is a recording, and not waves
+        size_t moments() const; ///< That it kept of a recording, for all bones
         Quat turn(int bone, double t) const;
         Vec3 move(double t) const; ///< Of the hips, in parts of their height
 
@@ -109,6 +121,22 @@ namespace voxigen
         /// The same for a bone that points these ways. The last one is there for where it goes from the end.
         static std::array<Wave, 3> fitted(const std::vector<Quat> &turns, int frames, double close, bool loops);
         std::vector<std::string> m_names;
+        // A recording: how a bone is turned at some moments, and the straight way between them. If a bone has these, it has no waves.
+        struct Keys
+        {
+            std::vector<float> times; // In frames
+            std::vector<Quat> turns;
+        };
+        struct Path
+        {
+            std::vector<float> times;
+            std::vector<Vec3> places; // In percent, as m_moves
+        };
+        static Keys keyed(const std::vector<Quat> &turns, double close, bool loops);
+        static Path pathed(const std::vector<Vec3> &places, double close);
+        std::vector<Keys> m_keys;
+        Path m_path;
+        double m_rate{30};
         std::vector<std::array<Wave, 3>> m_turns; // lean, turn and swing: about x, y and z, in degrees
         std::array<Wave, 3> m_moves;              // ahead, up and side, in percent
         friend class Posing;

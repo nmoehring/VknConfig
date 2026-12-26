@@ -1,4 +1,4 @@
-motion 四つ足 / よつあし / Four legs
+motion 四つ足・原版 / よつあし / Original four legs
 seconds 0.7
 loop
 go 260
