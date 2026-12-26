@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include "../Voxigen/include/VoxMotion.hpp"
+#include "../Voxigen/include/VoxPosing.hpp"
 
 using namespace voxigen;
 
@@ -248,4 +249,79 @@ TEST(MotionTest, FinerVoxelsMoveTheSame)
     EXPECT_LT(off, count(a) / 20);
     const Puppet r = Puppet::planned(p.pieces()[1].finer(1), {}), s = Puppet::planned(p.pieces()[1], {});
     EXPECT_EQ(r.names(), s.names());
+}
+
+TEST(PosingTest, PullsLimbsAndWritesItDown)
+{
+    const Puppet someone = Puppet::person(3);
+    Posing posing{someone, Motion{}};
+    const auto which = [&](const std::string &name) { return static_cast<int>(std::find(someone.names().begin(), someone.names().end(), name) - someone.names().begin()); };
+    const auto handle = [&](const std::string &name, double u) { for (const auto &h : posing.handles(u)) if (h.piece == which(name)) return h.at; return Vec3{}; };
+    const double tall = someone.hips();
+    const Vec3 ahead = turned(someone.facing(), {1, 0, 0});
+
+    // A hand, half way through. At the start all stays as it was.
+    const Vec3 start = handle("forearm.r", 0), to = start + ahead * (0.35 * tall) + Vec3{0, 0.4 * tall, 0};
+    posing.begin();
+    posing.pull(which("forearm.r"), to, 0.5, false);
+    EXPECT_LT(length(handle("forearm.r", 0.5) - to), 0.05 * tall);
+    EXPECT_LT(length(handle("forearm.r", 0) - start), 1e-6);
+    EXPECT_LT(length(handle("forearm.r", 1) - start), 1e-6);
+    EXPECT_EQ(posing.moments().size(), 2u);
+
+    double off = 0;
+    const Motion made = posing.written(3, &off);
+    EXPECT_LT(off, 4);
+    EXPECT_EQ(made.find("thigh.l"), -1); // Nothing else is in it
+    EXPECT_LT(made.write().size(), 400u);
+    const Motion again = Motion::read(made.write());
+    const auto a = posing.pose(0.5), b = someone.pose(again, 0.5);
+    for (size_t p = 0; p < a.size(); ++p)
+        EXPECT_LT(length(a[p].at - b[p].at), 0.08 * tall) << someone.names()[p];
+
+    EXPECT_TRUE(posing.undo());
+    EXPECT_EQ(posing.moments().size(), 1u);
+    EXPECT_LT(length(handle("forearm.r", 0.5) - start), 1e-6);
+}
+
+TEST(PosingTest, HipsBendTheKneesAndJump)
+{
+    const Puppet someone = Puppet::person(1);
+    const auto which = [&](const std::string &name) { return static_cast<int>(std::find(someone.names().begin(), someone.names().end(), name) - someone.names().begin()); };
+    Posing posing{someone, Motion{}};
+    const auto handle = [&](const std::string &name, double u) { for (const auto &h : posing.handles(u)) if (h.piece == which(name)) return h.at; return Vec3{}; };
+    const double tall = someone.hips();
+    const Vec3 hips = handle("hips", 0), left = handle("shin.l", 0), right = handle("shin.r", 0);
+    posing.pull(which("hips"), hips - Vec3{0, 0.3 * tall, 0}, 0.25, false);
+    EXPECT_NEAR(handle("hips", 0.25).y, hips.y - 0.3 * tall, 0.06 * tall);
+    EXPECT_LT(length(handle("shin.l", 0.25) - left), 0.08 * tall); // The feet stay
+    EXPECT_LT(length(handle("shin.r", 0.25) - right), 0.08 * tall);
+    posing.pull(which("hips"), hips + Vec3{0, 0.5 * tall, 0}, 0.6, false);
+    EXPECT_NEAR(handle("hips", 0.6).y, hips.y + 0.5 * tall, 0.08 * tall);
+    const Motion made = Motion::read(posing.written(3).write());
+    EXPECT_TRUE(made.flies);
+    double high = 0;
+    for (int f = 0; f < 60; ++f) high = std::max(high, someone.pose(made, f / 60.0)[static_cast<size_t>(which("hips"))].at.y);
+    EXPECT_GT(high, hips.y + 0.3 * tall);
+}
+
+TEST(PosingTest, SidesCanBeAlikeOrSwapped)
+{
+    const Puppet someone = Puppet::person(0);
+    const auto which = [&](const std::string &name) { return static_cast<int>(std::find(someone.names().begin(), someone.names().end(), name) - someone.names().begin()); };
+    Posing posing{someone, Motion{}};
+    const auto handle = [&](const std::string &name, double u) { for (const auto &h : posing.handles(u)) if (h.piece == which(name)) return h.at - h.from; return Vec3{}; };
+    const Quat faces = someone.facing();
+    const auto mirrored = [&](Vec3 v) { v = turned(back(faces), v); v.z = -v.z; return turned(faces, v); };
+    const Vec3 up{0, 0.5 * someone.hips(), 0};
+    posing.pull(which("forearm.l"), posing.handles(0)[0].at + turned(faces, {8, 12, -14}) + up, 0, true);
+    EXPECT_LT(length(handle("upperarm.l", 0) - mirrored(handle("upperarm.r", 0))), 2);
+    EXPECT_LT(length(handle("forearm.l", 0) - mirrored(handle("forearm.r", 0))), 2);
+
+    Posing step{someone, Motion{}};
+    const auto end = [&](const std::string &name, double u) { for (const auto &h : step.handles(u)) if (h.piece == which(name)) return h.at - h.from; return Vec3{}; };
+    step.pull(which("thigh.l"), step.handles(0)[0].at + turned(faces, {20, -10, -4}), 0, false);
+    step.swapped(0, 0.5);
+    EXPECT_LT(length(end("thigh.r", 0.5) - mirrored(end("thigh.l", 0))), 1);
+    EXPECT_LT(length(end("thigh.l", 0.5) - mirrored(end("thigh.r", 0))), 1);
 }

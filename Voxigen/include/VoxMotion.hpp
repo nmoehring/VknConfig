@@ -79,10 +79,14 @@ namespace voxigen
             std::vector<std::array<double, 2>> parts; // How much, and from where in the wave, in degrees
         };
         double at(const Wave &wave, double t) const;
+        /// A wave through these numbers, with as few parts as will do. trend is how much they go on from one loop to the next.
+        static Wave fitted(std::vector<double> numbers, double close, double trend, bool loops);
+        /// The same for a bone that points these ways. The last one is there for where it goes from the end.
+        static std::array<Wave, 3> fitted(const std::vector<Quat> &turns, int frames, double close, bool loops);
         std::vector<std::string> m_names;
         std::vector<std::array<Wave, 3>> m_turns; // lean, turn and swing: about x, y and z, in degrees
         std::array<Wave, 3> m_moves;              // ahead, up and side, in percent
-        friend struct MotionText;
+        friend class Posing;
     };
 
     /// A model made of pieces that can follow motions. All the pieces are trees of the same size.
@@ -134,11 +138,16 @@ namespace voxigen
         /// Where the center of each piece is, and how it is turned, in voxels
         std::vector<Rig::Pose> pose(const Motion &motion, double t) const;
         /// The same as one tree, in a box of this many levels, whose voxels are as long as this many of its own
-        VoxDag drawn(const Motion &motion, double t, uint32_t levels, double small = 1) const;
+        VoxDag drawn(const Motion &motion, double t, uint32_t levels, double small = 1) const { return this->drawn(this->pose(motion, t), levels, small); }
+        VoxDag drawn(const std::vector<Rig::Pose> &poses, uint32_t levels, double small = 1) const;
         double hips() const { return m_height; } ///< How high they are, in voxels
         Quat facing() const { return m_facing; }
 
     private:
+        friend class Posing;
+        /// How every piece is turned at a moment, and where it all is if they are turned like that. joints: where they hang.
+        std::vector<Quat> turns(const Motion &motion, double t) const;
+        std::vector<Rig::Pose> placed(const std::vector<Quat> &turns, Vec3 moves, bool flies, std::vector<Vec3> *joints = nullptr) const;
         void gather();
         std::vector<VoxDag> m_pieces;
         std::vector<std::string> m_names;

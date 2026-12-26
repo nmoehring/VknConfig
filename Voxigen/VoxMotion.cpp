@@ -7,80 +7,13 @@
 #include <stdexcept>
 
 #include "include/VoxPerson.hpp"
+#include "include/VoxTurns.hpp"
 
 namespace voxigen
 {
+    using namespace turns;
     namespace
     {
-        constexpr double PI = 3.14159265358979323846, DEGREE = PI / 180;
-
-        Vec3 unit(Vec3 v)
-        {
-            const double l = length(v);
-            return l > 1e-12 ? v * (1 / l) : Vec3{};
-        }
-        Quat straight(Quat q)
-        {
-            const double l = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
-            return l > 1e-12 ? Quat{q.w / l, q.x / l, q.y / l, q.z / l} : Quat{};
-        }
-        Quat between(Vec3 a, Vec3 b) // The shortest way from one direction to another
-        {
-            a = unit(a), b = unit(b);
-            if (length(a) < 0.5 || length(b) < 0.5)
-                return {};
-            const double d = dot(a, b);
-            if (d < -0.9999)
-                return about(std::abs(a.x) < 0.9 ? unit(cross(a, {1, 0, 0})) : unit(cross(a, {0, 0, 1})), PI);
-            const Vec3 c = cross(a, b);
-            return straight({1 + d, c.x, c.y, c.z});
-        }
-        Vec3 asVector(Quat q) // Its axis, as long as its angle
-        {
-            q = straight(q);
-            if (q.w < 0)
-                q = {-q.w, -q.x, -q.y, -q.z};
-            const Vec3 v{q.x, q.y, q.z};
-            const double s = length(v);
-            return s < 1e-9 ? v * 2 : v * (2 * std::atan2(s, q.w) / s);
-        }
-        Quat fromVector(Vec3 v)
-        {
-            const double a = length(v);
-            return a < 1e-9 ? Quat{} : about(v * (1 / a), a);
-        }
-        double apart(Quat a, Quat b) { return length(asVector(back(a) * b)); }
-        Quat fromAxes(Vec3 x, Vec3 y, Vec3 z) // Turns x, y and z into these
-        {
-            const double t = x.x + y.y + z.z;
-            if (t > 0)
-                return straight({t + 1, y.z - z.y, z.x - x.z, x.y - y.x});
-            if (x.x > y.y && x.x > z.z)
-                return straight({y.z - z.y, 1 + x.x - y.y - z.z, y.x + x.y, z.x + x.z});
-            if (y.y > z.z)
-                return straight({z.x - x.z, y.x + x.y, 1 + y.y - x.x - z.z, z.y + y.z});
-            return straight({x.y - y.x, z.x + x.z, z.y + y.z, 1 + z.z - x.x - y.y});
-        }
-
-        bool ends(const std::string &s, const std::string &with) { return s.size() >= with.size() && s.compare(s.size() - with.size(), with.size(), with) == 0; }
-        std::string plain(const std::string &name) { return ends(name, ".l") || ends(name, ".r") ? name.substr(0, name.size() - 2) : name; }
-        bool limb(const std::string &name) // What hangs straight down when it is at rest
-        {
-            const std::string p = plain(name);
-            return p.size() != name.size() && (p == "upperarm" || p == "forearm" || p == "hand" || p == "thigh" || p == "shin");
-        }
-        bool finger(const std::string &name)
-        {
-            static const std::array<std::string, 5> FINGERS{"thumb", "index", "middle", "ring", "pinky"};
-            const std::string p = plain(name);
-            return p.size() != name.size() && std::any_of(FINGERS.begin(), FINGERS.end(), [&](const std::string &f) { return p.size() == f.size() + 1 && p.compare(0, f.size(), f) == 0 && p.back() >= '1' && p.back() <= '4'; });
-        }
-        const char *after(const std::string &name) // The next bone of the same limb
-        {
-            const std::string p = plain(name);
-            return p == "upperarm" ? "forearm" : p == "forearm" ? "hand" : p == "thigh" ? "shin" : p == "shin" ? "foot" : "";
-        }
-
         // Which way something faces, from where its bones are: the turn from facing along x with y up
         Quat facing(const std::vector<std::string> &names, const std::vector<Vec3> &at, Vec3 up, Vec3 otherwise)
         {
@@ -520,6 +453,65 @@ namespace voxigen
 
     // --- finding the waves
 
+    Motion::Wave Motion::fitted(std::vector<double> v, double close, double trend, bool loops)
+    {
+        const int n = static_cast<int>(v.size());
+        for (int k = 0; k < n; ++k) v[static_cast<size_t>(k)] -= trend * (static_cast<double>(k) / n - 0.5);
+        Wave w;
+        for (double x : v) w.middle += x / n;
+        w.middle = std::round(w.middle);
+        std::vector<double> now(v.size(), w.middle);
+        const int most = loops ? std::min(30, (n - 1) / 2) : std::min(180, n - 1);
+        for (int k = 1; k <= most; ++k)
+        {
+            double worst = 0;
+            for (size_t i = 0; i < v.size(); ++i) worst = std::max(worst, std::abs(v[i] - now[i]));
+            if (worst < close) break;
+            double much, phase = 0;
+            if (loops)
+            {
+                double s = 0, c = 0;
+                for (int i = 0; i < n; ++i) s += v[static_cast<size_t>(i)] * std::sin(2 * PI * k * i / n), c += v[static_cast<size_t>(i)] * std::cos(2 * PI * k * i / n);
+                much = std::round(2 * std::sqrt(s * s + c * c) / n), phase = std::round(std::atan2(c, s) / DEGREE);
+                for (int i = 0; i < n; ++i) now[static_cast<size_t>(i)] += much * std::sin(2 * PI * k * i / n + phase * DEGREE);
+            }
+            else
+            {
+                double c = 0;
+                for (int i = 0; i < n; ++i) c += v[static_cast<size_t>(i)] * std::cos(PI * k * i / std::max(1, n - 1)) * (i == 0 || i == n - 1 ? 0.5 : 1);
+                much = std::round(2 * c / std::max(1, n - 1));
+                for (int i = 0; i < n; ++i) now[static_cast<size_t>(i)] += much * std::cos(PI * k * i / std::max(1, n - 1));
+            }
+            w.parts.push_back({much, phase});
+        }
+        return w;
+    }
+
+    std::array<Motion::Wave, 3> Motion::fitted(const std::vector<Quat> &turns, int frames, double close, bool loops)
+    {
+        std::vector<Vec3> v;
+        for (const Quat &q : turns)
+        {
+            Vec3 now = asVector(q);
+            if (!v.empty() && length(now) > 1e-6) // The way round that is closest to where it was
+            {
+                const Vec3 other = now * (1 - 2 * PI / length(now));
+                if (length(other - v.back()) < length(now - v.back())) now = other;
+            }
+            v.push_back(now);
+        }
+        const Vec3 d = v.back() - v.front();
+        std::array<Wave, 3> waves;
+        for (size_t a = 0; a < 3; ++a)
+        {
+            const auto part = [&](Vec3 p) { return (a == 0 ? p.x : a == 1 ? p.y : p.z) / DEGREE; };
+            std::vector<double> one;
+            for (int f = 0; f < frames; ++f) one.push_back(part(v[static_cast<size_t>(f)]));
+            waves[a] = fitted(one, close * 0.6, loops ? part(d) : 0, loops);
+        }
+        return waves;
+    }
+
     Motion Motion::from(const Take &take, Fit how, double *off)
     {
         const size_t bones = take.bones.size();
@@ -587,60 +579,17 @@ namespace voxigen
         m.loops = loop == Fit::Loops && to > from;
         const int frames = m.loops ? to - from : to - from + 1; // The last one of a loop is the first one again
         m.seconds = std::max(0.05, (to - from) / take.rate);
-        // A wave through these numbers, with as few parts as will do
-        const auto fit = [&](std::vector<double> v, double close, double trend)
-        {
-            const int n = static_cast<int>(v.size());
-            for (int k = 0; k < n; ++k) v[static_cast<size_t>(k)] -= trend * (static_cast<double>(k) / n - 0.5);
-            Wave w;
-            for (double x : v) w.middle += x / n;
-            w.middle = std::round(w.middle);
-            std::vector<double> now(v.size(), w.middle);
-            const int most = m.loops ? std::min(30, (n - 1) / 2) : std::min(180, n - 1);
-            for (int k = 1; k <= most; ++k)
-            {
-                double worst = 0;
-                for (size_t i = 0; i < v.size(); ++i) worst = std::max(worst, std::abs(v[i] - now[i]));
-                if (worst < close) break;
-                double much, phase = 0;
-                if (m.loops)
-                {
-                    double s = 0, c = 0;
-                    for (int i = 0; i < n; ++i) s += v[static_cast<size_t>(i)] * std::sin(2 * PI * k * i / n), c += v[static_cast<size_t>(i)] * std::cos(2 * PI * k * i / n);
-                    much = std::round(2 * std::sqrt(s * s + c * c) / n), phase = std::round(std::atan2(c, s) / DEGREE);
-                    for (int i = 0; i < n; ++i) now[static_cast<size_t>(i)] += much * std::sin(2 * PI * k * i / n + phase * DEGREE);
-                }
-                else
-                {
-                    double c = 0;
-                    for (int i = 0; i < n; ++i) c += v[static_cast<size_t>(i)] * std::cos(PI * k * i / std::max(1, n - 1)) * (i == 0 || i == n - 1 ? 0.5 : 1);
-                    much = std::round(2 * c / std::max(1, n - 1));
-                    for (int i = 0; i < n; ++i) now[static_cast<size_t>(i)] += much * std::cos(PI * k * i / std::max(1, n - 1));
-                }
-                w.parts.push_back({much, phase});
-            }
-            return w;
-        };
-
         const size_t hips = static_cast<size_t>(std::min(find("hips"), static_cast<int>(bones) - 1));
         double worst = 0;
         std::vector<int> kept(bones, -1); // The bone whose turning says enough about this one's
         for (size_t i = 0; i < bones; ++i)
         {
-            std::vector<Vec3> v;
             std::vector<Quat> q;
             double still = 0;
             const int above = take.bones[i].above >= 0 ? kept[static_cast<size_t>(take.bones[i].above)] : -1;
             for (int f = 0; f <= frames && from + f <= last; ++f)
             {
                 q.push_back(direction(i, from + f));
-                Vec3 now = asVector(q.back());
-                if (!v.empty() && length(now) > 1e-6) // The way round that is closest to where it was
-                {
-                    const Vec3 other = now * (1 - 2 * PI / length(now));
-                    if (length(other - v.back()) < length(now - v.back())) now = other;
-                }
-                v.push_back(now);
                 if (above >= 0) still = std::max(still, apart(q.back(), direction(static_cast<size_t>(above), from + f)));
             }
             if (above >= 0 && !limb(names[i]) && still < 2 * DEGREE) // It goes along with the one above
@@ -650,15 +599,7 @@ namespace voxigen
             }
             kept[i] = static_cast<int>(i);
             if (m.m_names.size() >= 100) continue;
-            std::array<Wave, 3> waves;
-            for (size_t a = 0; a < 3; ++a)
-            {
-                std::vector<double> one;
-                for (int f = 0; f < frames; ++f) { const Vec3 &p = v[static_cast<size_t>(f)]; one.push_back((a == 0 ? p.x : a == 1 ? p.y : p.z) / DEGREE); }
-                const Vec3 d = v.back() - v.front();
-                waves[a] = fit(one, how.close * 0.6, m.loops ? (a == 0 ? d.x : a == 1 ? d.y : d.z) / DEGREE : 0);
-            }
-            m.m_names.push_back(names[i]), m.m_turns.push_back(waves);
+            m.m_names.push_back(names[i]), m.m_turns.push_back(fitted(q, frames, how.close, m.loops));
             for (int f = 0; f < frames; ++f)
                 worst = std::max(worst, apart(q[static_cast<size_t>(f)], m.turn(static_cast<int>(m.m_names.size()) - 1, f / take.rate)) / DEGREE);
         }
@@ -693,7 +634,7 @@ namespace voxigen
         const std::array<double, 3> trend{far.x, far.y, far.z};
         for (size_t a = 0; a < 3; ++a)
         {
-            m.m_moves[a] = fit(moves[a], 1.5, trend[a]);
+            m.m_moves[a] = fitted(moves[a], 1.5, trend[a], m.loops);
             if (a != 1 && m.loops) m.m_moves[a].middle = 0;
         }
         if (off) *off = worst;
@@ -798,38 +739,55 @@ namespace voxigen
                 m_straight[static_cast<size_t>(p)] = m_straight[static_cast<size_t>(m_above[static_cast<size_t>(p)])];
     }
 
-    std::vector<Rig::Pose> Puppet::pose(const Motion &motion, double t) const
+    std::vector<Quat> Puppet::turns(const Motion &motion, double t) const
+    {
+        std::vector<Quat> out(m_pieces.size());
+        for (int i : m_order)
+        {
+            const auto p = static_cast<size_t>(i);
+            const int bone = motion.find(m_names[p]);
+            if (bone >= 0)
+                out[p] = straight(m_facing * motion.turn(bone, t) * m_straight[p] * back(m_facing));
+            else if (m_above[p] >= 0)
+                out[p] = out[static_cast<size_t>(m_above[p])];
+        }
+        return out;
+    }
+
+    std::vector<Rig::Pose> Puppet::placed(const std::vector<Quat> &turns, Vec3 moves, bool flies, std::vector<Vec3> *joints) const
     {
         const size_t many = m_pieces.size();
         std::vector<Rig::Pose> out(many);
         std::vector<Vec3> joint(many); // Where its joint is now
         double low = 1e9;
-        const Vec3 moves = motion.move(t) * m_height;
         for (int i : m_order)
         {
             const auto p = static_cast<size_t>(i);
-            const int above = m_above[p], bone = motion.find(m_names[p]);
-            if (bone >= 0)
-                out[p].turn = straight(m_facing * motion.turn(bone, t) * m_straight[p] * back(m_facing));
-            else if (above >= 0)
-                out[p].turn = out[static_cast<size_t>(above)].turn;
-            if (above < 0)
+            out[p].turn = turns[p];
+            if (m_above[p] < 0)
                 joint[p] = m_pivots[p] + turned(m_facing, {moves.x, 0, moves.z});
             else
             {
-                const auto a = static_cast<size_t>(above);
-                joint[p] = joint[a] + turned(out[a].turn, m_pivots[p] - m_pivots[a]);
+                const auto a = static_cast<size_t>(m_above[p]);
+                joint[p] = joint[a] + turned(turns[a], m_pivots[p] - m_pivots[a]);
             }
-            out[p].at = joint[p] + turned(out[p].turn, m_centers[p] - m_pivots[p]);
+            out[p].at = joint[p] + turned(turns[p], m_centers[p] - m_pivots[p]);
             for (const Vec3 &c : m_corners[p])
-                low = std::min(low, joint[p].y + turned(out[p].turn, c - m_pivots[p]).y);
+                low = std::min(low, joint[p].y + turned(turns[p], c - m_pivots[p]).y);
         }
         if (low < 1e8) // Its lowest part is on the ground, or as far off it as the motion says
-            for (Rig::Pose &p : out) p.at.y += m_low - low + (motion.flies ? std::max(0.0, moves.y) : 0);
+        {
+            const double up = m_low - low + (flies ? std::max(0.0, moves.y) : 0);
+            for (Rig::Pose &p : out) p.at.y += up;
+            for (Vec3 &j : joint) j.y += up;
+        }
+        if (joints) *joints = std::move(joint);
         return out;
     }
 
-    VoxDag Puppet::drawn(const Motion &motion, double t, uint32_t levels, double small) const
+    std::vector<Rig::Pose> Puppet::pose(const Motion &motion, double t) const { return this->placed(this->turns(motion, t), motion.move(t) * m_height, motion.flies); }
+
+    VoxDag Puppet::drawn(const std::vector<Rig::Pose> &poses, uint32_t levels, double small) const
     {
         VoxDag out{levels};
         if (m_pieces.empty())
@@ -838,7 +796,6 @@ namespace voxigen
         // small is how many of its voxels are as long as one of these
         const double shift = (n - own / small) / 2.0;
         std::vector<uint8_t> grid(static_cast<size_t>(n) * n * n);
-        const auto poses = pose(motion, t);
         for (int i : m_order)
         {
             const auto p = static_cast<size_t>(i);
