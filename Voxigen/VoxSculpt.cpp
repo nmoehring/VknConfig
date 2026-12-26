@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <random>
 #include <set>
 #include <stdexcept>
@@ -98,6 +99,168 @@ namespace voxigen
                 tree.edit((across - 1 - c[0]) * s, c[1] * s, c[2] * s, s, chisel.how, chisel.material);
         }
         return chosen.size();
+    }
+
+    std::optional<Shaver::Spot> Shaver::aim(std::array<float, 3> from, std::array<float, 3> dir, VoxDag::Edit how, int size, int depth, int grain) const
+    {
+        std::optional<VoxDag::Hit> hit;
+        float least{1e30f};
+        for (const VoxDag &tree : m_before)
+            if (const auto h = tree.trace(from, dir))
+            {
+                const float far = std::hypot(static_cast<float>(h->x) + 0.5f - from[0], static_cast<float>(h->y) + 0.5f - from[1], static_cast<float>(h->z) + 0.5f - from[2]);
+                if (far < least)
+                    least = far, hit = h;
+            }
+        Spot spot;
+        spot.size = size;
+        size_t axis{1};
+        bool up{true}; // The face looks along the axis, and not against it
+        float t{0};
+        int plane{0};
+        if (hit)
+        {
+            const VoxDag::Corner at{static_cast<int>(hit->x), static_cast<int>(hit->y), static_cast<int>(hit->z)};
+            axis = hit->face / 2, up = hit->face % 2 == 0;
+            plane = at[axis] + (up ? 1 : 0);
+            spot.before = at;
+            spot.before[axis] += up ? 1 : -1;
+            t = std::abs(dir[axis]) < 1e-6f ? least : (static_cast<float>(plane) - from[axis]) / dir[axis];
+        }
+        else
+        {
+            if (how != VoxDag::Edit::Add || dir[1] >= 0)
+                return std::nullopt;
+            t = -from[1] / dir[1];
+            const int n = static_cast<int>(m_before[0].size());
+            spot.before = {static_cast<int>(std::floor(from[0] + dir[0] * t)), 0, static_cast<int>(std::floor(from[2] + dir[2] * t))};
+            if (spot.before[0] < 0 || spot.before[2] < 0 || spot.before[0] >= n || spot.before[2] >= n)
+                return std::nullopt;
+            spot.floor = true;
+        }
+        for (size_t a = 0; a < 3; ++a)
+            spot.at[a] = a == axis ? static_cast<float>(plane) : std::clamp(from[a] + dir[a] * t, static_cast<float>(spot.before[a]), static_cast<float>(spot.before[a] + 1));
+        // Half of it is on either side of the surface, or more of it if the layer is thicker than that
+        const int into = std::max(size / 2, std::min(depth, size)), below = how == VoxDag::Edit::Add ? size - into : into;
+        for (size_t a = 0; a < 3; ++a)
+            if (a == axis)
+                spot.from[a] = up ? plane - below : plane - (size - below);
+            else
+            {
+                spot.from[a] = static_cast<int>(std::floor((spot.at[a] - static_cast<float>(size) / 2) / static_cast<float>(grain) + 0.5f)) * grain;
+                spot.from[a] = std::clamp(spot.from[a], spot.before[a] - size + 1, spot.before[a]); // It always reaches what was touched
+            }
+        return spot;
+    }
+
+    size_t Shaver::work(const Spot &spot, VoxDag::Edit how, int depth, Material material, bool mirror, size_t floorTree)
+    {
+        size_t changed = this->once(spot, how, depth, material, floorTree);
+        if (mirror)
+        {
+            const int n = static_cast<int>(m_now[0].size());
+            Spot other = spot;
+            other.from[0] = n - spot.from[0] - spot.size;
+            other.before[0] = n - 1 - spot.before[0];
+            changed += this->once(other, how, depth, material, floorTree);
+        }
+        return changed;
+    }
+
+    size_t Shaver::once(const Spot &spot, VoxDag::Edit how, int depth, Material material, size_t floorTree)
+    {
+        // The surface around the cube, with room for whatever of it is within reach
+        const bool adding = how == VoxDag::Edit::Add;
+        const int n = static_cast<int>(m_now[0].size()), side = spot.size + 2 * depth + 2, start = depth + 1;
+        const VoxDag::Corner low{spot.from[0] - start, spot.from[1] - start, spot.from[2] - start}, high{low[0] + side, low[1] + side, low[2] + side};
+        const size_t row = static_cast<size_t>(side), all = row * row * row;
+        enum : uint8_t { Air, Full, Outside };
+        std::vector<uint8_t> what(all, Air), owner(adding ? all : 0, 0);
+        const auto place = [&](int x, int y, int z) { return (static_cast<size_t>(z - low[2]) * row + static_cast<size_t>(y - low[1])) * row + static_cast<size_t>(x - low[0]); };
+        for (size_t i = 0; i < m_before.size(); ++i)
+            m_before[i].eachIn(low, high, [&](uint32_t x, uint32_t y, uint32_t z, Material)
+            {
+                const size_t at = place(static_cast<int>(x), static_cast<int>(y), static_cast<int>(z));
+                what[at] = Full;
+                if (adding) owner[at] = static_cast<uint8_t>(i);
+            });
+        // What is under the floor is never outside. Something can stand on it, but only if that is what was touched.
+        for (int y = low[1]; y < std::min(0, high[1]); ++y)
+            for (int z = low[2]; z < high[2]; ++z)
+                std::fill_n(what.begin() + static_cast<std::ptrdiff_t>(place(low[0], y, z)), side, static_cast<uint8_t>(Full));
+
+        // Only from the outside: what is hollow stays as it is
+        const auto border = [&](size_t at) { const size_t x = at % row, y = at / row % row, z = at / row / row; return x == 0 || y == 0 || z == 0 || x == row - 1 || y == row - 1 || z == row - 1; };
+        const std::ptrdiff_t by[6]{1, -1, side, -side, static_cast<std::ptrdiff_t>(side) * side, -static_cast<std::ptrdiff_t>(side) * side};
+        const auto open = [&](size_t at, int d) { const size_t k = d < 2 ? at % row : d < 4 ? at / row % row : at / row / row; return d % 2 ? k > 0 : k < row - 1; };
+        std::vector<uint32_t> line, next;
+        bool inside{true};
+        for (size_t a = 0; a < 3; ++a)
+            inside = inside && spot.before[a] >= low[a] && spot.before[a] < high[a];
+        if (inside && what[place(spot.before[0], spot.before[1], spot.before[2])] == Air)
+            line.push_back(static_cast<uint32_t>(place(spot.before[0], spot.before[1], spot.before[2])));
+        else // The mirrored side need not be the same
+            for (size_t at = 0; at < all; ++at)
+                if (what[at] == Air && border(at))
+                    line.push_back(static_cast<uint32_t>(at));
+        for (uint32_t at : line)
+            what[at] = Outside;
+        for (size_t i = 0; i < line.size(); ++i)
+            for (int d = 0; d < 6; ++d)
+                if (open(line[i], d))
+                    if (const auto to = static_cast<uint32_t>(line[i] + by[d]); what[to] == Air)
+                        what[to] = Outside, line.push_back(to);
+
+        // Layer by layer, away from the surface. Every other layer goes across corners too, so that it stays round.
+        const uint8_t source = adding ? Full : Outside, target = adding ? Outside : Full;
+        std::vector<uint8_t> marked(all, 0);
+        line.clear();
+        const int floorFrom = low[1] < 0 ? -low[1] : 0;
+        const auto counts = [&](size_t at) // As a surface to grow from
+        { return what[at] == source && (!adding || spot.floor || static_cast<int>(at / row % row) >= floorFrom); };
+        for (size_t at = 0; at < all; ++at)
+            if (counts(at))
+                for (int d = 0; d < 6; ++d)
+                    if (open(at, d) && what[at + by[d]] == target)
+                    {
+                        line.push_back(static_cast<uint32_t>(at));
+                        break;
+                    }
+        for (int layer = 0; layer < depth; ++layer, line.swap(next))
+        {
+            next.clear();
+            const bool corners = layer % 2 == 1;
+            for (uint32_t at : line)
+                for (int k = -1; k <= 1; ++k)
+                    for (int j = -1; j <= 1; ++j)
+                        for (int i = -1; i <= 1; ++i)
+                        {
+                            const int steps = std::abs(i) + std::abs(j) + std::abs(k);
+                            if (steps == 0 || (steps > 1 && !corners) || steps > 2 || (i && !open(at, i > 0 ? 0 : 1)) || (j && !open(at, j > 0 ? 2 : 3)) || (k && !open(at, k > 0 ? 4 : 5)))
+                                continue;
+                            const auto to = static_cast<size_t>(static_cast<std::ptrdiff_t>(at) + i + j * by[2] + k * by[4]);
+                            if (what[to] != target || marked[to] || static_cast<int>(to / row % row) < floorFrom)
+                                continue;
+                            marked[to] = 1;
+                            if (adding)
+                                owner[to] = static_cast<int>(at / row % row) < floorFrom ? static_cast<uint8_t>(floorTree) : owner[at];
+                            next.push_back(static_cast<uint32_t>(to));
+                        }
+        }
+
+        const VoxDag::Corner to{std::min(n, spot.from[0] + spot.size), std::min(n, spot.from[1] + spot.size), std::min(n, spot.from[2] + spot.size)};
+        size_t changed{0};
+        for (size_t i = 0; i < m_now.size(); ++i)
+            m_now[i].changeIn(spot.from, to, [&](uint32_t x, uint32_t y, uint32_t z, Material now) -> Material
+            {
+                const size_t at = place(static_cast<int>(x), static_cast<int>(y), static_cast<int>(z));
+                if (!marked[at] || (adding ? now != 0 || owner[at] != i : now == 0))
+                    return now;
+                const Material then = how == VoxDag::Edit::Take ? 0 : material;
+                changed += then != now;
+                return then;
+            });
+        return changed;
     }
 
     size_t morph(VoxDag &tree, Morph how, uint32_t seed)

@@ -115,6 +115,51 @@ namespace voxigen
         m_root = part(part, 0, 0, 0, m_levels);
     }
 
+    void VoxDag::changeIn(Corner from, Corner to, const std::function<Material(uint32_t, uint32_t, uint32_t, Material)> &sample)
+    {
+        const auto part = [&](const auto &self, Ref ref, uint32_t x, uint32_t y, uint32_t z, uint32_t level) -> Ref
+        {
+            const int wide = 1 << level, at[3]{static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)};
+            for (size_t a = 0; a < 3; ++a)
+                if (at[a] >= to[a] || at[a] + wide <= from[a])
+                    return ref;
+            if (level == 0)
+                return leafRef(sample(x, y, z, leafMaterial(ref)));
+            Node node;
+            if (isNode(ref))
+                node = m_nodes[ref];
+            else
+                node.fill(ref);
+            const Node was = node;
+            const uint32_t half = 1u << (level - 1);
+            for (uint32_t i = 0; i < 8; ++i)
+                node[i] = self(self, node[i], x + (i & 1) * half, y + (i >> 1 & 1) * half, z + (i >> 2) * half, level - 1);
+            return node == was ? ref : this->intern(node);
+        };
+        m_root = part(part, m_root, 0, 0, 0, m_levels);
+    }
+
+    void VoxDag::eachIn(Corner from, Corner to, const std::function<void(uint32_t, uint32_t, uint32_t, Material)> &tell) const
+    {
+        const auto part = [&](const auto &self, Ref ref, int x, int y, int z, int size) -> void
+        {
+            if (ref == EMPTY || x >= to[0] || y >= to[1] || z >= to[2] || x + size <= from[0] || y + size <= from[1] || z + size <= from[2])
+                return;
+            if (isNode(ref))
+            {
+                const int half = size / 2;
+                for (int i = 0; i < 8; ++i)
+                    self(self, m_nodes[ref][static_cast<size_t>(i)], x + (i & 1) * half, y + (i >> 1 & 1) * half, z + (i >> 2) * half, half);
+                return;
+            }
+            for (int k = std::max(z, from[2]); k < std::min(z + size, to[2]); ++k)
+                for (int j = std::max(y, from[1]); j < std::min(y + size, to[1]); ++j)
+                    for (int i = std::max(x, from[0]); i < std::min(x + size, to[0]); ++i)
+                        tell(static_cast<uint32_t>(i), static_cast<uint32_t>(j), static_cast<uint32_t>(k), leafMaterial(ref));
+        };
+        part(part, m_root, 0, 0, 0, static_cast<int>(this->size()));
+    }
+
     void VoxDag::each(const std::function<void(uint32_t, uint32_t, uint32_t, Material)> &tell) const
     {
         const auto part = [&](const auto &self, Ref ref, uint32_t x, uint32_t y, uint32_t z, uint32_t size) -> void

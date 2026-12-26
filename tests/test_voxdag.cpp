@@ -1366,3 +1366,64 @@ TEST(MixedSizesTest, WholeTreesAreTheSameAsVoxelByVoxel)
                     ASSERT_EQ(part.get(x, y, z), a.get(x + 16, y + 8, z + 8));
             }
 }
+
+TEST(ShaverTest, TakesOneLayerForEachStrokeThroughEveryTree)
+{
+    // A block of two trees, side by side, standing on the floor
+    VoxDag left{6}, right{6};
+    left.build([](uint32_t x, uint32_t y, uint32_t z) -> Material { return x >= 16 && x < 32 && y < 20 && z >= 16 && z < 48 ? Stone : 0; });
+    right.build([](uint32_t x, uint32_t y, uint32_t z) -> Material { return x >= 32 && x < 48 && y < 20 && z >= 16 && z < 48 ? Ink : 0; });
+    Shaver shaver{{left, right}};
+    const auto spot = shaver.aim({32.2f, 60, 32.2f}, {0, -1, 0}, VoxDag::Edit::Take, 8, 2, 1);
+    ASSERT_TRUE(spot);
+    EXPECT_EQ(spot->from, (VoxDag::Corner{28, 16, 28}));
+    EXPECT_EQ(shaver.work(*spot, VoxDag::Edit::Take, 2, 0, false), 8u * 8 * 2);
+    EXPECT_EQ(shaver.trees()[0].get(29, 18, 30), 0u); // From both of them
+    EXPECT_EQ(shaver.trees()[1].get(34, 18, 30), 0u);
+    EXPECT_EQ(shaver.trees()[1].get(34, 17, 30), Ink);
+    EXPECT_EQ(shaver.work(*spot, VoxDag::Edit::Take, 2, 0, false), 0u); // No more of it in the same stroke
+    shaver.again();
+    EXPECT_EQ(shaver.work(*spot, VoxDag::Edit::Take, 2, 0, false), 8u * 8 * 2);
+
+    // Adding grows each tree by itself, only on the outside, and never on the floor beside it
+    Shaver adder{{left, right}};
+    const auto corner = adder.aim({64, 1.5f, 32.2f}, {-1, 0, 0}, VoxDag::Edit::Add, 8, 1, 1);
+    ASSERT_TRUE(corner);
+    adder.work(*corner, VoxDag::Edit::Add, 1, SeedCube, false);
+    EXPECT_EQ(volume(adder.trees()[0]), volume(left));
+    EXPECT_GT(volume(adder.trees()[1]), volume(right));
+    EXPECT_EQ(adder.trees()[1].get(48, 1, 32), SeedCube);
+    EXPECT_EQ(adder.trees()[1].get(49, 0, 32), 0u);
+
+    // Both sides alike
+    Shaver both{{left, right}};
+    const auto side = both.aim({20.2f, 60, 20.2f}, {0, -1, 0}, VoxDag::Edit::Take, 4, 1, 1);
+    EXPECT_EQ(both.work(*side, VoxDag::Edit::Take, 1, 0, true), 32u);
+    for (uint32_t x = 16; x < 32; ++x)
+        EXPECT_EQ(both.trees()[0].get(x, 19, 20) == 0, both.trees()[1].get(63 - x, 19, 20) == 0);
+
+    // On the bare floor
+    Shaver floor{{VoxDag{5}}};
+    EXPECT_FALSE(floor.aim({8.5f, 20, 8.5f}, {0, -1, 0}, VoxDag::Edit::Take, 4, 1, 1));
+    const auto bare = floor.aim({8.5f, 20, 8.5f}, {0, -1, 0}, VoxDag::Edit::Add, 4, 1, 1);
+    ASSERT_TRUE(bare);
+    EXPECT_EQ(floor.work(*bare, VoxDag::Edit::Add, 1, Ink, false), 16u);
+}
+
+TEST(ShaverTest, LeavesHollowsAloneAndIsQuick)
+{
+    VoxDag shell{8};
+    shell.build([](uint32_t x, uint32_t y, uint32_t z) -> Material { const double r = std::hypot(x - 127.5, y - 127.5, z - 127.5); return r < 100 && r > 80 ? Stone : 0; });
+    Shaver shaver{{shell}};
+    const auto spot = shaver.aim({128, 250, 128}, {0, -1, 0}, VoxDag::Edit::Add, 128, 16, 1);
+    ASSERT_TRUE(spot);
+    const auto began = std::chrono::steady_clock::now();
+    EXPECT_GT(shaver.work(*spot, VoxDag::Edit::Add, 16, Ink, false), 10000u);
+    std::cout << "largest: " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count() << " ms\n";
+    EXPECT_EQ(shaver.trees()[0].get(128, 200, 128), 0u); // Inside
+    EXPECT_EQ(shaver.trees()[0].get(128, 229, 128), Ink);
+    const auto small = shaver.aim({128, 250, 128}, {0, -1, 0}, VoxDag::Edit::Take, 16, 4, 1);
+    const auto then = std::chrono::steady_clock::now();
+    shaver.work(*small, VoxDag::Edit::Take, 4, 0, false);
+    std::cout << "usual: " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - then).count() << " ms\n";
+}

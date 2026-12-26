@@ -63,6 +63,10 @@ namespace voxigen
         using Corner = std::array<int, 3>;
         void buildIn(Corner from, Corner to, const std::function<Material(uint32_t x, uint32_t y, uint32_t z)> &sample);
         void remakeIn(Corner from, Corner to, const std::function<Material(uint32_t x, uint32_t y, uint32_t z)> &sample); ///< As remake() is to build()
+        /// Changes only what lies between these corners. sample() is given what is there now. As with edit(), the old world can be restored.
+        void changeIn(Corner from, Corner to, const std::function<Material(uint32_t x, uint32_t y, uint32_t z, Material now)> &sample);
+        /// Goes through what is full between these corners
+        void eachIn(Corner from, Corner to, const std::function<void(uint32_t x, uint32_t y, uint32_t z, Material material)> &tell) const;
         /// Goes through all that is full, in no particular order. Empty space costs nothing.
         void each(const std::function<void(uint32_t x, uint32_t y, uint32_t z, Material material)> &tell) const;
 

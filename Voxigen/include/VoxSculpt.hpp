@@ -6,6 +6,9 @@
  */
 #pragma once
 
+#include <optional>
+#include <vector>
+
 #include "VoxMaterial.hpp"
 
 namespace voxigen
@@ -32,6 +35,36 @@ namespace voxigen
     /// Works on the surface at a voxel and one of its faces, as trace() gives them. To add on bare
     /// floor, give the voxel under it: y is -1 and the face is 2. Returns how many blocks it did.
     size_t chisel(VoxDag &tree, int x, int y, int z, uint32_t face, const Chisel &chisel, uint32_t seed);
+
+    /// A cube that works on the surface it is drawn along, like an eraser. Everything that it reaches into
+    /// loses, gains or is painted one layer, of whichever tree it is. The layer is measured from where the
+    /// surface was when the stroke began, so going over a place twice does no more, until again() is called.
+    class Shaver
+    {
+    public:
+        explicit Shaver(std::vector<VoxDag> trees) : m_now(std::move(trees)) { again(); }
+
+        struct Spot
+        {
+            VoxDag::Corner from{};   ///< The corner of the cube
+            VoxDag::Corner before{}; ///< The empty voxel in front of the surface
+            std::array<float, 3> at{}; ///< Where the ray met the surface
+            int size{0};
+            bool floor{false};       ///< It rests on the bare floor, not on anything
+        };
+        /// Where the cube goes for a ray. It holds the middle of its face to the surface, and reaches as deep
+        /// as the layer is thick. All lengths are in voxels, and its corners are multiples of grain.
+        std::optional<Spot> aim(std::array<float, 3> from, std::array<float, 3> dir, VoxDag::Edit how, int size, int depth, int grain) const;
+        /// Does it. Returns how many voxels changed. A voxel that is added belongs to the tree that it grows on.
+        size_t work(const Spot &spot, VoxDag::Edit how, int depth, Material material, bool mirror, size_t floorTree = 0);
+        void again() { m_before = m_now; } ///< From here on, the surface is where it is now
+
+        const std::vector<VoxDag> &trees() const { return m_now; }
+
+    private:
+        size_t once(const Spot &spot, VoxDag::Edit how, int depth, Material material, size_t floorTree);
+        std::vector<VoxDag> m_now, m_before;
+    };
 
     /// Each is one step of a cellular automaton, so using it again takes it further.
     enum class Morph : uint32_t
