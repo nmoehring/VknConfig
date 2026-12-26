@@ -1,4 +1,5 @@
 #include "include/VoxRig.hpp"
+#include "include/VoxShell.hpp"
 
 #include <algorithm>
 
@@ -124,10 +125,7 @@ namespace voxigen
     }
     void Rig::step(double frame, int substeps, bool lying)
     {
-        begin();
-        for (int i = 0; i < substeps; ++i)
-            move(frame / substeps), settle(frame / substeps, lying);
-        finish(substeps);
+        step({this}, {static_cast<char>(lying)}, {}, frame, substeps);
     }
     void Rig::step(const std::vector<Rig *> &rigs, const std::vector<char> &lying, const std::vector<Post> &posts, double frame, int substeps)
     {
@@ -145,12 +143,32 @@ namespace voxigen
                     met.emplace_back(rigs[i], &post);
         }
         const double dt = frame / substeps;
+        std::vector<Contact> contacts;
+        const auto both = [](const Rig &a, const Rig &b) { return !a.shells.empty() && !b.shells.empty(); };
+        for (auto [a, b] : pairs)
+            if (both(*a, *b)) find(*a, *b, frame, true, contacts);
+        std::erase_if(pairs, [&](const auto &p) { return both(*p.first, *p.second); });
+        for (Rig *r : rigs)
+        {
+            for (const Rig *o : r->others)
+                if (both(*r, *o) && close(r->parts[0].at, o->parts[0].at, r->reach + o->reach)) find(*r, *o, frame, false, contacts);
+            for (const Pair &p : r->m_self)
+            {
+                const Part &one = r->parts[static_cast<size_t>(p.a)], &two = r->parts[static_cast<size_t>(p.b)];
+                const auto &s = r->shells[static_cast<size_t>(p.a)], &t = r->shells[static_cast<size_t>(p.b)];
+                const double near = (length(one.speed - two.speed) + length(one.spin) * s->reach + length(two.spin) * t->reach) * frame + 0.1;
+                find(*r, p.a, *r, p.b, near, p.slack, true, contacts), find(*r, p.b, *r, p.a, near, p.slack, true, contacts);
+            }
+            if (r->walled && r->solid && r->grain > 0) r->findWalls(frame);
+        }
         for (int i = 0; i < substeps; ++i)
         {
             for (Rig *r : rigs)
                 r->move(dt);
             for (auto [a, b] : pairs)
                 touch(*a, *b, dt);
+            for (const Contact &c : contacts)
+                meet(c, dt);
             for (auto [a, post] : met)
                 touch(*a, *post, dt);
             for (size_t k = 0; k < rigs.size(); ++k)
@@ -181,9 +199,14 @@ namespace voxigen
         const double far = length(gap);
         if (far >= wide || far < 1e-6)
             return false;
-        const Vec3 n = gap * (1 / far);
-        Part &one = a->parts[f.part];
-        Part *other = b ? &b->parts[g->part] : nullptr;
+        shove(a, f.part, b, g ? g->part : 0, p, q, moved, gap * (1 / far), wide - far, dt);
+        return true;
+    }
+    // p on part i of a is that deep in q on part j of b, or in something that moved that much and gives way to nobody. n is the way out for a.
+    double Rig::shove(Rig *a, int i, Rig *b, int j, Vec3 p, Vec3 q, Vec3 moved, Vec3 n, double deep, double dt, double rubs)
+    {
+        Part &one = a->parts[static_cast<size_t>(i)];
+        Part *other = b ? &b->parts[static_cast<size_t>(j)] : nullptr;
         const Vec3 r = p - one.at, s = other ? q - other->at : Vec3{};
         // How far they came towards each other since just before
         const Vec3 was = one.oldAt + turned(one.oldTurn, turned(back(one.turn), r));
@@ -207,15 +230,15 @@ namespace voxigen
             return k;
         };
         // Those who are inside each other are let out gently
-        const double held = shove(n, std::min(wide - far, std::max(0.0, -dot(slid, n)) + 10 * dt), 1e30);
+        const double held = shove(n, std::min(deep, std::max(0.0, -dot(slid, n)) + (rubs < 0 ? std::min(10.0, 12 * deep) : 10) * dt), 1e30);
         const Vec3 rub = slid - n * dot(slid, n);
         if (const double much = length(rub); much > 1e-9)
-            shove(rub * (-1 / much), much, 0.35 * held);
+            shove(rub * (-1 / much), much, std::abs(rubs) * held);
         const double hard = held / (dt * dt);
         a->bumped += hard, a->bumpedBy = a->bumpedBy + n * hard;
         if (b)
             b->bumped += hard, b->bumpedBy = b->bumpedBy - n * hard;
-        return true;
+        return held;
     }
     void Rig::touch(Rig &a, Rig &b, double dt)
     {
@@ -265,8 +288,163 @@ namespace voxigen
                         break;
                 }
     }
+    // Whatever may touch in this frame is looked for once, and only that is felt for in each part of it
+    void Rig::find(Rig &a, int i, const Rig &b, int j, double near, double slack, bool moves, std::vector<Contact> &out)
+    {
+        const Shell *s = a.shells[static_cast<size_t>(i)].get(), *t = b.shells[static_cast<size_t>(j)].get();
+        if (!s || !t) return;
+        const Part &p = a.parts[static_cast<size_t>(i)], &q = b.parts[static_cast<size_t>(j)];
+        const Vec3 one = p.at + turned(p.turn, s->middle - p.center), two = q.at + turned(q.turn, t->middle - q.center);
+        const double far = s->reach + t->reach + near;
+        if (const Vec3 d = one - two; dot(d, d) > far * far) return;
+        const Quat home = back(q.turn), way = home * p.turn;
+        const Vec3 from = turned(home, p.at - q.at) + q.center - turned(way, p.center);
+        for (const Vec3 &at : s->points)
+            if (t->feel(from + turned(way, at)) + s->round > slack - near) out.push_back({&a, &b, i, j, at, slack, moves});
+    }
+    void Rig::find(Rig &a, const Rig &b, double frame, bool moves, std::vector<Contact> &out)
+    {
+        for (size_t i = 0; i < a.parts.size(); ++i)
+            for (size_t j = 0; j < b.parts.size(); ++j)
+            {
+                const double near = (length(a.parts[i].speed - b.parts[j].speed) + (a.shells[i] ? length(a.parts[i].spin) * a.shells[i]->reach : 0) + (b.shells[j] ? length(b.parts[j].spin) * b.shells[j]->reach : 0)) * frame + 0.15;
+                find(a, static_cast<int>(i), b, static_cast<int>(j), near, 0, moves, out);
+                // And the points of the other. They push the same way, only seen from there.
+                if (moves) find(const_cast<Rig &>(b), static_cast<int>(j), a, static_cast<int>(i), near, 0, true, out);
+            }
+    }
+    void Rig::meet(const Contact &c, double dt)
+    {
+        Rig &a = *c.a;
+        Rig &b = const_cast<Rig &>(*c.b); // Only changed if it moves
+        const Part &p = a.parts[static_cast<size_t>(c.i)], &q = b.parts[static_cast<size_t>(c.j)];
+        const Shell &s = *a.shells[static_cast<size_t>(c.i)], &t = *b.shells[static_cast<size_t>(c.j)];
+        const Vec3 at = p.at + turned(p.turn, c.at - p.center);
+        Vec3 way;
+        const double deep = t.feel(turned(back(q.turn), at - q.at) + q.center, &way) + s.round - c.slack;
+        if (deep <= 0) return;
+        const Vec3 moved = c.moves ? Vec3{} : (q.speed + cross(q.spin, at - q.at)) * dt;
+        shove(&a, c.i, c.moves ? &b : nullptr, c.j, at, at, moved, turned(q.turn, way), deep, dt, &a == &b ? -0.02 : -0.35); // Clothes slide on each other
+    }
+    void Rig::feelSelf(double soft)
+    {
+        m_self.clear();
+        const auto joined = [&](int a, int b) { return joints[static_cast<size_t>(b)].above == a; }; // b is never the first
+        for (int b = 1; b < static_cast<int>(parts.size()); ++b)
+            for (int a = 0; a < b; ++a)
+            {
+                if (joined(a, b) || !shells[static_cast<size_t>(a)] || !shells[static_cast<size_t>(b)]) continue;
+                // Where two hang on the same one, or one on what hangs on the other, flesh gives way when they bend
+                const int up = joints[static_cast<size_t>(b)].above, high = a ? joints[static_cast<size_t>(a)].above : -1;
+                if (up > 0 && joints[static_cast<size_t>(up)].above == a) continue;
+                if (up == high && (up == 0 ? parts[static_cast<size_t>(a)].at.y > parts[0].at.y != parts[static_cast<size_t>(b)].at.y > parts[0].at.y : false)) continue;
+                double deep = -1e9;
+                for (const auto &[i, j] : {std::pair{a, b}, std::pair{b, a}})
+                {
+                    const Part &p = parts[static_cast<size_t>(i)], &q = parts[static_cast<size_t>(j)];
+                    for (const Vec3 &at : shells[static_cast<size_t>(i)]->points)
+                        deep = std::max(deep, shells[static_cast<size_t>(j)]->feel(turned(back(q.turn), p.at + turned(p.turn, at - p.center) - q.at) + q.center) + shells[static_cast<size_t>(i)]->round);
+                }
+                m_self.push_back({a, b, std::max(0.0, deep) + soft});
+            }
+    }
+    static double deepest(const Rig &a, size_t i, const Rig &b, size_t j)
+    {
+        double deep = 0;
+        if (!a.shells[i] || !b.shells[j]) return 0;
+        const Rig::Part &p = a.parts[i], &q = b.parts[j];
+        for (const Vec3 &at : a.shells[i]->points)
+            deep = std::max(deep, b.shells[j]->feel(turned(back(q.turn), p.at + turned(p.turn, at - p.center) - q.at) + q.center) + a.shells[i]->round);
+        return deep;
+    }
+    double Rig::inside(const Rig &b) const
+    {
+        double deep = 0;
+        for (size_t i = 0; i < parts.size() && !shells.empty() && !b.shells.empty(); ++i)
+            for (size_t j = 0; j < b.parts.size(); ++j) deep = std::max({deep, deepest(*this, i, b, j), deepest(b, j, *this, i)});
+        return deep;
+    }
+    double Rig::insideSelf() const
+    {
+        double deep = 0;
+        for (const Pair &p : m_self) deep = std::max({deep, deepest(*this, static_cast<size_t>(p.a), *this, static_cast<size_t>(p.b)) - p.slack, deepest(*this, static_cast<size_t>(p.b), *this, static_cast<size_t>(p.a)) - p.slack});
+        return deep;
+    }
+    // The world's voxels are felt with the same points
+    static constexpr std::array<Vec3, 6> SIDES{Vec3{1, 0, 0}, Vec3{-1, 0, 0}, Vec3{0, 0, 1}, Vec3{0, 0, -1}, Vec3{0, 1, 0}, Vec3{0, -1, 0}};
+    void Rig::findWalls(double frame)
+    {
+        m_near.clear();
+        for (size_t i = 0; i < parts.size(); ++i)
+        {
+            if (!shells[i]) continue;
+            const Part &p = parts[i];
+            const double near = shells[i]->round + 0.2 + (length(p.speed) + length(p.spin) * shells[i]->reach) * frame * 1.5;
+            for (const Vec3 &c : shells[i]->points)
+            {
+                const Vec3 at = p.at + turned(p.turn, c - p.center);
+                bool any = solid(at);
+                for (double far = std::min(near, grain); !any && far <= near + grain; far += grain)
+                    for (const Vec3 &way : SIDES)
+                        if (solid(at + way * std::min(far, near))) { any = true; break; }
+                if (any) m_near.emplace_back(static_cast<int>(i), c);
+            }
+        }
+    }
+    void Rig::meetWalls(double dt)
+    {
+        for (const auto &[i, c] : m_near)
+        {
+            const Part &p = parts[static_cast<size_t>(i)];
+            const double round = shells[static_cast<size_t>(i)]->round;
+            const bool stepping = !steps.empty() && steps[static_cast<size_t>(i)];
+            Vec3 at = p.at + turned(p.turn, c - p.center);
+            const auto along = [](Vec3 a, Vec3 w) { return dot(a, w); };
+            if (solid(at)) // Out by the nearest side that has nothing behind it
+            {
+                double least = 1e9;
+                Vec3 out;
+                for (const Vec3 &way : SIDES)
+                {
+                    if (stepping && way.y != 0) continue;
+                    const double v = along(at, way) / grain, edge = (std::floor(v) + 1 - v) * grain; // To the side of this voxel
+                    for (int more = 0; more < 4; ++more)
+                        if (const double far = edge + more * grain; far >= least) break;
+                        else if (!solid(at + way * (far + grain * 0.5))) { least = far, out = way; break; }
+                }
+                if (least < 1e9) shove(this, i, nullptr, 0, at, at, {}, out, least + round, dt);
+                continue;
+            }
+            for (const Vec3 &way : SIDES)
+            {
+                if (stepping && way.y != 0) continue;
+                at = p.at + turned(p.turn, c - p.center);
+                if (!solid(at + way * round)) continue;
+                const double v = along(at + way * round, way) / grain, deep = (v - std::floor(v)) * grain;
+                shove(this, i, nullptr, 0, at, at, {}, way * -1, std::min(deep, round), dt);
+            }
+        }
+    }
     void Rig::touch(Rig &a, const Post &post, double dt)
     {
+        const Vec3 low = post.foot + Vec3{0, post.wide, 0}, high = post.foot + Vec3{0, std::max(post.wide, post.tall - post.wide), 0};
+        for (size_t i = 0; i < a.shells.size(); ++i)
+        {
+            if (!a.shells[i]) continue;
+            const Shell &s = *a.shells[i];
+            const Part &p = a.parts[i];
+            const Vec3 middle = p.at + turned(p.turn, s.middle - p.center);
+            if (std::hypot(middle.x - post.foot.x, middle.z - post.foot.z) > s.reach + post.wide) continue;
+            double deep = 0;
+            Vec3 at, way;
+            for (const Vec3 &c : s.points) // The one that is furthest in
+            {
+                const Vec3 q = p.at + turned(p.turn, c - p.center), on{post.foot.x, std::clamp(q.y, low.y, high.y), post.foot.z}, off = q - on;
+                if (const double far = length(off), in = post.wide + s.round - far; in > deep && far > 1e-6) deep = in, at = q, way = off * (1 / far);
+            }
+            if (deep > 0) shove(&a, static_cast<int>(i), nullptr, 0, at, at, post.speed * dt, way, deep, dt);
+        }
+        if (!a.shells.empty()) return;
         for (const Flesh &f : a.flesh)
         {
             const Part &p = a.parts[f.part];
@@ -374,7 +552,7 @@ namespace voxigen
             for (Corner &c : rest)
                 pushApart(c, dt);
         if (walled && solid)
-            lean(dt);
+            grain > 0 && !shells.empty() ? meetWalls(dt) : lean(dt);
         for (Part &p : parts)
         {
             p.speed = (p.at - p.oldAt) * (1 / dt);

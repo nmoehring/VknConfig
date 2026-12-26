@@ -1,4 +1,5 @@
 #include "include/VoxPerson.hpp"
+#include "include/VoxShell.hpp"
 
 #include <algorithm>
 
@@ -102,6 +103,16 @@ namespace voxigen
             return out;
         }();
         m_rig.parts = WEIGHED[look];
+        static const std::array<std::vector<std::shared_ptr<const Shell>>, Looks> SHELLS = []
+        {
+            std::array<std::vector<std::shared_ptr<const Shell>>, Looks> out;
+            for (int who = 0; who < Looks; ++who)
+                for (int i = 0; i < PARTS; ++i) out[who].push_back(Shell::of(growPart(i, static_cast<Look>(who)), SCALE));
+            return out;
+        }();
+        m_rig.shells = SHELLS[look];
+        m_rig.steps.assign(PARTS, 0);
+        for (int l = 0; l < 2; ++l) m_rig.steps[LeftFoot + LEG * l] = m_rig.steps[LeftFoot + 1 + LEG * l] = 1;
         // Muscles for a body of this weight: strong at the hip and the knee, less so further out
         const double w = m_rig.mass() * GRAVITY;
         const auto muscle = [&](int i, double strong, double stiff, double drag)
@@ -156,6 +167,7 @@ namespace voxigen
         m_leg = joint(LeftThigh).y - joint(LeftFoot).y;
         m_wide = (joint(RightThigh).z - joint(LeftThigh).z) / 2;
         place(0, 0, 0);
+        m_rig.feelSelf(SOFT);
     }
 
     void Person::stand(double way)
@@ -321,7 +333,7 @@ namespace voxigen
             { // Towards the place that will catch them
                 const double u = m_swing;
                 const double toX = habit(6, 0.75, 0.4) * speed.x * swayTime + habit(7, 0.20, 0.3) * (speed.x - wanted) * swayTime + habit(8, 0.4, 1.5) * m_going - 0.4;
-                const double toZ = side * habit(9, 0.9, 0.8) + habit(10, 0.95, 0.4) * speed.z * swayTime;
+                const double toZ = side * (habit(9, 0.9, 0.8) + 0.35) + habit(10, 0.95, 0.4) * speed.z * swayTime;
                 const double reach = std::clamp(toX / m_leg, -0.7, 0.8), wide = std::clamp((toZ - side * m_wide) / m_leg, -0.5, 0.5);
                 const double t = smooth(u / habit(11, 0.8, 0.15)), lift = std::sin(PI * std::clamp(u / 0.85, 0.0, 1.0));
                 const double bend = std::max(0.03, habit(12, 1.05, 0.4) * lift + 0.08 + 0.4 * fix[2]);
@@ -356,7 +368,7 @@ namespace voxigen
         for (int l = 0; l < 2; ++l)
         {
             const double side = l ? 1 : -1;
-            m_rig.joints[LeftArm + 2 * l].aim = about(X, -side * (0.05 + 0.9 * m_arms)) * about(Z, habit(22, 0.75, 0.3) * pitch[1 - l] - 0.08);
+            m_rig.joints[LeftArm + 2 * l].aim = about(X, -side * (0.16 + 0.8 * m_arms)) * about(Z, habit(22, 0.75, 0.3) * pitch[1 - l] - 0.08);
             m_rig.joints[LeftHand + 2 * l].aim = about(Z, 0.16 + 0.45 * std::abs(m_going) + 0.3 * m_arms);
         }
         m_looking += std::clamp(m_look - m_looking, -0.05, 0.05);

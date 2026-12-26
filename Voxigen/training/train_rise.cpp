@@ -1,6 +1,6 @@
 // Finds how to get up from the ground, and writes it to VoxRisePlan.hpp.
 //
-//   g++ -std=c++20 -Ofast -march=native -I../include train_rise.cpp ../VoxPerson.cpp ../VoxRig.cpp ../VoxDag.cpp -pthread -o rise
+//   g++ -std=c++20 -Ofast -march=native -I../include train_rise.cpp ../VoxPerson.cpp ../VoxRig.cpp ../VoxShell.cpp ../VoxDag.cpp -pthread -o rise
 //   ./rise <minutes> <file to write> [the file to go on from, and how much they weigh to begin with, front and back]
 //
 // In a life someone is thrown to the ground, some way or other, and has to get up and stay up.

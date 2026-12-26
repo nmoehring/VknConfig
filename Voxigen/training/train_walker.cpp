@@ -1,6 +1,6 @@
 // Teaches the leg network in VoxWalker.hpp, and writes it to VoxWalkerNetwork.hpp.
 //
-//   g++ -std=c++20 -Ofast -march=native -I../include train_walker.cpp ../VoxWalker.cpp ../VoxRig.cpp ../VoxDag.cpp -pthread -o train
+//   g++ -std=c++20 -Ofast -march=native -I../include train_walker.cpp ../VoxWalker.cpp ../VoxRig.cpp ../VoxShell.cpp ../VoxDag.cpp -pthread -o train
 //   ./train <minutes> <file to write> [the file to go on from]
 //
 // See evolve.hpp for how. A life has bumpy

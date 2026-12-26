@@ -10,6 +10,7 @@
 #include "../Voxigen/include/VoxPosing.hpp"
 #include "../Voxigen/include/VoxFollow.hpp"
 #include "../Voxigen/include/VoxRecipe.hpp"
+#include "../Voxigen/include/VoxShell.hpp"
 
 using namespace voxigen;
 
@@ -542,4 +543,73 @@ TEST(FollowTest, PractisesInAWorld)
     // The place is in the words of whoever practises there
     const Motion m = Motion::read("motion Mine\nseconds 1\nloop\ngo 100\nfree\nin ice");
     EXPECT_EQ(Motion::read(m.write()).place, "ice");
+}
+
+TEST(ShellTest, IsAsDeepAsTheVoxels)
+{
+    VoxDag ball{5};
+    ball.build([](uint32_t x, uint32_t y, uint32_t z) -> Material { const double a = x - 15.5, b = y - 15.5, c = z - 15.5; return a * a + b * b + c * c < 100 ? Icing : 0u; });
+    const auto shell = Shell::of(ball, 0.5);
+    ASSERT_TRUE(shell);
+    Vec3 way;
+    EXPECT_NEAR(shell->feel({8, 8, 8}), 5, 0.7); // The middle of it, half as long
+    EXPECT_NEAR(shell->feel({12, 8, 8}, &way), 1, 0.35);
+    EXPECT_GT(way.x, 0.95);
+    EXPECT_NEAR(shell->feel({14, 8, 8}), -1, 0.35);
+    EXPECT_LT(shell->feel({40, 8, 8}), -100);
+    EXPECT_GT(shell->points.size(), 20u);
+    const auto twice = shell->times(2);
+    EXPECT_NEAR(twice->feel({24, 16, 16}), 2, 0.7);
+}
+
+// Voxels never go through each other: two bodies, one of them, and those of the world
+TEST(ShellTest, NothingGoesThroughAnything)
+{
+    const auto cube = [](int from, int to) { VoxDag t{4}; t.build([=](uint32_t x, uint32_t y, uint32_t z) -> Material { return static_cast<int>(std::min({x, y, z})) >= from && static_cast<int>(std::max({x, y, z})) < to ? Plank : 0u; }); return t; };
+    const auto body = [&](Vec3 at, Vec3 speed) {
+        auto r = std::make_unique<Rig>();
+        r->parts.resize(1), r->joints.resize(1);
+        const VoxDag t = cube(4, 12);
+        r->weigh(0, t);
+        r->shells = {Shell::of(t, 1)};
+        r->parts[0].at = r->parts[0].oldAt = at, r->parts[0].speed = speed;
+        r->ground = [](double, double) { return -100.0; };
+        r->solid = [](Vec3 p) { return p.y < 0 || p.x > 30; }; // A floor and a wall
+        r->grain = 1, r->walled = true;
+        return r;
+    };
+    const auto a = body({0, 6, 0}, {60, 0, 0}), b = body({16, 6, 0.7}, {0, 0, 0}), c = body({12, 30, 1}, {0, 0, 0});
+    double most = 0, low = 1e9, far = 0;
+    for (int f = 0; f < 300; ++f)
+    {
+        Rig::step({a.get(), b.get(), c.get()}, {0, 0, 0}, {}, 1.0 / 60, 14);
+        most = std::max({most, a->inside(*b), a->inside(*c), b->inside(*c)});
+        for (const Rig *r : {a.get(), b.get(), c.get()})
+            for (const Vec3 &p : r->shells[0]->points)
+            {
+                const Vec3 at = r->parts[0].at + turned(r->parts[0].turn, p - r->parts[0].center);
+                low = std::min(low, at.y), far = std::max(far, at.x);
+            }
+    }
+    EXPECT_LT(most, 0.4) << "of a voxel";
+    EXPECT_GT(low, 0.1); // Half a voxel over it is where they should be
+    EXPECT_LT(far, 29.9);
+    EXPECT_GT(a->parts[0].at.x, 3); // It pushed the other on
+    EXPECT_LT(length(a->parts[0].speed) + length(b->parts[0].speed) + length(c->parts[0].speed), 1.5); // And all of them lie still
+}
+
+TEST(ShellTest, ArmsStayOutOfTheBody)
+{
+    const Motion walk = Motion::read(written("walk"));
+    Follower body{Puppet::person(3), walk};
+    const Knowledge knows{FollowNetwork::learned()};
+    body.place(0, 0, 0, 0);
+    double most = 0;
+    for (int f = 0; f < 300; ++f)
+    {
+        body.step(knows);
+        if (f > 20) most = std::max(most, body.rig().insideSelf());
+    }
+    EXPECT_FALSE(body.fallen());
+    EXPECT_LT(most, 0.33); // One of its voxels
 }

@@ -1,6 +1,6 @@
 // Teaches the network and the habits in VoxPerson.hpp, and writes them to VoxPersonNetwork.hpp.
 //
-//   g++ -std=c++20 -Ofast -march=native -I../include train_person.cpp ../VoxPerson.cpp ../VoxRig.cpp ../VoxDag.cpp -pthread -o train
+//   g++ -std=c++20 -Ofast -march=native -I../include train_person.cpp ../VoxPerson.cpp ../VoxRig.cpp ../VoxShell.cpp ../VoxDag.cpp -pthread -o train
 //   ./train <minutes> <file to write> [the file to go on from]
 //
 // See evolve.hpp for how. In a life someone is told to stand, walk and turn, on ground that may be

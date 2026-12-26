@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "VoxDag.hpp"
@@ -79,6 +80,7 @@ namespace voxigen
         }
     };
 
+    struct Shell;
     class Rig
     {
     public:
@@ -138,6 +140,18 @@ namespace voxigen
         std::vector<Corner> feet;  ///< Always felt for
         std::vector<Corner> rest;  ///< Only felt for when lying
         std::vector<Flesh> flesh;
+        /// What each part feels like, voxel for voxel (see VoxShell.hpp), or nothing. Those who both have it touch with it, and not with their flesh.
+        std::vector<std::shared_ptr<const Shell>> shells;
+        /// From now on its own parts touch each other, too, but no more than they do as they are now, and soft: that much
+        /// more. Parts that are joined don't.
+        void feelSelf(double soft = 0.05);
+        /// Others who are moved by someone else. They push this one, as if they couldn't be stopped. Only read during a step.
+        std::vector<const Rig *> others;
+        double grain{0}; ///< How long the voxels of the world are. With it, solid is felt with shells from every side.
+        std::vector<char> steps; ///< Parts that find the ground by their corners, and not by its voxels
+        /// How deep the deepest voxel of this is in b, or in itself
+        double inside(const Rig &b) const;
+        double insideSelf() const;
         double reach{17}; ///< How far from the first part anything of it can be, for finding who may touch
         std::function<double(double x, double z)> ground;
         double bumped{0}; ///< How hard others pressed on this in the last frame, in its own weight
@@ -175,6 +189,17 @@ namespace voxigen
         static void touch(Rig &a, Rig &b, double dt);
         void lean(double dt); // On walls
         static void touch(Rig &a, const Post &post, double dt);
+        struct Pair { int a, b; double slack; };
+        struct Contact { Rig *a; const Rig *b; int i, j; Vec3 at; double slack; bool moves; }; // A point of part i of a, at part j of b, who may be a himself. Without moves only a gives way.
+        static void find(Rig &a, const Rig &b, double frame, bool moves, std::vector<Contact> &out);
+        static void find(Rig &a, int i, const Rig &b, int j, double near, double slack, bool moves, std::vector<Contact> &out);
+        static void meet(const Contact &c, double dt);
+        void findWalls(double frame);
+        void meetWalls(double dt);
+        /// rubs: how much they rub. Below 0 the way out is slower the less deep it is, for those who lie against each other for long.
+        static double shove(Rig *a, int i, Rig *b, int j, Vec3 p, Vec3 q, Vec3 moved, Vec3 n, double deep, double dt, double rubs = 0.35);
+        std::vector<Pair> m_self;
+        std::vector<std::pair<int, Vec3>> m_near; // Points that may touch a wall in this frame
         static bool press(Rig *a, const Flesh &f, Vec3 p, Rig *b, const Flesh *g, Vec3 q, Vec3 moved, double wide, double dt);
         std::vector<std::pair<Vec3, Vec3>> m_lines; // Where the flesh is now
         void pushApart(Corner &corner, double dt);

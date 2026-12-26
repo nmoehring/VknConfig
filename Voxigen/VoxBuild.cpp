@@ -1,4 +1,5 @@
 #include "include/VoxBuild.hpp"
+#include "include/VoxShell.hpp"
 
 #include <algorithm>
 
@@ -77,6 +78,7 @@ namespace voxigen
                     flesh.push_back({0, c, c, std::max(0.4, std::cbrt(s[3] * 0.75 / 3.14159) * scale * 0.9)});
                 }
             m_flesh.push_back(std::move(flesh));
+            m_shells.push_back(Shell::of(t, scale));
         }
         m_gravity = GRAVITY * much * std::clamp((high - low) / THEIR_HEIGHT, 1.0, 2.5);
         m_weight *= m_gravity;
@@ -118,6 +120,7 @@ namespace voxigen
                 const int piece = body.pieces[i];
                 const Rig::Part &part = m_parts[static_cast<size_t>(piece)];
                 rig.parts.push_back(part);
+                rig.shells.push_back(m_shells[static_cast<size_t>(piece)]);
                 for (const Vec3 &c : m_corners[static_cast<size_t>(piece)])
                 {
                     Rig::Corner corner;
@@ -150,6 +153,8 @@ namespace voxigen
                 }
             }
             rig.reach = reach * 2 + 3; // It may unfold
+            if (m_grain > 0) rig.solid = m_solid, rig.grain = m_grain, rig.walled = true;
+            rig.feelSelf();
             m_bodies.push_back(std::move(body));
         }
     }
@@ -158,7 +163,7 @@ namespace voxigen
     {
         std::vector<Rig *> rigs;
         for (Body &b : m_bodies)
-            rigs.push_back(b.rig.get());
+            rigs.push_back(b.rig.get()), b.rig->others = m_others;
         Rig::step(rigs, std::vector<char>(rigs.size(), 0), posts, 1.0 / 60, 14);
         bool broke = false;
         for (Body &b : m_bodies)
@@ -172,6 +177,17 @@ namespace voxigen
             }
         if (broke)
             gather();
+    }
+    void Build::in(std::function<bool(Vec3)> solid, double grain)
+    {
+        m_solid = std::move(solid), m_grain = grain;
+        for (Body &b : m_bodies) b.rig->solid = m_solid, b.rig->grain = grain, b.rig->walled = grain > 0;
+    }
+    std::vector<const Rig *> Build::rigs() const
+    {
+        std::vector<const Rig *> out;
+        for (const Body &b : m_bodies) out.push_back(b.rig.get());
+        return out;
     }
     void Build::push(int piece, Vec3 speed)
     {

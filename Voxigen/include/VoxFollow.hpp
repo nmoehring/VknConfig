@@ -92,7 +92,7 @@ namespace voxigen
     class Follower
     {
     public:
-        static constexpr double FRAME = 1.0 / 60, GRAVITY = 140, TALL = 13; ///< Every body is as large as this while it learns: its hips are at 13
+        static constexpr double FRAME = 1.0 / 60, GRAVITY = 140, TALL = 13, SOFT = 0.1; ///< Every body is as large as this while it learns: its hips are at 13
         Follower(const Puppet &puppet, const Motion &motion, std::function<double(double x, double z)> ground = {});
 
         /// At some moment of the motion, moving as it does then
@@ -104,6 +104,9 @@ namespace voxigen
         /// It is in a world from now on. rough: how much of its ups and downs there is, from 0 to 1, as seen from x, z.
         void in(std::shared_ptr<const Field> field, double rough, double x, double z);
         const std::shared_ptr<const Field> &field() const { return m_field; }
+        /// What is around it in a world: voxels that long, and whoever is moved by someone else
+        void amid(std::function<bool(Vec3)> solid, double grain) { m_rig.solid = std::move(solid), m_rig.grain = grain, m_rig.walled = grain > 0; }
+        void among(std::vector<const Rig *> others, std::vector<Rig::Post> posts) { m_rig.others = std::move(others), m_posts = std::move(posts); }
         void gravity(double much) { m_rig.gravity = GRAVITY * much; } ///< 1 is as it is here
         /// The ground is like this from now on. A little of it around 0, 0 is level, to start from.
         void ground(Motion::Practice::Ground kind, double much, uint32_t seed);
@@ -185,6 +188,7 @@ namespace voxigen
         Vec3 m_wind, m_blows;
         bool m_travels{false}; // The motion itself says where it goes and turns, and not only how fast
         double m_turned{0};    // By every time round of it
+        std::vector<Rig::Post> m_posts;
         double m_base{0};
         std::shared_ptr<const Field> m_field;
         double yawAt(double t) const;

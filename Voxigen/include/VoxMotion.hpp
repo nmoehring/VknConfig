@@ -211,6 +211,8 @@ namespace voxigen
         std::vector<Rig::Pose> placed(const std::vector<Quat> &turns, Vec3 moves, bool flies, std::vector<Vec3> *joints = nullptr) const;
         void gather();
         std::vector<VoxDag> m_pieces;
+        mutable std::vector<std::shared_ptr<const Shell>> m_shells; ///< Made once someone follows a motion with it
+        mutable double m_shellsAt{0};                                ///< And for voxels that long
         std::vector<std::string> m_names;
         std::vector<Joint> m_joints;
         std::vector<Vec3> m_centers, m_pivots;

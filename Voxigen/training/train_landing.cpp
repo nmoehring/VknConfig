@@ -1,6 +1,6 @@
 // Teaches the network that lets people down gently when they fall, and writes it to VoxLandingNetwork.hpp.
 //
-//   g++ -std=c++20 -Ofast -march=native -I../include train_landing.cpp ../VoxPerson.cpp ../VoxRig.cpp ../VoxDag.cpp -pthread -o landing
+//   g++ -std=c++20 -Ofast -march=native -I../include train_landing.cpp ../VoxPerson.cpp ../VoxRig.cpp ../VoxShell.cpp ../VoxDag.cpp -pthread -o landing
 //   ./landing <minutes> <file to write> [the file to go on from]
 //
 // A life is one fall. The head should not hit anything, the face least of all, and the chest and

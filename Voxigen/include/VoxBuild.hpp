@@ -32,6 +32,10 @@ namespace voxigen
         /// Moves everything on by a sixtieth of a second
         void step(const std::vector<Rig::Post> &posts = {});
         void push(int piece, Vec3 speed);
+        /// The voxels of the world around it, each that long
+        void in(std::function<bool(Vec3)> solid, double grain);
+        void among(std::vector<const Rig *> others) { m_others = std::move(others); } ///< Whoever else it may touch, in every step from now on
+        std::vector<const Rig *> rigs() const;
 
         size_t pieces() const { return m_trees.size(); }
         const VoxDag &tree(int piece) const { return m_trees[static_cast<size_t>(piece)]; }
@@ -60,6 +64,10 @@ namespace voxigen
         std::vector<Rig::Part> m_parts; // How each is now
         std::vector<std::vector<Vec3>> m_corners;
         std::vector<std::vector<Rig::Flesh>> m_flesh;
+        std::vector<std::shared_ptr<const Shell>> m_shells;
+        std::vector<const Rig *> m_others;
+        std::function<bool(Vec3)> m_solid;
+        double m_grain{0};
         std::vector<char> m_broken;
         std::vector<double> m_pulls;
         std::vector<Body> m_bodies;

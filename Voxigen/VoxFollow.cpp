@@ -1,4 +1,5 @@
 #include "include/VoxFollow.hpp"
+#include "include/VoxShell.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -295,6 +296,19 @@ namespace voxigen
 
         for (const Rig::Joint &j : m_rig.joints) m_stiff.push_back(j.stiff), m_strong.push_back(j.strong);
 
+        // Its parts don't go through each other, beyond where they are in the model
+        if (puppet.m_shells.size() != many || puppet.m_shellsAt != m_scale)
+        {
+            puppet.m_shells.clear(), puppet.m_shellsAt = m_scale;
+            for (const VoxDag &t : puppet.m_pieces) puppet.m_shells.push_back(Shell::of(t, m_scale));
+        }
+        for (size_t p = 0; p < many; ++p)
+        {
+            m_rig.shells.push_back(puppet.m_shells[static_cast<size_t>(m_pieceOf[p])]);
+            m_rig.parts[p].at = m_rig.parts[p].center, m_rig.parts[p].turn = {};
+        }
+        m_rig.feelSelf(SOFT);
+
         // The motion, as it should be at every moment
         const int steps = std::max(2, static_cast<int>(std::lround(m_seconds / FRAME)));
         const Quat home = back(m_facing);
@@ -377,6 +391,8 @@ namespace voxigen
             }
             m_legs.push_back(leg);
         }
+        m_rig.steps.assign(many, 0);
+        for (const Rig::Corner &c : m_rig.feet) m_rig.steps[static_cast<size_t>(c.part)] = 1;
         // Everything else is only felt for once it is down
         for (size_t p = 0; p < many; ++p)
         {
@@ -843,7 +859,7 @@ namespace voxigen
             else if (m_wasLow > 0) j.stiff = m_stiff[p];
         }
         m_wasLow = low;
-        m_rig.step(FRAME, 10, m_fallen || m_hasLow); // Whoever may be on the floor can touch it with everything
+        Rig::step({&m_rig}, {static_cast<char>(m_fallen || m_hasLow)}, m_posts, FRAME, 10); // Whoever may be on the floor can touch it with everything
         m_time += FRAME * std::clamp(tempo, 0.4, 1.8);
         m_beat += FRAME * 2 * PI / (length(m_run) > 9 ? 0.7 : 0.9);
         if (m_held > 0) m_held -= FRAME;
