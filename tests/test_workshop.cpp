@@ -190,3 +190,27 @@ TEST(WorkshopTest, JointsHoldBendOrBreak)
     EXPECT_LT(after(0.02, 1, 0.1, 400, &holds), 4); // Too weak: it lies on the ground
     EXPECT_FALSE(holds);
 }
+
+TEST(WorkshopTest, ToolsAreTheSameOnFinerVoxels)
+{
+    // A tool that is used on a model of voxels half as long has to do the same to it, if it is as large
+    VoxDag t{6};
+    t.build([](uint32_t x, uint32_t y, uint32_t z) -> Material { return x > 12 && x < 50 && y < 40 && z > 20 && z < 45 ? 1 + (x / 9 + z / 7) % 5 : 0; });
+    Cutter c;
+    c.shape = Cutter::Box, c.at[0] = 32, c.at[1] = 24, c.at[2] = 32, c.size[0] = 20, c.size[1] = 16, c.size[2] = 60;
+    Cutter d = c;
+    for (int a = 0; a < 3; ++a) d.at[a] *= 4, d.size[a] *= 4;
+    for (Cut how : {Cut::Take, Cut::Keep, Cut::Split, Cut::Paint, Cut::Fill})
+    {
+        VoxDag off{1}, fineOff{1};
+        const VoxDag a = cut(t, c, how, 9, &off), b = cut(t.finer(2), d, how, 9, &fineOff);
+        EXPECT_EQ(a.finer(2).flatten(), b.flatten()) << static_cast<int>(how);
+        EXPECT_EQ(b.bytes(), a.bytes());
+    }
+    c.shape = d.shape = Cutter::Ball; // Rounder now, so not the same, but as large
+    size_t large = 0, small = 0;
+    cut(t, c, Cut::Take, 9, nullptr).each([&](uint32_t, uint32_t, uint32_t, Material) { ++large; });
+    cut(t.finer(2), d, Cut::Take, 9, nullptr).each([&](uint32_t, uint32_t, uint32_t, Material) { ++small; });
+    EXPECT_NEAR(static_cast<double>(small) / 64, static_cast<double>(large), large * 0.02);
+    EXPECT_EQ(join(t.finer(1), t.finer(1), 0, 80, 0, 1).flatten(), join(t, t, 0, 40, 0, 1).finer(1).flatten());
+}

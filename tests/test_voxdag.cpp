@@ -1301,3 +1301,68 @@ TEST(VoxPersonTest, FeetThatCarryStayWhereTheyArePut)
     std::cout << "feet slide " << slid / went << " of the way walked\n"; // It was 1.5 before the ground remembered them
     EXPECT_LT(slid / went, 0.45);
 }
+
+// --- Voxels of several sizes in one tree
+namespace
+{
+    VoxDag bumpy(uint32_t levels)
+    {
+        VoxDag t{levels};
+        const int n = static_cast<int>(t.size());
+        t.build([&](uint32_t x, uint32_t y, uint32_t z) -> Material
+        {
+            const int dx = static_cast<int>(x) - n / 2, dy = static_cast<int>(y) - n / 3, dz = static_cast<int>(z) - n / 2;
+            return dx * dx + dy * dy + dz * dz < n * n / 12 ? (x * 7 + y * 3 + z) % 11 ? Cream : Icing : 0;
+        });
+        return t;
+    }
+    bool same(const VoxDag &a, const VoxDag &b) { return a.levels() == b.levels() && a.flatten() == b.flatten(); }
+}
+
+TEST(MixedSizesTest, FinerCostsNothingAndGoesBack)
+{
+    const VoxDag t = bumpy(5), f = t.finer(2);
+    EXPECT_EQ(f.size(), 128u);
+    EXPECT_EQ(f.bytes(), t.bytes());
+    for (uint32_t i = 0; i < 128; i += 5)
+        EXPECT_EQ(f.get(i, 40, 64), t.get(i / 4, 10, 16));
+    EXPECT_TRUE(same(f.coarser(2), t));
+    const auto b = t.box(), c = f.box();
+    for (size_t a = 0; a < 3; ++a)
+    {
+        EXPECT_EQ(c.from[a], b.from[a] * 4);
+        EXPECT_EQ(c.to[a], b.to[a] * 4);
+    }
+    // Something small on it is the only thing that costs more
+    VoxDag g = f;
+    g.set(64, 100, 64, Stone);
+    EXPECT_LT(g.bytes(), t.bytes() + 600);
+    EXPECT_TRUE(same(g.coarser(2), t));
+    EXPECT_EQ(g.coarser(2, [](uint32_t, uint32_t y, uint32_t) { return y > 20; }).get(64, 100, 64), Stone);
+    EXPECT_EQ(g.coarser(2, [](uint32_t, uint32_t y, uint32_t) { return y < 20; }).get(64, 100, 64), 0u);
+}
+
+TEST(MixedSizesTest, WholeTreesAreTheSameAsVoxelByVoxel)
+{
+    const VoxDag a = bumpy(5);
+    VoxDag b{5};
+    b.build([](uint32_t x, uint32_t y, uint32_t z) -> Material { return x > 9 && y > 3 && y < 20 && (x + z) % 7 ? Stone : 0; });
+    VoxDag both = a;
+    both.addUnder(b);
+    const VoxDag in = a.where(b, [](Material m) { return m != 0; }), out = a.where(b, [](Material m) { return m == 0; }), one = a.allOf(Stone), part = a.part(16, 8, 8, 3);
+    VoxDag copy{5};
+    a.each([&](uint32_t x, uint32_t y, uint32_t z, Material m) { copy.set(x, y, z, m); });
+    EXPECT_TRUE(same(copy, a));
+    for (uint32_t z = 0; z < 32; ++z)
+        for (uint32_t y = 0; y < 32; ++y)
+            for (uint32_t x = 0; x < 32; ++x)
+            {
+                const Material p = a.get(x, y, z), q = b.get(x, y, z);
+                ASSERT_EQ(both.get(x, y, z), p ? p : q);
+                ASSERT_EQ(in.get(x, y, z), q ? p : 0u);
+                ASSERT_EQ(out.get(x, y, z), q ? 0u : p);
+                ASSERT_EQ(one.get(x, y, z), p ? Stone : 0u);
+                if (x < 8 && y < 8 && z < 8)
+                    ASSERT_EQ(part.get(x, y, z), a.get(x + 16, y + 8, z + 8));
+            }
+}

@@ -829,107 +829,91 @@ namespace voxigen
         return out;
     }
 
-    VoxDag Puppet::drawn(const Motion &motion, double t, uint32_t levels) const
+    VoxDag Puppet::drawn(const Motion &motion, double t, uint32_t levels, double small) const
     {
         VoxDag out{levels};
         if (m_pieces.empty())
             return out;
         const int n = static_cast<int>(out.size()), own = static_cast<int>(m_pieces[0].size());
-        const double shift = (n - own) / 2.0;
-        std::vector<Material> grid(static_cast<size_t>(n) * n * n);
+        // small is how many of its voxels are as long as one of these
+        const double shift = (n - own / small) / 2.0;
+        std::vector<uint8_t> grid(static_cast<size_t>(n) * n * n);
         const auto poses = pose(motion, t);
         for (int i : m_order)
         {
             const auto p = static_cast<size_t>(i);
             if (m_corners[p].empty()) continue;
             const auto &b = m_boxes[p];
+            const Vec3 at = poses[p].at * (1 / small) + Vec3{shift, 0, shift};
             double from[3]{1e9, 1e9, 1e9}, to[3]{-1e9, -1e9, -1e9};
             for (int c = 0; c < 8; ++c)
             {
-                const Vec3 q = poses[p].at + turned(poses[p].turn, Vec3{static_cast<double>(b[c & 1]), static_cast<double>(b[2 + (c >> 1 & 1)]), static_cast<double>(b[4 + (c >> 2)])} - m_centers[p]) + Vec3{shift, 0, shift};
+                const Vec3 q = at + turned(poses[p].turn, Vec3{static_cast<double>(b[c & 1]), static_cast<double>(b[2 + (c >> 1 & 1)]), static_cast<double>(b[4 + (c >> 2)])} - m_centers[p]) * (1 / small);
                 const double v[3]{q.x, q.y, q.z};
                 for (int a = 0; a < 3; ++a) from[a] = std::min(from[a], v[a]), to[a] = std::max(to[a], v[a]);
             }
             int lo[3], hi[3];
             for (int a = 0; a < 3; ++a) lo[a] = std::max(0, static_cast<int>(std::floor(from[a]))), hi[a] = std::min(n, static_cast<int>(std::ceil(to[a])));
             const Quat undo = back(poses[p].turn);
-            const Vec3 dx = turned(undo, {1, 0, 0});
+            const Vec3 dx = turned(undo, {small, 0, 0});
             for (int z = lo[2]; z < hi[2]; ++z)
                 for (int y = lo[1]; y < hi[1]; ++y)
                 {
-                    Vec3 q = turned(undo, Vec3{lo[0] + 0.5 - shift, y + 0.5, z + 0.5 - shift} - poses[p].at) + m_centers[p];
+                    Vec3 q = turned(undo, (Vec3{lo[0] + 0.5, y + 0.5, z + 0.5} - at) * small) + m_centers[p];
                     for (int x = lo[0]; x < hi[0]; ++x, q = q + dx)
                     {
                         if (q.x < b[0] || q.y < b[2] || q.z < b[4] || q.x >= b[1] || q.y >= b[3] || q.z >= b[5]) continue;
-                        if (const Material m = m_grids[p][(static_cast<size_t>(static_cast<int>(q.z) - b[4]) * static_cast<size_t>(b[3] - b[2]) + static_cast<size_t>(static_cast<int>(q.y) - b[2])) * static_cast<size_t>(b[1] - b[0]) + static_cast<size_t>(static_cast<int>(q.x) - b[0])])
+                        if (const uint8_t m = m_grids[p][(static_cast<size_t>(static_cast<int>(q.z) - b[4]) * static_cast<size_t>(b[3] - b[2]) + static_cast<size_t>(static_cast<int>(q.y) - b[2])) * static_cast<size_t>(b[1] - b[0]) + static_cast<size_t>(static_cast<int>(q.x) - b[0])])
                             grid[(static_cast<size_t>(z) * n + y) * n + x] = m;
                     }
                 }
         }
-        out.build([&](uint32_t x, uint32_t y, uint32_t z) { return grid[(static_cast<size_t>(z) * n + y) * n + x]; });
+        out.build([&](uint32_t x, uint32_t y, uint32_t z) { return static_cast<Material>(grid[(static_cast<size_t>(z) * n + y) * n + x]); });
         return out;
     }
 
     Puppet Puppet::from(const VoxDag &tree, const VoxDag &tags, const std::vector<Take::Bone> &bones)
     {
-        const auto n = static_cast<uint32_t>(tree.size());
         const size_t many = bones.size();
-        const auto grid = tree.grid(), tag = tags.grid();
         std::vector<int> into(many); // Which bone its voxels go to
-        std::vector<size_t> count(many);
-        size_t all = 0;
-        for (size_t i = 0; i < grid.size(); ++i)
-            if (grid[i]) { ++all; if (tag[i] && tag[i] <= many) ++count[tag[i] - 1]; }
+        std::vector<double> count(many); // In voxels of the usual size, so that finer ones don't make more bones out of nothing
+        double all = 0;
+        const double each = 1 / std::pow(std::max(1.0, tree.size() / 128.0), 3);
+        tree.each([&](uint32_t x, uint32_t y, uint32_t z, Material) { ++all; if (const Material t = tags.get(x, y, z); t && t <= many) count[t - 1] += each; });
+        all *= each;
         for (size_t i = 0; i < many; ++i) into[i] = static_cast<int>(i);
         const auto end = [&](int i) { while (into[static_cast<size_t>(i)] != i) i = into[static_cast<size_t>(i)]; return i; };
         const std::vector<std::string> names = boneNames(bones);
         const auto known = [&](size_t i) { return limb(names[i]) || names[i] == "head" || names[i] == "hips" || names[i] == "chest" || plain(names[i]) == "foot"; };
         // Bones with next to nothing on them go along with the one above
-        const auto merge = [&](size_t least, size_t leastKnown)
+        const auto merge = [&](double least, double leastKnown)
         {
             for (size_t i = many; i-- > 0;)
                 if (into[i] == static_cast<int>(i) && bones[i].above >= 0 && count[i] < (known(i) ? leastKnown : least))
                     into[i] = bones[i].above, count[static_cast<size_t>(end(static_cast<int>(i)))] += count[i], count[i] = 0;
         };
         merge(8, 4); // Fewer voxels than that are not worth turning. More detail, and so more voxels, keeps more bones.
-        for (size_t least = 9;; least = least * 5 / 4 + 1)
+        for (double least = 9;; least = least * 1.25 + 1)
         {
             size_t left = 0;
-            for (size_t i = 0; i < many; ++i) left += into[i] == static_cast<int>(i) && count[i];
+            for (size_t i = 0; i < many; ++i) left += into[i] == static_cast<int>(i) && count[i] > 0;
             if (left <= MOST || least > all) break;
-            merge(least, std::max<size_t>(4, least / 4));
+            merge(least, std::max(4.0, least / 4));
         }
         std::vector<int> piece(many, -1);
         std::vector<size_t> kept;
         for (size_t i = 0; i < many; ++i)
-            if (into[i] == static_cast<int>(i) && count[i]) piece[i] = static_cast<int>(kept.size()), kept.push_back(i);
+            if (into[i] == static_cast<int>(i) && count[i] > 0) piece[i] = static_cast<int>(kept.size()), kept.push_back(i);
         if (kept.empty())
             throw std::runtime_error("No part of this model is on its bones.");
         std::vector<VoxDag> pieces;
         std::vector<std::string> called;
         std::vector<Joint> joints;
-        std::vector<int> goes(grid.size(), -1);
         std::vector<int> pieceOf(many);
         for (size_t i = 0; i < many; ++i) pieceOf[i] = std::max(0, piece[static_cast<size_t>(end(static_cast<int>(i)))]);
-        std::vector<std::pair<VoxDag::Corner, VoxDag::Corner>> boxes(kept.size(), {{9999, 9999, 9999}, {0, 0, 0}});
-        for (uint32_t z = 0, i = 0; z < n; ++z)
-            for (uint32_t y = 0; y < n; ++y)
-                for (uint32_t x = 0; x < n; ++x, ++i)
-                    if (grid[i])
-                    {
-                        goes[i] = tag[i] && tag[i] <= many ? pieceOf[tag[i] - 1] : 0;
-                        auto &[a, b] = boxes[static_cast<size_t>(goes[i])];
-                        const VoxDag::Corner p{static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)};
-                        for (size_t c = 0; c < 3; ++c) a[c] = std::min(a[c], p[c]), b[c] = std::max(b[c], p[c] + 1);
-                    }
         for (size_t k = 0; k < kept.size(); ++k)
         {
-            VoxDag one{tree.levels()};
-            one.buildIn(boxes[k].first, boxes[k].second, [&](uint32_t x, uint32_t y, uint32_t z) -> Material
-            {
-                const size_t at = (static_cast<size_t>(z) * n + y) * n + x;
-                return goes[at] == static_cast<int>(k) ? grid[at] : 0;
-            });
+            VoxDag one = tree.where(tags, [&](Material t) { return (t && t <= many ? pieceOf[t - 1] : 0) == static_cast<int>(k); });
             pieces.push_back(std::move(one));
             called.push_back(names[kept[k]]);
             int above = bones[kept[k]].above;
@@ -1060,8 +1044,10 @@ namespace voxigen
 
     Puppet Puppet::planned(const VoxDag &tree, const Plan &plan)
     {
-        const int n = static_cast<int>(tree.size());
-        const auto grid = tree.grid();
+        // Found at the usual size, however fine it is, and then cut as finely as that
+        const uint32_t fine = tree.levels() > 7 ? tree.levels() - 7 : 0;
+        const int n = static_cast<int>(tree.size() >> fine);
+        const auto grid = tree.grid(1u << fine);
         // Seen from the front: a is ahead, s to the right
         const auto seen = [&](int x, int z) -> std::array<int, 2>
         {
@@ -1224,9 +1210,10 @@ namespace voxigen
                 else tag[i] = static_cast<uint8_t>(which[r][2 + (h < knee)]);
             });
         }
-        VoxDag tags{tree.levels()};
+        VoxDag tags{tree.levels() - fine};
         tags.build([&](uint32_t x, uint32_t y, uint32_t z) -> Material { return tag[(static_cast<size_t>(z) * n + y) * n + x]; });
-        return Puppet::from(tree, tags, bones);
+        for (auto &b : bones) b.rest.at = b.rest.at * (1u << fine);
+        return Puppet::from(tree, fine ? tags.finer(fine) : tags, bones);
     }
 
     Puppet Puppet::person(int look)

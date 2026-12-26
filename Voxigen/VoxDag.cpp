@@ -93,6 +93,11 @@ namespace voxigen
     void VoxDag::buildIn(Corner from, Corner to, const std::function<Material(uint32_t, uint32_t, uint32_t)> &sample)
     {
         this->clear();
+        this->remakeIn(from, to, sample);
+    }
+
+    void VoxDag::remakeIn(Corner from, Corner to, const std::function<Material(uint32_t, uint32_t, uint32_t)> &sample)
+    {
         const auto part = [&](const auto &self, uint32_t x, uint32_t y, uint32_t z, uint32_t level) -> Ref
         {
             const int long_ = 1 << level, at[3]{static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)};
@@ -129,6 +134,173 @@ namespace voxigen
                         tell(x + i, y + j, z + k, leafMaterial(ref));
         };
         part(part, m_root, 0, 0, 0, this->size());
+    }
+
+    // Copies something from another tree into this one, once for each different block
+    Ref VoxDag::copied(const VoxDag &from, Ref ref, std::unordered_map<Ref, Ref> &done)
+    {
+        if (!isNode(ref))
+            return ref;
+        if (const auto known = done.find(ref); known != done.end())
+            return known->second;
+        const Node was = from.m_nodes[ref];
+        Node node;
+        for (size_t i = 0; i < 8; ++i)
+            node[i] = this->copied(from, was[i], done);
+        return done[ref] = this->intern(node);
+    }
+
+    VoxDag VoxDag::finer(uint32_t more) const
+    {
+        VoxDag out{m_levels + more};
+        std::unordered_map<Ref, Ref> done;
+        out.m_root = out.copied(*this, m_root, done);
+        return out;
+    }
+
+    VoxDag VoxDag::coarser(uint32_t less, const std::function<bool(uint32_t, uint32_t, uint32_t)> &keep) const
+    {
+        if (less >= m_levels)
+            throw std::invalid_argument("That is all of its levels.");
+        const uint32_t levels = m_levels - less;
+        VoxDag out{keep ? m_levels : levels};
+        std::unordered_map<Ref, Ref> done;
+        std::unordered_map<Ref, double> parts;
+        const auto full = [&](const auto &self, Ref ref) -> double // How much of it
+        {
+            if (!isNode(ref))
+                return ref != EMPTY;
+            if (const auto known = parts.find(ref); known != parts.end())
+                return known->second;
+            double sum = 0;
+            for (Ref child : m_nodes[ref])
+                sum += self(self, child) / 8;
+            return parts[ref] = sum;
+        };
+        const auto make = [&](const auto &self, Ref ref, uint32_t x, uint32_t y, uint32_t z, uint32_t level) -> Ref
+        {
+            if (!isNode(ref))
+                return ref;
+            if (level == 0)
+            {
+                if (keep && keep(x, y, z))
+                    return out.copied(*this, ref, done);
+                return full(full, ref) >= 0.5 ? leafRef(this->representative(ref)) : EMPTY;
+            }
+            const Node was = m_nodes[ref];
+            const uint32_t half = 1u << (level - 1);
+            Node node;
+            for (uint32_t i = 0; i < 8; ++i)
+                node[i] = self(self, was[i], x + (i & 1) * half, y + (i >> 1 & 1) * half, z + (i >> 2) * half, level - 1);
+            return out.intern(node);
+        };
+        out.m_root = make(make, m_root, 0, 0, 0, levels);
+        return out;
+    }
+
+    VoxDag VoxDag::where(const VoxDag &other, const std::function<bool(Material)> &wanted) const
+    {
+        if (other.m_levels != m_levels)
+            throw std::invalid_argument("These are not the same size.");
+        VoxDag out{m_levels};
+        std::unordered_map<Ref, Ref> done;
+        const auto make = [&](const auto &self, Ref mine, Ref theirs) -> Ref
+        {
+            if (mine == EMPTY)
+                return EMPTY;
+            if (!isNode(theirs))
+                return wanted(leafMaterial(theirs)) ? out.copied(*this, mine, done) : EMPTY;
+            Node node;
+            for (size_t i = 0; i < 8; ++i)
+                node[i] = self(self, isNode(mine) ? m_nodes[mine][i] : mine, other.m_nodes[theirs][i]);
+            return out.intern(node);
+        };
+        out.m_root = make(make, m_root, other.m_root);
+        return out;
+    }
+
+    void VoxDag::addUnder(const VoxDag &other)
+    {
+        if (other.m_levels != m_levels)
+            throw std::invalid_argument("These are not the same size.");
+        std::unordered_map<Ref, Ref> done;
+        const auto make = [&](const auto &self, Ref mine, Ref theirs) -> Ref
+        {
+            if (mine == EMPTY)
+                return this->copied(other, theirs, done);
+            if (theirs == EMPTY || !isNode(mine))
+                return mine;
+            const Node was = m_nodes[mine];
+            Node node;
+            for (size_t i = 0; i < 8; ++i)
+                node[i] = self(self, was[i], isNode(theirs) ? other.m_nodes[theirs][i] : theirs);
+            return this->intern(node);
+        };
+        m_root = make(make, m_root, other.m_root);
+    }
+
+    VoxDag VoxDag::allOf(Material material) const
+    {
+        VoxDag out{m_levels};
+        std::unordered_map<Ref, Ref> done;
+        const auto make = [&](const auto &self, Ref ref) -> Ref
+        {
+            if (!isNode(ref))
+                return ref == EMPTY ? EMPTY : leafRef(material);
+            if (const auto known = done.find(ref); known != done.end())
+                return known->second;
+            Node node;
+            for (size_t i = 0; i < 8; ++i)
+                node[i] = self(self, m_nodes[ref][i]);
+            return done[ref] = out.intern(node);
+        };
+        out.m_root = make(make, m_root);
+        return out;
+    }
+
+    VoxDag VoxDag::part(uint32_t x, uint32_t y, uint32_t z, uint32_t levels) const
+    {
+        this->checkCube(x, y, z, 1u << levels);
+        Ref ref = m_root;
+        for (uint32_t level = m_levels; level > levels && isNode(ref); --level)
+            ref = m_nodes[ref][(x >> (level - 1) & 1) | (y >> (level - 1) & 1) << 1 | (z >> (level - 1) & 1) << 2];
+        VoxDag out{levels};
+        std::unordered_map<Ref, Ref> done;
+        out.m_root = out.copied(*this, ref, done);
+        return out;
+    }
+
+    VoxDag::Box VoxDag::box() const
+    {
+        // The same block can be there in several sizes
+        std::unordered_map<uint64_t, Box> done;
+        const int n = static_cast<int>(this->size());
+        const auto of = [&](const auto &self, Ref ref, int size) -> Box
+        {
+            if (ref == EMPTY)
+                return {{n, n, n}, {0, 0, 0}};
+            if (!isNode(ref))
+                return {{0, 0, 0}, {size, size, size}};
+            const uint64_t key = static_cast<uint64_t>(size) << 32 | ref;
+            if (const auto known = done.find(key); known != done.end())
+                return known->second;
+            Box all{{n, n, n}, {0, 0, 0}};
+            const int half = size / 2;
+            for (int i = 0; i < 8; ++i)
+            {
+                const Box one = self(self, m_nodes[ref][static_cast<size_t>(i)], half);
+                if (one.empty())
+                    continue;
+                for (int a = 0; a < 3; ++a)
+                {
+                    const int off = (i >> a & 1) * half;
+                    all.from[static_cast<size_t>(a)] = std::min(all.from[static_cast<size_t>(a)], one.from[static_cast<size_t>(a)] + off);
+                    all.to[static_cast<size_t>(a)] = std::max(all.to[static_cast<size_t>(a)], one.to[static_cast<size_t>(a)] + off);
+                }
+            }
+            return done[key] = all;
+        };
+        return of(of, m_root, n);
     }
 
     void VoxDag::remake(const std::function<Material(uint32_t, uint32_t, uint32_t)> &sample)

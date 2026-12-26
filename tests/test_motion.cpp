@@ -229,3 +229,23 @@ TEST(MotionTest, JointsCanBeMoved)
     EXPECT_NEAR(inside->x, was.x, 4);
     EXPECT_FALSE(p.middle(knee, {was.x + 100, was.y, was.z + 60}, {-1, 0, 0}).has_value());
 }
+
+TEST(MotionTest, FinerVoxelsMoveTheSame)
+{
+    // The same body with voxels a quarter as long, and something tiny on its hat
+    const Puppet p = Puppet::person(3);
+    std::vector<VoxDag> pieces;
+    std::vector<Puppet::Joint> joints = p.joints();
+    for (const auto &t : p.pieces()) pieces.push_back(t.finer(2));
+    for (auto &j : joints) j.at = j.at * 4;
+    const Puppet q{pieces, p.names(), joints};
+    EXPECT_NEAR(q.hips(), p.hips() * 4, 0.01);
+    const Motion m = Motion::read(written("walk"));
+    const VoxDag a = p.drawn(m, 0.2, 7), b = q.drawn(m, 0.2, 7, 4);
+    EXPECT_NEAR(static_cast<double>(count(a)), static_cast<double>(count(b)), count(a) * 0.02);
+    size_t off = 0;
+    a.each([&](uint32_t x, uint32_t y, uint32_t z, Material v) { off += b.get(x, y, z) != v; });
+    EXPECT_LT(off, count(a) / 20);
+    const Puppet r = Puppet::planned(p.pieces()[1].finer(1), {}), s = Puppet::planned(p.pieces()[1], {});
+    EXPECT_EQ(r.names(), s.names());
+}

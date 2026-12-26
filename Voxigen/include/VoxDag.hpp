@@ -62,8 +62,24 @@ namespace voxigen
         /// The same, where everything outside of these corners is empty and is not asked about
         using Corner = std::array<int, 3>;
         void buildIn(Corner from, Corner to, const std::function<Material(uint32_t x, uint32_t y, uint32_t z)> &sample);
+        void remakeIn(Corner from, Corner to, const std::function<Material(uint32_t x, uint32_t y, uint32_t z)> &sample); ///< As remake() is to build()
         /// Goes through all that is full, in no particular order. Empty space costs nothing.
         void each(const std::function<void(uint32_t x, uint32_t y, uint32_t z, Material material)> &tell) const;
+
+        // --- Whole trees at once, without ever unpacking them. They must all have the same size.
+        /// The same with voxels half as long for each level more. It costs nothing: only what is made finer later does.
+        VoxDag finer(uint32_t more) const;
+        /// With voxels twice as long for each level less. A block is full if at least half of it is. keep: cubes
+        /// of the new size where nothing changes. Then it stays as fine as it was, but only there.
+        VoxDag coarser(uint32_t less, const std::function<bool(uint32_t x, uint32_t y, uint32_t z)> &keep = {}) const;
+        /// Only what is where the other one has something that is wanted. wanted is asked about 0, for empty, too.
+        VoxDag where(const VoxDag &other, const std::function<bool(Material)> &wanted) const;
+        /// Takes whatever the other one has where this one is empty
+        void addUnder(const VoxDag &other);
+        VoxDag allOf(Material material) const; ///< The same shape, of one material
+        VoxDag part(uint32_t x, uint32_t y, uint32_t z, uint32_t levels) const; ///< A cube of it, whose corner is a multiple of its size
+        struct Box { Corner from, to; bool empty() const { return from[0] >= to[0]; } };
+        Box box() const; ///< What is full is in here
 
         /// The same, but the old world can still be gone back to with restore().
         void remake(const std::function<Material(uint32_t x, uint32_t y, uint32_t z)> &sample);
@@ -137,6 +153,7 @@ namespace voxigen
         };
 
         Ref intern(const Node &node);
+        Ref copied(const VoxDag &from, Ref ref, std::unordered_map<Ref, Ref> &done);
         Ref buildRegion(const std::function<Material(uint32_t, uint32_t, uint32_t)> &sample,
                         uint32_t x, uint32_t y, uint32_t z, uint32_t level);
         Ref editAll(Ref ref, Edit how, Material material, std::unordered_map<Ref, Ref> &done);

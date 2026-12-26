@@ -133,8 +133,8 @@ namespace voxigen
         int follows(int piece, const Motion &motion) const { return motion.find(m_names[static_cast<size_t>(piece)]); }
         /// Where the center of each piece is, and how it is turned, in voxels
         std::vector<Rig::Pose> pose(const Motion &motion, double t) const;
-        /// The same as one tree, in a box of this many levels
-        VoxDag drawn(const Motion &motion, double t, uint32_t levels) const;
+        /// The same as one tree, in a box of this many levels, whose voxels are as long as this many of its own
+        VoxDag drawn(const Motion &motion, double t, uint32_t levels, double small = 1) const;
         double hips() const { return m_height; } ///< How high they are, in voxels
         Quat facing() const { return m_facing; }
 

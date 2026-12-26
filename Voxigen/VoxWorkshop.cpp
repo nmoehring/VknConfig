@@ -13,20 +13,49 @@ namespace voxigen
 {
     namespace
     {
-        // A model as a plain block of voxels, x the fastest and z the slowest
+        using Corner = VoxDag::Corner;
+        // Part of a model as a plain block of voxels, x the fastest and z the slowest: only as much as there
+        // is something in, or may be. Outside of that everything is empty.
         struct Grid
         {
+            static constexpr double MOST = 9e7; // Voxels, one byte for each
             int n;
+            Corner from, to;
             std::vector<uint8_t> v;
-            explicit Grid(int side) : n(side), v(static_cast<size_t>(side) * side * side) {}
-            explicit Grid(const VoxDag &tree) : n(static_cast<int>(tree.size())), v(static_cast<size_t>(n) * n * n)
+            Grid(int side, Corner a, Corner b) : n(side), from(a), to(b)
             {
-                const auto all = tree.grid();
-                std::transform(all.begin(), all.end(), v.begin(), [](Material m) { return static_cast<uint8_t>(m); });
+                double all = 1;
+                for (size_t k = 0; k < 3; ++k)
+                    from[k] = std::clamp(from[k], 0, n), to[k] = std::clamp(to[k], from[k], n), all *= to[k] - from[k];
+                if (all > MOST)
+                    throw std::runtime_error("This is too large for that with voxels so small.");
+                v.resize(static_cast<size_t>(all));
             }
-            bool in(int x, int y, int z) const { return x >= 0 && y >= 0 && z >= 0 && x < n && y < n && z < n; }
-            uint8_t &at(int x, int y, int z) { return v[(static_cast<size_t>(z) * n + y) * n + x]; }
-            uint8_t at(int x, int y, int z) const { return v[(static_cast<size_t>(z) * n + y) * n + x]; }
+            explicit Grid(int side) : Grid(side, {0, 0, 0}, {side, side, side}) {}
+            /// The model, and this much room around it
+            explicit Grid(const VoxDag &tree, int room = 0) : Grid(static_cast<int>(tree.size()), around(tree.box(), room)) { fill(tree); }
+            Grid(const VoxDag &tree, Corner a, Corner b) : Grid(static_cast<int>(tree.size()), a, b) { fill(tree); }
+            Grid(int side, std::pair<Corner, Corner> box) : Grid(side, box.first, box.second) {}
+            static std::pair<Corner, Corner> around(VoxDag::Box b, int room)
+            {
+                if (b.empty())
+                    return {{0, 0, 0}, {0, 0, 0}};
+                for (size_t k = 0; k < 3; ++k)
+                    b.from[k] -= room, b.to[k] += room;
+                return {b.from, b.to};
+            }
+            void fill(const VoxDag &tree)
+            {
+                tree.each([this](uint32_t x, uint32_t y, uint32_t z, Material m)
+                {
+                    if (in(static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)))
+                        at(static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)) = static_cast<uint8_t>(m);
+                });
+            }
+            bool in(int x, int y, int z) const { return x >= from[0] && y >= from[1] && z >= from[2] && x < to[0] && y < to[1] && z < to[2]; }
+            size_t place(int x, int y, int z) const { return (static_cast<size_t>(z - from[2]) * static_cast<size_t>(to[1] - from[1]) + static_cast<size_t>(y - from[1])) * static_cast<size_t>(to[0] - from[0]) + static_cast<size_t>(x - from[0]); }
+            uint8_t &at(int x, int y, int z) { return v[place(x, y, z)]; }
+            uint8_t at(int x, int y, int z) const { return v[place(x, y, z)]; }
             uint8_t get(int x, int y, int z) const { return in(x, y, z) ? at(x, y, z) : uint8_t{0}; }
             VoxDag tree() const
             {
@@ -34,16 +63,16 @@ namespace voxigen
                 while ((1 << levels) < n)
                     ++levels;
                 VoxDag out{levels};
-                out.build([this](uint32_t x, uint32_t y, uint32_t z) -> Material { return at(static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)); });
+                out.buildIn(from, to, [this](uint32_t x, uint32_t y, uint32_t z) -> Material { return at(static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)); });
                 return out;
             }
         };
         template <class F>
         void each(const Grid &g, F f)
         {
-            for (int z = 0; z < g.n; ++z)
-                for (int y = 0; y < g.n; ++y)
-                    for (int x = 0; x < g.n; ++x)
+            for (int z = g.from[2]; z < g.to[2]; ++z)
+                for (int y = g.from[1]; y < g.to[1]; ++y)
+                    for (int x = g.from[0]; x < g.to[0]; ++x)
                         f(x, y, z);
         }
         constexpr std::array<std::array<int, 3>, 6> SIDES{{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}}};
@@ -72,7 +101,7 @@ namespace voxigen
         const size_t many = model.places.size() / 9;
         if (!many || model.colors.size() < many)
             throw std::runtime_error("There is nothing in this model.");
-        const int size = std::clamp(how.size, 4, 128);
+        const int size = std::clamp(how.size, 4, 512);
         // The way it was up, and then turned
         const auto stood = [&](const auto *p)
         {
@@ -109,25 +138,31 @@ namespace voxigen
                 for (int a = 0; a < 3; ++a)
                     p[a] = p[a] * scale + shift[a];
             }
-        Grid out{n};
-        std::vector<float> near(out.v.size(), 1e9f); // How far the middle of each is from the triangle it took its colour from
+        Corner first_, last_;
+        for (size_t a = 0; a < 3; ++a)
+            first_[a] = static_cast<int>(std::floor(low[a] * scale + shift[a])) - 1, last_[a] = static_cast<int>(std::ceil(high[a] * scale + shift[a])) + 1;
+        Grid out{n, first_, last_};
+        std::vector<uint8_t> near(out.v.size(), 255); // How far the middle of each is from the triangle it took its colour from
         std::vector<uint8_t> sure; // What the first way found
         const auto mark = [&](size_t t, const std::array<double, 3> &p, double u, double v, bool only)
         {
             int c[3];
             for (int a = 0; a < 3; ++a)
                 c[a] = std::clamp(static_cast<int>(std::floor(p[a])), 0, n - 1);
-            const size_t at = (static_cast<size_t>(c[2]) * n + c[1]) * n + c[0];
+            for (size_t a = 0; a < 3; ++a)
+                c[a] = std::clamp(c[a], out.from[a], out.to[a] - 1);
+            const size_t at = out.place(c[0], c[1], c[2]);
             const double off = std::pow(p[0] - c[0] - 0.5, 2) + std::pow(p[1] - c[1] - 0.5, 2) + std::pow(p[2] - c[2] - 0.5, 2);
             if (only)
                 for (int k = -1; k <= 1; ++k)
                     for (int j = -1; j <= 1; ++j)
                         for (int i = -1; i <= 1; ++i)
-                            if (out.in(c[0] + i, c[1] + j, c[2] + k) && sure[(static_cast<size_t>(c[2] + k) * n + c[1] + j) * n + c[0] + i])
+                            if (out.in(c[0] + i, c[1] + j, c[2] + k) && sure[out.place(c[0] + i, c[1] + j, c[2] + k)])
                                 return; // Near enough to something
-            if (off >= near[at])
+            const auto far = static_cast<uint8_t>(std::min(254.0, off * 254));
+            if (far >= near[at])
                 return;
-            near[at] = static_cast<float>(off);
+            near[at] = far;
             uint32_t color = model.colors[t];
             if (how.numbered)
             {
@@ -208,10 +243,10 @@ namespace voxigen
         if (how.solid)
         {
             // Outside is whatever can be reached from the edge of the box
-            const int m = n + 2;
-            std::vector<uint8_t> outside(static_cast<size_t>(m) * m * m);
-            std::vector<std::array<int, 3>> go{{0, 0, 0}};
-            const auto place = [m](int x, int y, int z) { return (static_cast<size_t>(z) * m + y) * m + x; };
+            const int mx = out.to[0] - out.from[0] + 2, my = out.to[1] - out.from[1] + 2, mz = out.to[2] - out.from[2] + 2;
+            std::vector<uint8_t> outside(static_cast<size_t>(mx) * my * mz);
+            std::vector<std::array<int16_t, 3>> go{{0, 0, 0}};
+            const auto place = [&](int x, int y, int z) { return (static_cast<size_t>(z) * my + y) * mx + x; };
             outside[0] = 1;
             while (!go.empty())
             {
@@ -220,10 +255,10 @@ namespace voxigen
                 for (const auto &s : SIDES)
                 {
                     const int x = c[0] + s[0], y = c[1] + s[1], z = c[2] + s[2];
-                    if (x < 0 || y < 0 || z < 0 || x >= m || y >= m || z >= m || outside[place(x, y, z)] || out.get(x - 1, y - 1, z - 1))
+                    if (x < 0 || y < 0 || z < 0 || x >= mx || y >= my || z >= mz || outside[place(x, y, z)] || out.get(x - 1 + out.from[0], y - 1 + out.from[1], z - 1 + out.from[2]))
                         continue;
                     outside[place(x, y, z)] = 1;
-                    go.push_back({x, y, z});
+                    go.push_back({static_cast<int16_t>(x), static_cast<int16_t>(y), static_cast<int16_t>(z)});
                 }
             }
             // The inside takes after the surface, one layer after the other
@@ -236,7 +271,7 @@ namespace voxigen
                     for (const auto &s : SIDES)
                     {
                         const int x = c[0] + s[0], y = c[1] + s[1], z = c[2] + s[2];
-                        if (!out.in(x, y, z) || out.at(x, y, z) || outside[place(x + 1, y + 1, z + 1)])
+                        if (!out.in(x, y, z) || out.at(x, y, z) || outside[place(x + 1 - out.from[0], y + 1 - out.from[1], z + 1 - out.from[2])])
                             continue;
                         out.at(x, y, z) = out.at(c[0], c[1], c[2]);
                         next.push_back({x, y, z});
@@ -279,100 +314,152 @@ namespace voxigen
         return false;
     }
 
+    namespace
+    {
+        // Where a cutter may reach
+        VoxDag::Box reach(const Cutter &c, int n)
+        {
+            VoxDag::Box b;
+            const double r = std::sqrt(c.size[0] * c.size[0] + c.size[1] * c.size[1] + c.size[2] * c.size[2]) / 2 + 1;
+            for (size_t a = 0; a < 3; ++a)
+                b.from[a] = std::clamp(static_cast<int>(std::floor(c.at[a] - r)), 0, n), b.to[a] = std::clamp(static_cast<int>(std::ceil(c.at[a] + r)), 0, n);
+            return b;
+        }
+        // The voxels in a cutter, as a tree. All shapes but a model have no hollows, so a cube with all of its corners in one is in it.
+        VoxDag within(const Cutter &c, uint32_t levels)
+        {
+            VoxDag out{levels};
+            const VoxDag::Box b = reach(c, static_cast<int>(out.size()));
+            const auto has = [&](double x, double y, double z) { return c.has(x + 0.5, y + 0.5, z + 0.5); };
+            const auto fill = [&](const auto &self, int x, int y, int z, int size) -> void
+            {
+                const int at[3]{x, y, z};
+                for (size_t a = 0; a < 3; ++a)
+                    if (at[a] >= b.to[a] || at[a] + size <= b.from[a])
+                        return;
+                bool all = c.shape != Cutter::Model || size == 1;
+                const int l = size - 1;
+                for (int i = 0; all && i < 8; ++i)
+                    all = has(x + (i & 1) * l, y + (i >> 1 & 1) * l, z + (i >> 2) * l);
+                if (all)
+                {
+                    out.edit(static_cast<uint32_t>(x), static_cast<uint32_t>(y), static_cast<uint32_t>(z), static_cast<uint32_t>(size), VoxDag::Edit::Add, 1);
+                    return;
+                }
+                if (size == 1)
+                    return;
+                // A ball around the cube that doesn't reach the ball around the cutter has nothing of it
+                const double h = size / 2.0, far = std::hypot(std::hypot(x + h - c.at[0], y + h - c.at[1]), z + h - c.at[2]);
+                if (far > h * 1.7321 + std::sqrt(c.size[0] * c.size[0] + c.size[1] * c.size[1] + c.size[2] * c.size[2]) / 2 + 1)
+                    return;
+                for (int i = 0; i < 8; ++i)
+                    self(self, x + (i & 1) * size / 2, y + (i >> 1 & 1) * size / 2, z + (i >> 2) * size / 2, size / 2);
+            };
+            fill(fill, 0, 0, 0, static_cast<int>(out.size()));
+            out.compact();
+            return out;
+        }
+        constexpr auto SOME = [](Material m) { return m != 0; };
+        constexpr auto NONE = [](Material m) { return m == 0; };
+    }
+
     VoxDag cut(const VoxDag &tree, const Cutter &cutter, Cut how, Material material, VoxDag *off)
     {
-        Grid g{tree}, piece{off ? g.n : 0};
-        each(g, [&](int x, int y, int z)
+        const VoxDag in = within(cutter, tree.levels());
+        if (how == Cut::Fill)
         {
-            uint8_t &m = g.at(x, y, z);
-            if (!m && how != Cut::Fill)
-                return;
-            const bool in = cutter.has(x + 0.5, y + 0.5, z + 0.5);
-            if (how == Cut::Fill) { if (in && !m) m = static_cast<uint8_t>(material); }
-            else if (how == Cut::Paint) { if (in) m = static_cast<uint8_t>(material); }
-            else if (in != (how == Cut::Keep))
-            {
-                if (off)
-                    piece.at(x, y, z) = m;
-                m = 0;
-            }
-        });
+            VoxDag out = tree;
+            out.addUnder(in.allOf(material));
+            return out;
+        }
+        if (how == Cut::Paint)
+        {
+            VoxDag out = tree.where(in, SOME).allOf(material);
+            out.addUnder(tree);
+            return out;
+        }
+        VoxDag inside = tree.where(in, SOME), rest = tree.where(in, NONE);
+        if (how == Cut::Keep)
+            std::swap(inside, rest);
         if (off)
-            *off = piece.tree();
-        return g.tree();
+            *off = inside;
+        return rest;
     }
     VoxDag showCut(const VoxDag &tree, const Cutter &cutter)
     {
-        Grid g{tree}, in{g.n};
-        each(g, [&](int x, int y, int z) { in.at(x, y, z) = cutter.has(x + 0.5, y + 0.5, z + 0.5); });
-        each(g, [&](int x, int y, int z)
-        {
-            if (!in.at(x, y, z))
-                return;
-            uint8_t &m = g.at(x, y, z);
-            if (m)
-                m = (x + y + z) % 2 ? Icing : SeedCube;
-            else // Only its skin, and most of that left out
-                for (const auto &s : SIDES)
-                    if (!in.get(x + s[0], y + s[1], z + s[2]) && (x + y * 2 + z * 3) % 5 == 0)
-                        m = Icing;
-        });
-        return g.tree();
+        const VoxDag in = within(cutter, tree.levels());
+        VoxDag shown = tree.where(in, SOME).allOf(SeedCube);
+        // Its skin, and most of that left out. The dots are as large as ever, however small the voxels are.
+        const int big = std::max(1, static_cast<int>(tree.size()) / 128);
+        const VoxDag::Box b = in.box();
+        VoxDag skin{tree.levels()};
+        const auto has = [&](int x, int y, int z) { return cutter.has(x + 0.5, y + 0.5, z + 0.5); };
+        if (!b.empty())
+            for (int z = b.from[2] / big * big; z < b.to[2]; z += big)
+                for (int y = b.from[1] / big * big; y < b.to[1]; y += big)
+                    for (int x = b.from[0] / big * big; x < b.to[0]; x += big)
+                    {
+                        if ((x + y * 2 + z * 3) / big % 5 || !has(x, y, z))
+                            continue;
+                        if (std::any_of(SIDES.begin(), SIDES.end(), [&](const auto &s) { return !has(x + s[0] * big, y + s[1] * big, z + s[2] * big); }))
+                            skin.edit(static_cast<uint32_t>(x), static_cast<uint32_t>(y), static_cast<uint32_t>(z), static_cast<uint32_t>(big), VoxDag::Edit::Add, Icing);
+                    }
+        shown.addUnder(tree);
+        shown.addUnder(skin);
+        return shown;
     }
 
     VoxDag join(const VoxDag &a, const VoxDag &b, int x, int y, int z, int turn)
     {
-        Grid g{a};
-        const Grid h{b};
-        each(h, [&](int i, int j, int k)
+        const int n = static_cast<int>(a.size()), h = static_cast<int>(b.size());
+        const auto moved = [&](int i, int k) // From its middle, in half voxels
         {
-            const uint8_t m = h.at(i, j, k);
-            if (!m)
-                return;
-            int u = 2 * i + 1 - h.n, v = 2 * k + 1 - h.n; // From its middle, in half voxels
+            int u = 2 * i + 1 - h, v = 2 * k + 1 - h;
             for (int t = 0; t < (turn & 3); ++t)
                 std::tie(u, v) = std::pair{-v, u};
-            const int px = (u + g.n - 1) / 2 + x, pz = (v + g.n - 1) / 2 + z, py = j + y;
-            if (g.in(px, py, pz))
-                g.at(px, py, pz) = m;
+            return std::pair{(u + n - 1) / 2 + x, (v + n - 1) / 2 + z};
+        };
+        const VoxDag::Box box = b.box();
+        VoxDag out = a;
+        if (box.empty())
+            return out;
+        const auto one = moved(box.from[0], box.from[2]), two = moved(box.to[0] - 1, box.to[2] - 1);
+        Grid g{n, {std::min(one.first, two.first), box.from[1] + y, std::min(one.second, two.second)}, {std::max(one.first, two.first) + 1, box.to[1] + y, std::max(one.second, two.second) + 1}};
+        b.each([&](uint32_t i, uint32_t j, uint32_t k, Material m)
+        {
+            const auto [px, pz] = moved(static_cast<int>(i), static_cast<int>(k));
+            if (const int py = static_cast<int>(j) + y; g.in(px, py, pz))
+                g.at(px, py, pz) = static_cast<uint8_t>(m);
         });
-        return g.tree();
+        VoxDag over = g.tree();
+        over.addUnder(out);
+        return over;
     }
     VoxDag inBox(const VoxDag &tree, uint32_t levels)
     {
-        VoxDag empty{levels};
-        return join(empty, tree, 0, 0, 0, 0);
+        if (levels == tree.levels())
+            return tree;
+        return join(VoxDag{levels}, tree, 0, 0, 0, 0);
     }
     VoxDag fitted(const VoxDag &tree, uint32_t least)
     {
-        const Grid g{tree};
-        std::array<int, 3> low{g.n, g.n, g.n}, high{0, 0, 0};
-        each(g, [&](int x, int y, int z)
-        {
-            if (!g.at(x, y, z))
-                return;
-            const std::array<int, 3> p{x, y, z};
-            for (int a = 0; a < 3; ++a)
-                low[a] = std::min(low[a], p[a]), high[a] = std::max(high[a], p[a] + 1);
-        });
-        if (high[0] == 0)
+        const VoxDag::Box b = tree.box();
+        if (b.empty())
             return VoxDag{least};
-        const int longest = std::max({high[0] - low[0], high[1] - low[1], high[2] - low[2]});
+        const int longest = std::max({b.to[0] - b.from[0], b.to[1] - b.from[1], b.to[2] - b.from[2]});
         while ((1 << least) < longest)
             ++least;
-        Grid out{1 << least};
-        const int sx = (out.n - (high[0] - low[0])) / 2 - low[0], sz = (out.n - (high[2] - low[2])) / 2 - low[2];
-        for (int z = low[2]; z < high[2]; ++z)
-            for (int y = low[1]; y < high[1]; ++y)
-                for (int x = low[0]; x < high[0]; ++x)
-                    out.at(x + sx, y - low[1], z + sz) = g.at(x, y, z);
+        const int n = 1 << least, sx = (n - (b.to[0] - b.from[0])) / 2 - b.from[0], sz = (n - (b.to[2] - b.from[2])) / 2 - b.from[2];
+        const Grid g{tree};
+        Grid out{n, {b.from[0] + sx, 0, b.from[2] + sz}, {b.to[0] + sx, b.to[1] - b.from[1], b.to[2] + sz}};
+        out.v = g.v; // The same block, somewhere else
         return out.tree();
     }
 
     VoxDag grow(const VoxDag &tree, const Automaton &rule)
     {
-        Grid g{tree};
-        const int n = g.n;
+        const int steps_ = std::clamp(rule.steps, 0, 200);
+        Grid g = rule.birth & 1 ? Grid{tree, {0, 0, 0}, {static_cast<int>(tree.size()), static_cast<int>(tree.size()), static_cast<int>(tree.size())}} : Grid{tree, steps_ + 1};
         std::vector<uint8_t> around(g.v.size());
         std::vector<std::array<int, 3>> full;
         std::vector<std::pair<size_t, uint8_t>> changes;
@@ -391,7 +478,7 @@ namespace voxigen
             for (const auto &c : full)
                 for (const auto &b : beside)
                     if (const int x = c[0] + b[0], y = c[1] + b[1], z = c[2] + b[2]; g.in(x, y, z))
-                        ++around[(static_cast<size_t>(z) * n + y) * n + x];
+                        ++around[g.place(x, y, z)];
             changes.clear();
             size_t at = 0;
             each(g, [&](int x, int y, int z)
@@ -605,7 +692,10 @@ namespace voxigen
 
     std::string describe(const VoxDag &tree, const std::string &name, bool asShape)
     {
-        const Grid g{tree.size() < 16 ? inBox(tree, 4) : tree};
+        if (tree.size() > 128)
+            return ""; // Words are for voxels of one size
+        const VoxDag own = tree.size() < 16 ? inBox(tree, 4) : tree;
+        const Grid g{own, {0, 0, 0}, {static_cast<int>(own.size()), static_cast<int>(own.size()), static_cast<int>(own.size())}};
         std::string best;
         for (const std::array<int, 3> order : {std::array<int, 3>{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}})
         {

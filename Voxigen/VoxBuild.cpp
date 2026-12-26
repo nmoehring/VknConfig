@@ -25,7 +25,6 @@ namespace voxigen
             weighed.weigh(static_cast<int>(i), t, scale);
             m_weight += GRAVITY / weighed.parts[i].lighter;
             const int n = static_cast<int>(t.size());
-            const auto grid = t.grid();
             // The corners it can stand on: the furthest it reaches in each of 26 directions
             std::array<double, 26> most;
             most.fill(-1e9);
@@ -33,12 +32,7 @@ namespace voxigen
             int from[3]{n, n, n}, to[3]{0, 0, 0};
             const auto each = [&](auto f)
             {
-                size_t at = 0;
-                for (int k = 0; k < n; ++k)
-                    for (int j = 0; j < n; ++j)
-                        for (int h = 0; h < n; ++h)
-                            if (grid[at++])
-                                f(h, j, k);
+                t.each([&](uint32_t x, uint32_t y, uint32_t z, Material) { f(static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)); });
             };
             each([&](int a, int b, int c)
             {
@@ -197,25 +191,23 @@ namespace voxigen
         const int n = static_cast<int>(a.size());
         if (b.size() != a.size())
             return {{}, 0};
-        const auto g = a.grid(), h = b.grid();
-        const auto at = [n](int x, int y, int z) { return (static_cast<size_t>(z) * n + y) * n + x; };
         Vec3 sum;
         int count = 0;
-        for (int z = 0; z < n; ++z)
-            for (int y = 0; y < n; ++y)
-                for (int x = 0; x < n; ++x)
-                {
-                    if (!g[at(x, y, z)])
-                        continue;
-                    for (int d = 0; d < 6; ++d)
-                    {
-                        const int s = d % 2 ? -1 : 1, i = x + (d / 2 == 0) * s, j = y + (d / 2 == 1) * s, k = z + (d / 2 == 2) * s;
-                        if (i < 0 || j < 0 || k < 0 || i >= n || j >= n || k >= n || !h[at(i, j, k)])
-                            continue;
-                        sum = sum + Vec3{(x + i + 1) / 2.0, (y + j + 1) / 2.0, (z + k + 1) / 2.0};
-                        ++count;
-                    }
-                }
+        const auto box = b.box();
+        a.each([&](uint32_t x_, uint32_t y_, uint32_t z_, Material)
+        {
+            const int x = static_cast<int>(x_), y = static_cast<int>(y_), z = static_cast<int>(z_);
+            if (x < box.from[0] - 1 || y < box.from[1] - 1 || z < box.from[2] - 1 || x > box.to[0] || y > box.to[1] || z > box.to[2])
+                return;
+            for (int d = 0; d < 6; ++d)
+            {
+                const int s = d % 2 ? -1 : 1, i = x + (d / 2 == 0) * s, j = y + (d / 2 == 1) * s, k = z + (d / 2 == 2) * s;
+                if (i < 0 || j < 0 || k < 0 || i >= n || j >= n || k >= n || !b.get(static_cast<uint32_t>(i), static_cast<uint32_t>(j), static_cast<uint32_t>(k)))
+                    continue;
+                sum = sum + Vec3{(x + i + 1) / 2.0, (y + j + 1) / 2.0, (z + k + 1) / 2.0};
+                ++count;
+            }
+        });
         return {count ? sum * (1.0 / count) : Vec3{}, count};
     }
 }

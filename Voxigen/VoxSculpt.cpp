@@ -4,6 +4,7 @@
 #include <array>
 #include <random>
 #include <set>
+#include <stdexcept>
 
 #include "include/VoxGrowth.hpp"
 
@@ -101,14 +102,26 @@ namespace voxigen
 
     size_t morph(VoxDag &tree, Morph how, uint32_t seed)
     {
-        if (how == Morph::Crystal)
+        if (how == Morph::Crystal && tree.size() <= 128)
             return growOnce(tree);
-        const std::vector<Material> grid = tree.grid();
+        // Only as much as there is something in, and one voxel around it
+        VoxDag::Box b = tree.box();
+        if (b.empty())
+            return 0;
         const int n = static_cast<int>(tree.size());
+        double all = 1;
+        for (size_t a = 0; a < 3; ++a)
+            b.from[a] = std::max(0, b.from[a] - 1), b.to[a] = std::min(n, b.to[a] + 1), all *= b.to[a] - b.from[a];
+        if (all > 9e7)
+            throw std::runtime_error("This is too large for that with voxels so small.");
+        const int wx = b.to[0] - b.from[0], wy = b.to[1] - b.from[1];
+        std::vector<uint8_t> grid(static_cast<size_t>(all));
+        const auto place = [&](int x, int y, int z) { return (static_cast<size_t>(z - b.from[2]) * wy + (y - b.from[1])) * wx + (x - b.from[0]); };
+        tree.each([&](uint32_t x, uint32_t y, uint32_t z, Material m) { grid[place(static_cast<int>(x), static_cast<int>(y), static_cast<int>(z))] = static_cast<uint8_t>(m); });
         auto at = [&](int x, int y, int z) -> Material
-        { return x < 0 || y < 0 || z < 0 || x >= n || y >= n || z >= n ? 0 : grid[(static_cast<size_t>(z) * n + y) * n + x]; };
+        { return x < b.from[0] || y < b.from[1] || z < b.from[2] || x >= b.to[0] || y >= b.to[1] || z >= b.to[2] ? 0u : grid[place(x, y, z)]; };
         size_t changed{0};
-        tree.remake([&](uint32_t vx, uint32_t vy, uint32_t vz) -> Material
+        tree.remakeIn(b.from, b.to, [&](uint32_t vx, uint32_t vy, uint32_t vz) -> Material
                     {
                         const int x = static_cast<int>(vx), y = static_cast<int>(vy), z = static_cast<int>(vz);
                         const Material here = at(x, y, z);
@@ -116,7 +129,12 @@ namespace voxigen
                         const Material parent = *std::max_element(sides, sides + 6);
                         const bool bare = std::find(sides, sides + 6, 0u) != sides + 6;
                         Material next = here;
-                        if (how == Morph::Swell)
+                        if (how == Morph::Crystal)
+                        {
+                            const auto beside = std::count_if(sides, sides + 6, [](Material m) { return m != 0; });
+                            next = here ? here : beside == 1 ? parent : 0;
+                        }
+                        else if (how == Morph::Swell)
                             next = here ? here : parent;
                         else if (how == Morph::Thin)
                             next = bare ? 0 : here;
