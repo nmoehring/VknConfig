@@ -137,6 +137,15 @@ namespace voxigen
         double unsteady() const { return m_unsteady; }
         std::array<double, 4> look() const { const Moment &m = this->moment(m_time); return {m_rig.parts[0].at.y - m_rig.ground(m_rig.parts[0].at.x, m_rig.parts[0].at.z), m.hips, m.low, m.up.y}; } ///< How high its hips are and should be, and how much of it is on the floor
         double hurts() const; ///< How far its joints are out of where they are comfortable, from 0 to 1
+        /// What the motion takes a second, by itself: to turn every joint as it does, against its weight, and to hold it there. In its own weight times how high its hips are.
+        double takes() const { return m_takes; }
+        double needs() const; ///< What a body like this spends a second when it does that well, on its own two feet, with what it carries and as heavy as it is
+        double spends() const { return m_spends; } ///< And what it spends now
+        double energy() const { return m_energy; } ///< What is left of what it can save, from 0 to 1
+        double pain() const { return m_pain; }     ///< From 0 to 1, where it gives up
+        std::array<double, 3> aches() const { return m_aches; } ///< What makes it more at the moment: joints, rubbing, and landing hard
+        bool givesUp() const { return m_energy <= 0 || m_pain >= 1; } ///< Only whoever practises does
+        void spare(double much) { m_spare = much; } ///< Gets that much more of both than it is given, while it still learns to stand
         double heeds() const { return m_heeds; } ///< How much it goes along with a push now, from 0 to 1
         /// As the puppet's own pieces would be, in the middle of their box, so that it can be drawn there
         std::vector<Rig::Pose> drawn(double half, double low) const;
@@ -163,11 +172,22 @@ namespace voxigen
             Vec3 goes;     // How fast, as seen from the way it faces then
             double yaw{0}; // And that way
             double low{0}; // From 0, on its feet, to 1, down on the floor, where all of it can touch and nothing has to be balanced
-            double hips{0};
+            double hips{0}, bends{0}; // And how far out of what is comfortable its joints are
             std::vector<Vec3> feet; // From the middle of the weight
             std::vector<char> down;
         };
         const Moment &moment(double t) const;
+        double m_takes{0}, m_spends{0}, m_energy{1}, m_pain{0}, m_spare{1};
+        std::array<double, 3> m_aches{};
+        void measure(const std::vector<std::vector<char>> &touches); // What the motion takes
+        void feel();
+        std::vector<Quat> m_fixes; // How far each joint's aim is from what the motion says, which only changes as fast as a muscle does
+        std::vector<double> m_firm;
+        Moment m_aims;
+        void between(double t, Moment &out) const; // As moment, but for where its parts turn, right in between two of them
+        void soften(const Moment &aims);
+        void resist(const Moment &aims); // Nobody turns a joint to where it hurts, and what does go there goes slowly
+        double bends(const std::function<Quat(int)> &turnOf) const; // How far out of what is comfortable
         Rig m_rig;
         std::vector<int> m_partOf, m_pieceOf;
         std::vector<Leg> m_legs;

@@ -1,12 +1,47 @@
 {
-  "about": "Flesh that gives way by one voxel: more balance, and getting up with that",
+  "about": "Contacts that only stop things, and energy that counts",
   "tasks": [
-    {"name": "balance-0.35-c", "what": "person", "soft": 0.35, "seed": 3, "minutes": 45},
-    {"name": "balance-0.35-d", "what": "person", "soft": 0.35, "seed": 4, "minutes": 45},
-    {"name": "balance-0.35-e", "what": "person", "soft": 0.35, "seed": 5, "minutes": 45},
-    {"name": "rise-0.35-a", "what": "rise", "soft": 0.35, "seed": 1, "minutes": 40},
-    {"name": "rise-0.35-b", "what": "rise", "soft": 0.35, "seed": 2, "minutes": 40},
-    {"name": "rise-0.35-c", "what": "rise", "soft": 0.35, "seed": 3, "minutes": 40},
-    {"name": "landing-0.35-a", "what": "landing", "soft": 0.35, "seed": 1, "minutes": 40}
+    {
+      "name": "balance-calm-a",
+      "what": "person",
+      "soft": 0.35,
+      "seed": 11,
+      "minutes": 60
+    },
+    {
+      "name": "balance-calm-b",
+      "what": "person",
+      "soft": 0.35,
+      "seed": 12,
+      "minutes": 60
+    },
+    {
+      "name": "balance-calm-c",
+      "what": "person",
+      "soft": 0.35,
+      "seed": 13,
+      "minutes": 60
+    },
+    {
+      "name": "balance-calm-d",
+      "what": "person",
+      "soft": 0.35,
+      "seed": 14,
+      "minutes": 60
+    },
+    {
+      "name": "balance-calm-e",
+      "what": "person",
+      "soft": 0.35,
+      "seed": 15,
+      "minutes": 60
+    },
+    {
+      "name": "balance-calm-f",
+      "what": "person",
+      "soft": 0.35,
+      "seed": 16,
+      "minutes": 60
+    }
   ]
 }

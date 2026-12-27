@@ -113,12 +113,12 @@ namespace voxigen
     void Rig::begin()
     {
         for (Corner &c : feet)
-            c.pressed = c.press, c.press = 0;
+            c.pressed = c.press, c.press = c.rubbed = 0;
         for (Corner &c : rest)
-            c.pressed = c.press, c.press = 0;
+            c.pressed = c.press, c.press = c.rubbed = 0;
         for (Joint &j : joints)
             j.pulled = 0;
-        bumped = 0, bumpedBy = {};
+        bumped = 0, bumpedBy = {}, spent = 0;
     }
     void Rig::finish(int substeps)
     {
@@ -244,6 +244,7 @@ namespace voxigen
         const Vec3 rub = slid - n * dot(slid, n);
         if (const double much = length(rub); much > 1e-9)
             shove(rub * (-1 / much), much, std::abs(rubs) * held);
+        if (a->calm && held > 0 && (!b || b == a)) a->m_met.push_back({i, b ? j : -1, turned(back(one.turn), p - one.at), other ? turned(back(other->turn), q - other->at) : Vec3{}, n, held, b ? 0 : dot(moved, n) / dt});
         const double hard = held / (dt * dt);
         a->bumped += hard, a->bumpedBy = a->bumpedBy + n * hard;
         if (b)
@@ -477,7 +478,7 @@ namespace voxigen
         const double deep = ground(now.x, now.z) - now.y;
         if (deep <= 0)
         {
-            c.holds = c.holds && deep > -0.06; // Rests are full of tiny hops
+            c.holds = c.holds && deep > -0.06, c.slides = c.slides && c.holds; // Rests are full of tiny hops
             return;
         }
         const auto shove = [&](Vec3 n, double most, double far)
@@ -491,6 +492,7 @@ namespace voxigen
         };
         const double held = shove({0, 1, 0}, 1e30, std::min(deep, 40 * dt));
         c.press += held / (dt * dt);
+        if (calm && held > 0) m_met.push_back({c.part, -1, corner - p.center, {}, {0, 1, 0}, held, 0});
         // It holds on to the place where it touched down, and not only to where it was a moment ago,
         // or it would creep. Pulled harder than friction can hold, it slides, and holds on again there.
         if (!c.holds)
@@ -498,9 +500,12 @@ namespace voxigen
         r = turned(p.turn, corner - p.center);
         Vec3 slid = p.at + r - c.hold;
         slid.y = 0;
-        const double far = length(slid), most = grip * (slick ? slick(now.x, now.z) : 1) * std::max(held, 0.5 * (held + c.pressed * dt * dt));
-        if (far > 1e-9 && shove(slid * (-1 / far), most, far) >= most)
-            c.hold = p.at + turned(p.turn, corner - p.center);
+        const double far = length(slid), most = grip * (slick ? slick(now.x, now.z) : 1) * c.skin * (c.slides ? rubs : 1) * std::max(held, std::min(0.5 * (held + c.pressed * dt * dt), rubs < 1 ? 3 * held : 1e30));
+        c.slides = far > 1e-9 && shove(slid * (-1 / far), most, far) >= most;
+        if (!c.slides) return;
+        const Vec3 now_ = p.at + turned(p.turn, corner - p.center);
+        c.rubbed += most / (dt * dt) * std::hypot(now_.x - c.hold.x, now_.z - c.hold.z);
+        c.hold = now_;
     }
 
     // Extended position-based dynamics: move everything as if it were loose, put right what that
@@ -535,9 +540,15 @@ namespace voxigen
             if (joints[i].snaps > 0 && angle > joints[i].snaps)
                 joints[i].broken = true;
             const double k = std::min(joints[i].strong * dt * dt, angle / (dot(axis, ease(a, axis)) + dot(axis, ease(b, axis)) + 1 / (joints[i].stiff * dt * dt)));
+            const double turns = dot(b.spin - a.spin, axis);
+            spent += k / dt * (std::max(turns, -SLOWS * turns) + HOLDS);
             spinBy(b.turn, ease(b, axis * k));
             spinBy(a.turn, ease(a, axis * -k));
         }
+        this->join(dt);
+    }
+    void Rig::join(double dt)
+    {
         for (size_t i = 1; i < parts.size(); ++i) // Joints
         {
             if (joints[i].broken)
@@ -557,6 +568,21 @@ namespace voxigen
             spinBy(a.turn, ease(a, cross(ra, by)) * -1);
         }
     }
+    void Rig::quiet(double dt)
+    {
+        for (const Met &m : m_met)
+        {
+            Part &p = parts[static_cast<size_t>(m.i)], *q = m.j < 0 ? nullptr : &parts[static_cast<size_t>(m.j)];
+            const Vec3 r = turned(p.turn, m.at), s = q ? turned(q->turn, m.on) : Vec3{};
+            const double fast = dot(p.speed + cross(p.spin, r), m.way) - (q ? dot(q->speed + cross(q->spin, s), m.way) : m.goes);
+            if (fast <= 0) continue;
+            const Vec3 a = cross(r, m.way), b = cross(s, m.way);
+            const double loose = p.lighter + dot(a, ease(p, a)) + (q ? q->lighter + dot(b, ease(*q, b)) : 0), k = std::min(fast / loose, m.held / dt); // No more than it was given
+            p.speed = p.speed - m.way * (k * p.lighter), p.spin = p.spin - ease(p, a * k);
+            if (q) q->speed = q->speed + m.way * (k * q->lighter), q->spin = q->spin + ease(*q, b * k);
+        }
+        m_met.clear();
+    }
     void Rig::settle(double dt, bool lying)
     {
         // Taking turns at who goes first, or those standing still would slowly be turned round
@@ -568,12 +594,14 @@ namespace voxigen
                 pushApart(c, dt);
         if (walled && solid)
             grain > 0 && !shells.empty() ? meetWalls(dt) : lean(dt);
+        if (calm) this->join(dt); // Whatever was pushed is put back together, or it snaps back at the next step
         for (Part &p : parts)
         {
             p.speed = (p.at - p.oldAt) * (1 / dt);
             const Quat d = p.turn * back(p.oldTurn);
             p.spin = Vec3{d.x, d.y, d.z} * ((d.w < 0 ? -2 : 2) / dt);
         }
+        if (calm) this->quiet(dt);
         for (size_t i = 1; i < parts.size(); ++i) // Muscles also resist being moved
         {
             if (joints[i].broken)
@@ -585,7 +613,7 @@ namespace voxigen
                 continue;
             const Vec3 n = off * (1 / fast);
             const double loose = dot(n, ease(a, n)) + dot(n, ease(b, n));
-            const Vec3 by = n * (std::min(fast * std::min(1.0, joints[i].damp * dt) / loose + std::min(fast * joints[i].drag, joints[i].strong) * dt, fast / loose));
+            const Vec3 by = n * (std::min(fast * std::min(1.0, joints[i].damp * dt) / loose + std::min(fast * joints[i].drag * joints[i].slow, joints[i].strong) * dt, fast / loose));
             a.spin = a.spin + ease(a, by);
             b.spin = b.spin - ease(b, by);
         }

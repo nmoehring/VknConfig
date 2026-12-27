@@ -59,5 +59,12 @@ int main()
         return stood >= 1 ? 1.0 : 0.0;
     });
     const double far = share(48, [](int i) { Person p = someone(i); for (int t = 0; t < 600; ++t) p.order(t > 30 ? 0.7 : 0, 0), p.step(); const Vec3 at = p.pose(Person::Pelvis).at; return p.fallen() ? -1.0 : std::hypot(at.x, at.z) / 9.5; });
+    for (double go : {0.0, 0.7}) // How much they shake: how much every part's turning jerks from frame to frame, and what they spend
+    {
+        double spends = 0;
+        const double shakes = share(16, [&](int i) { Person p = someone(i); std::vector<Vec3> a(p.rig().parts.size()), b = a; double sum = 0; for (int t = 0; t < 300; ++t) { p.order(t > 30 ? go : 0, 0), p.step(); for (size_t k = 0; k < a.size(); ++k) { const Vec3 s = p.rig().parts[k].spin; if (t > 90) sum += length(s - a[k] * 2 + b[k]) / static_cast<double>(a.size()) / 209; b[k] = a[k], a[k] = s; } } return sum; });
+        for (int i = 0; i < 8; ++i) { Person p = someone(i); for (int t = 0; t < 300; ++t) { p.order(t > 30 ? go : 0, 0), p.step(); if (t > 90) spends += p.rig().spent * 60 / (p.rig().mass() * p.rig().gravity * p.tall()) / 209 / 8; } }
+        std::printf("RESULT at %.1f: shakes %.2f, spends %.2f\n", go, shakes, spends);
+    }
     std::printf("RESULT soft %.2f shoved %.3f turns %.3f up %.3f pace %.2f all %.3f\n", Person::SOFT, shoved, turns, up, far, (shoved + turns + up) / 3);
 }

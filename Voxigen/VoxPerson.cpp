@@ -168,6 +168,7 @@ namespace voxigen
         m_wide = (joint(RightThigh).z - joint(LeftThigh).z) / 2;
         place(0, 0, 0);
         m_rig.feelSelf(SOFT);
+        m_rig.calm = PERSON_CALM;
     }
 
     void Person::stand(double way)

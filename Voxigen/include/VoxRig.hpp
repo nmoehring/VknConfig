@@ -102,6 +102,7 @@ namespace voxigen
             double strong{0}, stiff{0}, damp{26};
             Quat aim{};
             double drag{0}; ///< Turning force against each radian a second, so that light parts don't flap
+            double slow{1}; ///< How much more it takes than drag says
             double hold{0};   ///< The pull it can take before it breaks, or 0 for any
             double snaps{0};  ///< And how far it can be bent from its aim, in radians
             double pulled{0}; ///< The pull on it, as an average over a frame
@@ -115,6 +116,9 @@ namespace voxigen
             double pressed{0}; ///< And over the frame before
             Vec3 hold;         ///< The place on the ground it holds on to
             bool holds{false};
+            double skin{1};     ///< How well this holds, next to a sole
+            bool slides{false}; ///< It is not held now, but rubs
+            double rubbed{0};   ///< What that took in the last frame: how hard it was held back, times how far it went
         };
         /// A part's flesh, for touching others: everything within wide of the line from one end to the
         /// other. Ends are from the corner of its tree.
@@ -161,6 +165,11 @@ namespace voxigen
         std::function<bool(Vec3)> solid;
         bool walled{false};
         double gravity{70};
+        double rubs{1};   ///< How much of the grip is left once something slides. Below 1, nothing is held either beyond what it is pressed down with right now.
+        /// What is lifted out of something isn't thrown by that, and joints are put together again after it. Without it everything that rests shakes.
+        bool calm{false};
+        double spent{0};  ///< What the muscles spent in the last frame: on turning something, some on slowing it down, and on only holding it as well
+        static constexpr double HOLDS = 1, SLOWS = 0.3; ///< Holding costs as much as turning that hard at so many radians a second. Slowing down is cheaper than speeding up.
         double grip{0.9}; ///< How well feet hold on to the ground, next to how hard they are pressed on it
         std::function<double(double x, double z)> slick; ///< How well the ground holds there, next to elsewhere, if that differs
         Vec3 drift;       ///< Pulls on all of it sideways, as when the ground tips
@@ -199,6 +208,10 @@ namespace voxigen
         void meetWalls(double dt);
         /// rubs: how much they rub. Below 0 the way out is slower the less deep it is, for those who lie against each other for long.
         static double shove(Rig *a, int i, Rig *b, int j, Vec3 p, Vec3 q, Vec3 moved, Vec3 n, double deep, double dt, double rubs = 0.35);
+        struct Met { int i, j; Vec3 at, on, way; double held, goes; }; // Part i, that was pushed that way out of part j, or of something else if that is below 0, which itself goes there that fast
+        std::vector<Met> m_met;
+        void quiet(double dt);
+        void join(double dt);
         std::vector<Pair> m_self;
         std::vector<std::pair<int, Vec3>> m_near; // Points that may touch a wall in this frame
         static bool press(Rig *a, const Flesh &f, Vec3 p, Rig *b, const Flesh *g, Vec3 q, Vec3 moved, double wide, double dt);

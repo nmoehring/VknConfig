@@ -477,13 +477,13 @@ namespace voxigen
                         if (k + 1 < w.size() && std::isdigit(static_cast<unsigned char>(w[k + 1][0]))) p.much = static_cast<int>(std::lround(number(++k)));
                         continue;
                     }
-                    int *to = w[k] == "gravity" ? &p.gravity : w[k] == "to" ? &p.most : w[k] == "shoves" ? &p.shoves : w[k] == "yield" ? &p.yield : w[k] == "urge" ? &p.urge : w[k] == "match" ? &p.match : w[k] == "grip" ? &p.grip : w[k] == "sway" ? &p.sway : w[k] == "dizzy" ? &p.dizzy : w[k] == "wind" ? &p.wind : w[k] == "carry" ? &p.carry : w[k] == "pack" ? &p.pack : nullptr;
+                    int *to = w[k] == "gravity" ? &p.gravity : w[k] == "to" ? &p.most : w[k] == "shoves" ? &p.shoves : w[k] == "yield" ? &p.yield : w[k] == "urge" ? &p.urge : w[k] == "match" ? &p.match : w[k] == "grip" ? &p.grip : w[k] == "sway" ? &p.sway : w[k] == "dizzy" ? &p.dizzy : w[k] == "wind" ? &p.wind : w[k] == "carry" ? &p.carry : w[k] == "pack" ? &p.pack : w[k] == "energy" ? &p.energy : w[k] == "pain" ? &p.pain : nullptr;
                     if (!to) fail("Practice is on flat, hills, steps, rubble or slope, or several, and then how much, like practice hills rubble 40 gravity 60 to 150 shoves 100 yield 30 urge 20.");
                     if (++k >= w.size()) fail("Say how much " + w[k - 1] + ", in percent.");
                     *to = static_cast<int>(std::lround(number(k)));
                 }
                 p.also &= ~(1u << p.ground);
-                p.much = std::clamp(p.much, 0, 100), p.gravity = std::clamp(p.gravity, 5, 300), p.shoves = std::clamp(p.shoves, 0, 300), p.yield = std::clamp(p.yield, 0, 100), p.urge = std::clamp(p.urge, 0, 100), p.match = std::clamp(p.match, 0, 100), p.grip = std::clamp(p.grip, 5, 200), p.sway = std::clamp(p.sway, 0, 100), p.dizzy = std::clamp(p.dizzy, 0, 100), p.wind = std::clamp(p.wind, 0, 100), p.carry = std::clamp(p.carry, 0, 60), p.pack = std::clamp(p.pack, 0, 80);
+                p.much = std::clamp(p.much, 0, 100), p.gravity = std::clamp(p.gravity, 5, 300), p.shoves = std::clamp(p.shoves, 0, 300), p.yield = std::clamp(p.yield, 0, 100), p.urge = std::clamp(p.urge, 0, 100), p.match = std::clamp(p.match, 0, 100), p.grip = std::clamp(p.grip, 5, 200), p.sway = std::clamp(p.sway, 0, 100), p.dizzy = std::clamp(p.dizzy, 0, 100), p.wind = std::clamp(p.wind, 0, 100), p.carry = std::clamp(p.carry, 0, 60), p.pack = std::clamp(p.pack, 0, 80), p.energy = std::clamp(p.energy, 100, 400), p.pain = std::clamp(p.pain, 5, 100);
                 p.most = p.most > p.gravity ? std::min(p.most, 300) : 0;
             }
             else if (w[0] == "learned") { if (w.size() != 2 || w[1].size() < 100 || w[1].size() > 4000) fail("What was learned is one long word, and some of it is missing."); m.learned = w[1]; }
@@ -579,6 +579,8 @@ namespace voxigen
             if (practice.wind) out += " wind " + std::to_string(practice.wind);
             if (practice.carry) out += " carry " + std::to_string(practice.carry);
             if (practice.pack) out += " pack " + std::to_string(practice.pack);
+            if (practice.energy != 140) out += " energy " + std::to_string(practice.energy);
+            if (practice.pain != 50) out += " pain " + std::to_string(practice.pain);
             if (practice.dizzy) out += " dizzy " + std::to_string(practice.dizzy);
             out += "\n";
         }

@@ -34,6 +34,7 @@ Result live(const BalanceNetwork &network, uint32_t seed, double hard, bool refl
     std::array<Vec3, 2> soles{};
     std::array<bool, 2> carried{};
     double told_ = 0, turned_ = 0;
+    std::vector<Vec3> spins, spun;
     const double ease = random() % 3 ? between(0.008, 0.03) : 1;
     int next = 20 + random() % 40, shove = 80 + random() % 100;
     const auto near = [](double off, double wide) { return std::exp(-off * off / (wide * wide)); };
@@ -79,6 +80,13 @@ Result live(const BalanceNetwork &network, uint32_t seed, double hard, bool refl
         const double told = Person::PACE * told_, kept = told > 0 ? std::clamp(along / told, -0.5, 1.0) : near(along, 4);
         out.reward += 0.6 + 1.0 * near(along - told, 6) + 2.2 * kept + 0.4 * near(across, 4) + 0.7 * near(turning - 1.6 * turned_, 0.7) + 0.6 * near(1 - p.upright(), 0.06)
             + 0.6 * near(p.height() / p.tall() - 0.98, 0.07) - 0.3 * p.effort();
+        // What it spends beyond what that takes, and every jerk
+        const Rig &rig = p.rig();
+        out.reward -= 0.2 * std::clamp(rig.spent / Person::FRAME / (rig.mass() * rig.gravity * p.tall()) - 0.6 - 2.2 * std::max(std::abs(told_), std::abs(turned_)), 0.0, 4.0);
+        double jerks = 0;
+        spins.resize(rig.parts.size()), spun.resize(rig.parts.size());
+        for (size_t k = 0; k < rig.parts.size(); ++k) jerks += length(rig.parts[k].spin - spins[k] * 2 + spun[k]), spun[k] = spins[k], spins[k] = rig.parts[k].spin;
+        out.reward -= 0.12 * std::min(6.0, jerks / static_cast<double>(rig.parts.size()));
         // Feet that carry stay where they are, and feet that don't are lifted clear
         for (int l = 0; l < 2; ++l)
         {

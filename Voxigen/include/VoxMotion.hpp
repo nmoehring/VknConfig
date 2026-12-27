@@ -96,6 +96,8 @@ namespace voxigen
             int carry{0};  ///< The most it holds in one hand, or both, in percent of its own weight
             int pack{0};   ///< The most it has on its back, in percent of its own weight
             int dizzy{0};  ///< How wrong its sense of up is, and never the same way for long
+            int energy{140}; ///< What it gets to spend, in percent of what the motion itself takes. It comes little by little, and some can be saved. 400 is as much as it likes.
+            int pain{50};    ///< How much it bears before it gives up. 100 is anything.
             bool operator==(const Practice &) const = default;
         } practice;
         static const std::vector<std::string> &grounds();

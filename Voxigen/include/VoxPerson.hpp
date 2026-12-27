@@ -65,6 +65,9 @@ namespace voxigen
         #ifndef PERSON_SOFT // For trying others
 #define PERSON_SOFT 0.35
 #endif
+#ifndef PERSON_CALM // Whether contacts only stop things. What they learned has to have been learned with that.
+#define PERSON_CALM 0
+#endif
         static constexpr double SOFT = PERSON_SOFT; ///< How far flesh gives way where it lies on other flesh. Theirs is a third of one.
         static constexpr int LEG = 4;      ///< From a part of the left leg to the same of the right
         static constexpr int CORNERS = 6;  ///< Of each foot: heel, ball and tip, on either side

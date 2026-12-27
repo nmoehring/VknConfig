@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")"
 case $1 in person) OWN=VoxPersonNetwork.hpp;; rise) OWN=VoxRisePlan.hpp;; landing) OWN=VoxLandingNetwork.hpp;; *) echo "unknown: $1"; exit 1;; esac
 ALL="../VoxPerson.cpp ../VoxRig.cpp ../VoxShell.cpp ../VoxDag.cpp"
-FLAGS="-std=c++20 -Ofast -march=native -I../include -DPERSON_SOFT=$3 -pthread"
+FLAGS="-std=c++20 -Ofast -march=native -I../include -DPERSON_SOFT=$3 -DPERSON_CALM=${CALM:-1} -pthread"
 g++ $FLAGS exam_person.cpp $ALL -o /tmp/exam
 echo "before: $(/tmp/exam)"
 g++ $FLAGS train_$1.cpp $ALL -o /tmp/train
