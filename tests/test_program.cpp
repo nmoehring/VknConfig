@@ -252,3 +252,28 @@ TEST(Ruin, ABallGoesThroughAWall)
     EXPECT_NE(place.get(61, 10, 30), 0u); // The wall stands
     EXPECT_TRUE(ruin.pieces().empty());
 }
+
+TEST(Ruin, WhatLandsHardGoesToPieces)
+{
+    // A block of glass and one of iron, each on a thin post, high up
+    for (const std::string what : {"glass", "iron"})
+    {
+        Recipe place{"name Tower\nworld 128\norigin 0 4 0\nbox 0:128 -4:0 0:128 matcha\nbox 62:66 0:50 62:66 timber\nbox 54:74 50:66 54:74 " + what + "\nwalk 10 64\n", 1};
+        ASSERT_TRUE(place.good()) << place.error();
+        place.grow(place.steps());
+        Ruin ruin{place, 0};
+        ruin.hit({64, 46, 64}, 5, {});
+        size_t most = 0, whole = 0;
+        for (int i = 0; i < 1800 && ruin.busy(); ++i)
+        {
+            ruin.step();
+            size_t many = 0;
+            for (const auto &p : ruin.pieces()) many += p->voxels > 150, whole = std::max(whole, p->voxels);
+            most = std::max(most, many);
+        }
+        EXPECT_GT(whole, 1500u);
+        if (what == "glass") EXPECT_GE(most, 6u);
+        else EXPECT_LE(most, 3u);
+        EXPECT_FALSE(ruin.busy());
+    }
+}

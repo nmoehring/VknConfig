@@ -26,7 +26,7 @@ namespace voxigen
     class Ruin
     {
     public:
-        static constexpr size_t MOST = 40; ///< Pieces that move at once. The smallest vanish if there are more.
+        static constexpr size_t MOST = 56; ///< Pieces that move at once. The smallest vanish if there are more.
         /// lift is how high the place is over 0. Lengths are those of the world, of which the place's voxels may be a half.
         Ruin(Recipe &place, double lift);
 
@@ -37,7 +37,8 @@ namespace voxigen
             VoxDag tree{1};
             size_t voxels{0};
             bool ball{false};
-            double still{0}, age{0}, tired{0};
+            double still{0}, age{0};
+            double tough{34}; ///< What it is made of, as strongOf has it
         };
         /// Throws an iron ball
         void ball(Vec3 from, Vec3 speed);
@@ -88,9 +89,11 @@ namespace voxigen
         std::unordered_set<uint64_t> m_cracks;
         std::unordered_map<uint64_t, double> m_used; // What each has held from the start
         std::vector<uint32_t> m_todo;                // Where something is different, and has to be looked at
+        std::vector<uint32_t> m_torn;                // The same, from what was torn along by what fell
         std::vector<std::unique_ptr<Piece>> m_pieces;
         std::array<int, 4> m_where{1 << 30, 1 << 30, -1, -1};
         int m_wait{0}, m_ids{0}, m_rounds{0};
+        double m_since{0}; ///< Since the last hit. What is left some time after it has settled, and gets firmer and firmer.
         double m_firm{1}; ///< Large houses are built of firmer stuff: nine tenths of it hold less than four tenths of what they could
 
         const Cell &cell(uint32_t which);
@@ -112,9 +115,15 @@ namespace voxigen
         void remember(const Graph &g); ///< Only the first time counts, or what is damaged would get used to it
         void look();
         void crack();
-        void fall(const std::vector<std::pair<uint32_t, uint8_t>> &blocks, Vec3 speed);
+        /// Divides what falls into pieces. gone is all that falls now, and torn are the voxels of others that were taken along.
+        void fall(const std::vector<std::pair<uint32_t, uint8_t>> &blocks, const std::unordered_set<uint64_t> &gone, std::unordered_set<uint32_t> &torn, std::vector<std::vector<std::array<int, 4>>> &out);
+        /// A piece in that place of the grid, as it lies there, or nothing if there is hardly any of it
+        Piece *make(const std::vector<std::array<int, 4>> &voxels, std::array<int, 3> &from);
+        /// It hit something that hard, and goes to pieces. push is how its speed changed.
+        void shatter(size_t which, Vec3 push);
         void loose(const std::vector<std::array<int, 4>> &voxels, Vec3 speed, double spread);
         void rest(Piece &p);
+        void few();
         bool solid(Vec3 at) const;
     };
 }
