@@ -122,7 +122,7 @@ Air with nothing around it stays air, so start from something: a line of wood on
                               trough that is dry. They have to find out which is which. With spots, people decide
                               for themselves where to go.
     grill 23 15 65            a hot plate with patties on it, on top of what is at x y z
-    model cat 60 0 40 turn 1  a model of yours from the shelf, its middle at x z and its foot at y, a quarter turn
+    model cat 60 0 40 turn 1  a model of yours from the library, its middle at x z and its foot at y, a quarter turn
                               round. Its name is written with a to z, 0 to 9 and _ only. A model isn't part of
                               the text: where there is none of that name, its place stays empty.
     gravity 40                how strong gravity is, 5 to 300 percent of what it is otherwise
@@ -235,11 +235,14 @@ A motion is a text of its own, not a part of a place. It doesn't say which model
         pace 12               how far its speed may be from the motion's, in percent, before that counts against it. Four times as far, for
                               longer than a moment, ends a try. 100 is any speed.
         fidget 40             how much it moves about while it stands, as joints and legs get stiff. 0 is not at all.
+        hold 60               there is a wall within reach: always at first, and later in so many of a hundred tries. It puts a hand on
+                              it when it can't stand well. Without this there is none.
+        limp 50               how weak one of its legs gets, in percent, another one every time
     in ice                    it practises in that world instead, on its ground and with its wind, sway, grip and gravity
     free                      nobody shows it how: it finds its own way to go. Bones aren't needed then.
-    learned ^<CX^DebT...      what a body learned by practising it, one letter for each number of its network. Leave
+    learned ^<CX^DebT...      what a body learned by practising it: its nerves, one letter for each number. Leave
                               it out, and the motion is only shown. With it, whoever follows it has weight and can fall.
-    skill sidestep 6 links 3 9 ...  a network on top of that: its name, how many neurons it has, which of those below it listens to, and its letters
+    skill sidestep 6 links 3 9 ...  more nerves on top of that: its name, how many neurons it has, which of those below it listens to, and its letters
     move side 0 4 90          the hips: ahead or side, in percent of their height. And move up, for what flies: how far
                               its lowest part is off the ground then.
     keys thigh.l %&Q...       instead of all the waves: a recording, as it was. For each bone, the moments that matter and how it is
