@@ -13,7 +13,7 @@ int main(int many, char **args)
     int count = 0;
     for (const char *name : {"breathe", "wave", "dance", "walk", "sidestep", "turn", "run", "trot", "jump"})
     {
-        double up = 0, well = 0, shakes = 0, spends = 0, one;
+        double up = 0, well = 0, shakes = 0, spends = 0, paces = 0, one;
         int frames = 0;
         for (int who = 0; who < 4; ++who)
         {
@@ -27,10 +27,10 @@ int main(int many, char **args)
             {
                 f.steer(f.turns() * t * Follower::FRAME + f.base()), f.step(knows);
                 for (size_t k = 0; k < a.size(); ++k) { const Vec3 s = f.rig().parts[k].spin; if (t > 20) shakes += length(s - a[k] * 2 + b[k]) / static_cast<double>(a.size()); b[k] = a[k], a[k] = s; }
-                if (t > 20) spends += f.spends() / f.needs(), ++frames;
+                if (t > 20) spends += f.spends() / f.needs(), paces += f.pace(), ++frames;
             }
         }
-        std::printf("RESULT %s: up %.2f, well %.3f, shakes %.2f, spends %.2f\n", name, up, well, shakes / std::max(1, frames), spends / std::max(1, frames));
+        std::printf("RESULT %s: up %.2f, well %.3f, shakes %.2f, spends %.2f, pace %.2f\n", name, up, well, shakes / std::max(1, frames), spends / std::max(1, frames), paces / std::max(1, frames));
         all += well, ++count;
     }
     std::printf("RESULT all %.3f\n", all / count);

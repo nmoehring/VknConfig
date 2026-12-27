@@ -598,7 +598,7 @@ namespace voxigen
 
     void Follower::place(double x, double z, double way, double when, bool moving)
     {
-        m_way = way, m_time = when * m_seconds, m_fallen = false, m_effort = 0, m_run = {}, m_veer = m_heeds = m_beat = m_held = 0, m_clock = m_unsteady = 0, m_wrong = m_wasLow = 0, m_catches = false, m_rig.drift = m_blows = {}, m_energy = 1, m_pain = m_spends = 0, m_aches = {}, m_fixes.clear();
+        m_way = way, m_time = when * m_seconds, m_fallen = false, m_effort = 0, m_run = {}, m_veer = m_heeds = m_beat = m_held = 0, m_clock = m_unsteady = 0, m_wrong = m_wasLow = 0, m_catches = false, m_rig.drift = m_blows = {}, m_energy = 1, m_pain = m_spends = 0, m_aches = {}, m_fixes.clear(), m_paces = 1, m_late = 0, m_itches.clear(), m_leans = m_leansTo = m_tired = 0;
         const Moment &now = this->moment(m_time), &next = this->moment(m_time + 2 * FRAME);
         const bool moves = moving && (m_loops || m_time + 2 * FRAME <= m_seconds);
         m_way = m_base = way - this->yawAt(m_time); // It faces that way now, wherever in the motion this is
@@ -666,6 +666,7 @@ namespace voxigen
         return out;
     }
 
+    static constexpr double LEANS = 0.6; // How far the weight goes to one side at ease
     static constexpr double TOES = 1.4, GRIPS = 1, EASY = 0.3; // Feet go astray 40% less with them
     void Follower::step(const Knowledge &knows)
     {
@@ -792,7 +793,7 @@ namespace voxigen
             const bool finds = (m_free && (this->fast() > 0 || std::abs(m_turn) > 0.1)) || runs;
             const double own = runs ? m_beat : phase, beat = finds && (leg.side > 0) != (leg.front > 0) ? own + PI : own, bold = m_free ? 1.8 : 1;
             const bool down = finds ? std::sin(beat) < 0.35 : want.down[l] != 0, downSoon = finds ? std::sin(beat + 0.12 / m_seconds * 2 * PI) < 0.35 : soon.down[l] != 0;
-            const Vec3 off = feet[l] - want.feet[l], offOthers = (others - othersWant) * (1 / n);
+            const Vec3 off = feet[l] - want.feet[l] + Vec3{0, 0, m_leans * LEANS}, offOthers = (others - othersWant) * (1 / n);
             const std::array<double, FollowNetwork::SENSES> feels{up.x * 3, up.z * s * 3, hipsUp.x * 3, hipsUp.z * s * 3, spin.x * s / 3, spin.y * s / 3, spin.z / 3, fast / 10, aside * s / 8,
                                                              off.x / 4, off.z * s / 4, offOthers.x / 4, offOthers.z * s / 4, leg.press * 2 - 0.5, othersPress * 2 - 0.5,
                                                              down ? 1.0 : 0.0, downSoon ? 1.0 : 0.0, othersDown / n, std::sin(beat), std::cos(beat), std::sin(2 * beat), heading * 2 * s, tall / 3,
@@ -832,6 +833,7 @@ namespace voxigen
                 hip = blend(rel, back(over) * wanted(leg.thigh), std::clamp(habit(2), 0.0, 1.0));
                 swing += habit(0) * catchX / legLong, out += habit(1) * s * catchZ / legLong, turn += 0.5 * habit(9) * heading;
             }
+            out -= s * m_leans * LEANS / legLong;
             swing = std::clamp(swing, -0.9, 0.9), out = std::clamp(out, -0.6, 0.6);
             const Quat bend = facing * about(Y, -turn) * about(X, -s * out) * about(Z, swing) * home;
             aim(leg.thigh, low > 0 ? blend(back(over) * bend * over * hip, about(X, -s * 0.35 * fix[1]) * about(Z, 0.45 * fix[0]) * rel, low) : back(over) * bend * over * hip);
@@ -899,6 +901,7 @@ namespace voxigen
             else if (m_wasLow > 0) j.stiff = m_stiff[p];
         }
         m_wasLow = low;
+        this->fidget(low < 0.05 && pace_ < 1 && !runs && std::abs(m_turn) < 0.1 && std::all_of(want.down.begin(), want.down.end(), [](auto d) { return d != 0; }));
         this->soften(aims);
         this->resist(aims);
         Rig::step({&m_rig}, {static_cast<char>(m_fallen || m_hasLow)}, m_posts, FRAME, 10); // Whoever may be on the floor can touch it with everything
@@ -1034,6 +1037,16 @@ namespace voxigen
         for (const auto *corners : {&m_rig.feet, &m_rig.rest})
             for (const Rig::Corner &c : *corners)
                 rubbed += c.rubbed * (c.skin < 1 ? 1 : 0.08), lands += c.skin < 1 ? c.press : 0; // Soles feel less
+        // How fast it is, on the whole, next to how fast it should be. Steps come as often as the motion has them, so whoever is slow takes small ones.
+        const Moment &now = this->moment(m_time);
+        const double pace = std::hypot(now.goes.x, now.goes.z);
+        if (pace > 3 && m_heeds <= 0 && !this->ended())
+        {
+            const Vec3 v = turned(back(about(Y, -(m_way + this->yawAt(m_time) + m_veer))), m_rig.speed());
+            m_paces += ((v.x * now.goes.x + v.z * now.goes.z) / (pace * pace) - m_paces) * 0.025;
+        }
+        else m_paces += (1 - m_paces) * 0.025;
+        m_late = m_practice.pace < 100 && std::abs(m_paces - 1) > m_practice.pace * 0.04 * m_spare ? m_late + FRAME : 0;
         // The motion's own way is not held against it: whoever wants a split gets one
         m_aches = {std::max(0.0, this->hurts() - std::min(1.0, this->moment(m_time).bends) - 0.05), rubbed / FRAME / (weight * TALL), std::max(0.0, lands / weight - 1.2)};
         if (m_practice.pain < 100)
@@ -1056,6 +1069,45 @@ namespace voxigen
             m_fixes[p] = fresh ? fix : blend(m_fixes[p], fix, SOON), j.aim = straight(m_fixes[p] * shown);
             m_firm[p] = fresh ? j.stiff : m_firm[p] + (j.stiff - m_firm[p]) * SOON, j.stiff = m_firm[p];
         }
+    }
+    static constexpr double PACES = 0.15; // How far beyond that is only half as good, more or less
+    double Follower::strays() const { return m_practice.pace >= 100 ? 0 : std::max(0.0, std::abs(m_paces - 1) - m_practice.pace / 100.0); }
+    // Nobody stands like a statue. A joint that isn't used gets stiff, and then it wants to be somewhere else. So does the weight, on the leg that has carried it for long.
+    // To keep the balance meanwhile is up to the network.
+    void Follower::fidget(bool stands)
+    {
+        const double much = m_practice.fidget / 40.0;
+        if (much <= 0 || m_legs.size() != 2) return;
+        const auto any = [&] { m_itch = m_itch * 1664525u + 1013904223u; return static_cast<double>(m_itch >> 8 & 0xffff) / 65535; };
+        if (m_itches.empty())
+        {
+            m_itch = static_cast<uint32_t>(std::abs(m_rig.parts[0].at.x * 977 + m_rig.parts[0].at.z * 353 + m_time * 7919)) * 2 + 1;
+            m_itches.resize(m_rig.parts.size());
+            for (Itch &i : m_itches) i.stiff = any();
+            m_tired = any();
+        }
+        const auto go = [&](double &at, double to, double fast) { at += (to - at) * fast * FRAME; };
+        for (size_t p = 1; p < m_itches.size(); ++p)
+        {
+            const Range &r = m_ranges[p];
+            if (!r.known || std::any_of(m_legs.begin(), m_legs.end(), [&](const Leg &l) { return static_cast<int>(p) == l.thigh || static_cast<int>(p) == l.shin || static_cast<int>(p) == l.foot || static_cast<int>(p) == l.toes; })) continue;
+            Itch &i = m_itches[p];
+            const double moves = length(m_rig.parts[p].spin - m_rig.parts[static_cast<size_t>(m_rig.joints[p].above)].spin);
+            i.stiff = std::max(0.0, i.stiff + FRAME * (much / 6 - 0.15 * std::min(2.0, moves)));
+            if (!stands) i.to = {};
+            else if (i.stiff > 1) // Somewhere else within what is comfortable, and often back to where it was
+            {
+                const auto some = [&](size_t a) { return (any() - 0.5) * 0.3 * std::min(0.9, r.easy[2 * a + 1] - r.easy[2 * a]) * std::min(1.5, much); };
+                i.stiff = 0, i.to = any() < 0.3 ? Vec3{} : Vec3{some(1), some(2), some(0)};
+            }
+            go(i.at.x, i.to.x, 2.2), go(i.at.y, i.to.y, 2.2), go(i.at.z, i.to.z, 2.2);
+            const double far = length(i.at);
+            if (far > 1e-4) m_rig.joints[p].aim = straight(m_rig.joints[p].aim * m_facing * about(i.at * (1 / far), far) * back(m_facing));
+        }
+        m_tired += FRAME * much * std::abs(m_legs[0].press - m_legs[1].press + 0.4) / 5;
+        if (!stands) m_leansTo = 0;
+        else if (m_tired > 1) m_tired = 0, m_leansTo = m_leansTo == 0 ? (any() < 0.5 ? -1 : 1) * (0.5 + 0.5 * any()) : any() < 0.4 ? 0 : -m_leansTo;
+        go(m_leans, m_leansTo * std::min(1.5, much), 0.7);
     }
     // Past what is comfortable a joint gets stiff, and gives way less the further it goes. That is how the body is made, and not something it learns.
     void Follower::resist(const Moment &aims)
@@ -1125,8 +1177,8 @@ namespace voxigen
         // it should look like the motion besides is up to whoever teaches it.
         const double match = m_practice.match / 50.0, share = keeps * std::min(1.0, match), extra = keeps * std::max(0.0, match - 1), rest = 1 - share;
         const double does = 0.32 * near(off, 22) + 0.12 * feet, stays = 0.3 * near(tall, 3) + 0.14 * near(off, 60);
-        const double gets = 0.2 * near(speed.x - goes, wideness) + 0.05 * near(speed.z - sides, std::max(5.0, 0.35 * std::abs(sides)));
-        return 0.14 + (does * (share + 0.5 * extra) + (0.6 * stays + 0.4 * gets / 0.25 * 0.44) * rest) * (1 - turning) + 0.44 * turning * faces + gets + 0.08 * faces + 0.14 * near(tall, 1.3) - 0.05 * m_effort - 0.12 * std::min(1.0, m_aches[0] * 1.5) - (m_practice.pain < 100 ? 0.08 * m_pain : 0) - (m_practice.energy < 400 ? 0.1 * std::clamp(m_spends / this->needs() * 100 / m_practice.energy - 0.8, 0.0, 1.0) : 0);
+        const double gets = (m_hasLow ? 0.2 * near(speed.x - goes, wideness) : 0.03 * near(speed.x - goes, wideness) + 0.22 * near(this->strays(), PACES)) + 0.05 * near(speed.z - sides, std::max(5.0, 0.35 * std::abs(sides)));
+        return 0.14 + (does * (share + 0.5 * extra) + (0.6 * stays + 0.4 * gets / 0.3 * 0.44) * rest) * (1 - turning) + 0.44 * turning * faces + gets + 0.08 * faces + 0.09 * near(tall, 1.3) - 0.05 * m_effort - 0.12 * std::min(1.0, m_aches[0] * 1.5) - (m_practice.pain < 100 ? 0.08 * m_pain : 0) - (m_practice.energy < 400 ? 0.1 * std::clamp(m_spends / this->needs() * 100 / m_practice.energy - 0.8, 0.0, 1.0) : 0);
     }
 
     // --- learning

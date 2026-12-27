@@ -232,6 +232,9 @@ A motion is a text of its own, not a part of a place. It doesn't say which model
         energy 140            what it gets to spend, in percent of what the motion takes. Moving, lifting and holding a limb out
                               all cost some, and so does rubbing. A try ends when none is left. 400 is as much as it likes.
         pain 50               how much it bears, from joints bent too far, chafing and hard landings, before it gives up. 100 is anything.
+        pace 12               how far its speed may be from the motion's, in percent, before that counts against it. Four times as far, for
+                              longer than a moment, ends a try. 100 is any speed.
+        fidget 40             how much it moves about while it stands, as joints and legs get stiff. 0 is not at all.
     in ice                    it practises in that world instead, on its ground and with its wind, sway, grip and gravity
     free                      nobody shows it how: it finds its own way to go. Bones aren't needed then.
     learned ^<CX^DebT...      what a body learned by practising it, one letter for each number of its network. Leave

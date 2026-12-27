@@ -1,33 +1,47 @@
 {
-  "about": "The first lessons of every body, with contacts that only stop things, energy and pain",
+  "about": "The first lessons, with toes, fidgeting and a pace to keep",
   "tasks": [
     {
-      "name": "follow-a",
+      "name": "follow-e",
       "what": "follow",
       "soft": 0.1,
-      "seed": 3,
-      "minutes": 60
+      "seed": 21,
+      "minutes": 70
     },
     {
-      "name": "follow-b",
+      "name": "follow-f",
       "what": "follow",
       "soft": 0.1,
-      "seed": 4,
-      "minutes": 60
+      "seed": 22,
+      "minutes": 70
     },
     {
-      "name": "follow-c",
+      "name": "follow-g",
       "what": "follow",
       "soft": 0.1,
-      "seed": 5,
-      "minutes": 60
+      "seed": 23,
+      "minutes": 70
     },
     {
-      "name": "follow-d",
+      "name": "follow-h",
       "what": "follow",
       "soft": 0.1,
-      "seed": 6,
-      "minutes": 60
+      "seed": 24,
+      "minutes": 70
+    },
+    {
+      "name": "follow-i",
+      "what": "follow",
+      "soft": 0.1,
+      "seed": 25,
+      "minutes": 70
+    },
+    {
+      "name": "follow-j",
+      "what": "follow",
+      "soft": 0.1,
+      "seed": 26,
+      "minutes": 70
     }
   ]
 }

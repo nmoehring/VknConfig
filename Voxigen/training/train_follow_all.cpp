@@ -37,9 +37,9 @@ int main(int count, char **args)
     for (int who = 0; who < 4; ++who)
     {
         const Puppet p = Puppet::person(who);
-        add("walk", p, std::to_string(who));
+        add("walk", p, std::to_string(who)), add("breathe", p, std::to_string(who));
         if (who % 2) add("turn", p, std::to_string(who)); else add("sidestep", p, std::to_string(who));
-        if (who % 2) add("breathe", p, std::to_string(who)), add("run", p, std::to_string(who));
+        if (who % 2) add("run", p, std::to_string(who));
         else add("dance", p, std::to_string(who)), add("wave", p, std::to_string(who));
     }
     add("trot", dog(0), "dog"), add("trot", dog(1), "horse");

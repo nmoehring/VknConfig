@@ -98,6 +98,8 @@ namespace voxigen
             int dizzy{0};  ///< How wrong its sense of up is, and never the same way for long
             int energy{140}; ///< What it gets to spend, in percent of what the motion itself takes. It comes little by little, and some can be saved. 400 is as much as it likes.
             int pain{50};    ///< How much it bears before it gives up. 100 is anything.
+            int pace{12};    ///< How far its speed may be from the motion's, in percent of that, before it counts against it. Four times that for long ends a try. 100 is any speed.
+            int fidget{40};  ///< How much it moves about while it only stands, as joints get stiff that aren't used. 0 is not at all.
             bool operator==(const Practice &) const = default;
         } practice;
         static const std::vector<std::string> &grounds();

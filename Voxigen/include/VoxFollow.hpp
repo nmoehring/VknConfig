@@ -145,7 +145,8 @@ namespace voxigen
         double energy() const { return m_energy; } ///< What is left of what it can save, from 0 to 1
         double pain() const { return m_pain; }     ///< From 0 to 1, where it gives up
         std::array<double, 3> aches() const { return m_aches; } ///< What makes it more at the moment: joints, rubbing, and landing hard
-        bool givesUp() const { return m_energy <= 0 || m_pain >= 1; } ///< Only whoever practises does
+        bool givesUp() const { return m_energy <= 0 || m_pain >= 1 || m_late > 1.5; } ///< Only whoever practises does
+        double pace() const { return m_paces; } ///< How fast it gets where it should go, over about a second, next to how fast it should
         void spare(double much) { m_spare = much; } ///< Gets that much more of both than it is given, while it still learns to stand
         double heeds() const { return m_heeds; } ///< How much it goes along with a push now, from 0 to 1
         /// As the puppet's own pieces would be, in the middle of their box, so that it can be drawn there
@@ -180,6 +181,14 @@ namespace voxigen
         const Moment &moment(double t) const;
         double m_takes{0}, m_spends{0}, m_energy{1}, m_pain{0}, m_spare{1};
         std::array<double, 3> m_aches{};
+        double m_paces{1}, m_late{0};
+        // Fidgeting: how stiff each joint is by now, where it would rather be, and where it is on the way there. Then the same for the weight, from side to side.
+        struct Itch { double stiff{0}; Vec3 to, at; };
+        std::vector<Itch> m_itches;
+        uint32_t m_itch{1};
+        double m_leans{0}, m_leansTo{0}, m_tired{0};
+        void fidget(bool stands);
+        double strays() const; ///< From 0, as fast as it should be, more or less, up
         void measure(const std::vector<std::vector<char>> &touches); // What the motion takes
         void feel();
         std::vector<Quat> m_fixes; // How far each joint's aim is from what the motion says, which only changes as fast as a muscle does
