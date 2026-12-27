@@ -63,7 +63,7 @@ namespace voxigen
             Looks
         };
         #ifndef PERSON_SOFT // For trying others
-#define PERSON_SOFT 0.5
+#define PERSON_SOFT 0.35
 #endif
         static constexpr double SOFT = PERSON_SOFT; ///< How far flesh gives way where it lies on other flesh. Theirs is a third of one.
         static constexpr int LEG = 4;      ///< From a part of the left leg to the same of the right

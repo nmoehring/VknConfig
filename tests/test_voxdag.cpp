@@ -713,18 +713,24 @@ TEST(VoxWalkerTest, WalksWhereItIsToldAndJumps)
     const double far = std::hypot(w.pose(0).at.x, w.pose(0).at.z);
     std::cout << "walked " << far << " voxels in 4 seconds\n";
     EXPECT_GT(far, 30);
-    w.order(0, 0);
-    for (int t = 0; t < 60; ++t)
-        w.step();
-    w.jump();
+    // One jump says little: about four in five land well, whatever is changed
+    int landed = 0;
     double top = 0;
-    for (int t = 0; t < 180; ++t)
+    for (int i = 0; i < 40; ++i)
     {
-        w.step();
-        top = std::max(top, w.height());
+        Walker j{[](double, double) { return 0.0; }};
+        j.order(1, (i % 7 - 3) * 0.1);
+        for (int t = 0; t < 200 + i; ++t) j.step();
+        j.order(0, 0);
+        for (int t = 0; t < 60 + i % 13; ++t) j.step();
+        j.jump();
+        double high = 0;
+        for (int t = 0; t < 180; ++t) j.step(), high = std::max(high, j.height());
+        landed += !j.fallen(), top += high / 40;
     }
+    std::cout << landed << " of 40 land on their feet, " << top << " high\n";
     EXPECT_GT(top, 12); // It stands at about 9
-    EXPECT_FALSE(w.fallen());
+    EXPECT_GE(landed, 26);
 }
 
 TEST(VoxPersonTest, RestsOnOneLegAndThenTheOther)

@@ -1,14 +1,12 @@
 {
-  "about": "Balance with firmer flesh, from three seeds each, and getting up with today's",
+  "about": "Flesh that gives way by one voxel: more balance, and getting up with that",
   "tasks": [
-    {"name": "balance-0.5-a", "what": "person", "soft": 0.5, "seed": 1, "minutes": 40},
-    {"name": "balance-0.5-b", "what": "person", "soft": 0.5, "seed": 2, "minutes": 40},
-    {"name": "balance-0.35-a", "what": "person", "soft": 0.35, "seed": 1, "minutes": 40},
-    {"name": "balance-0.35-b", "what": "person", "soft": 0.35, "seed": 2, "minutes": 40},
-    {"name": "balance-0.25-a", "what": "person", "soft": 0.25, "seed": 1, "minutes": 40},
-    {"name": "balance-0.25-b", "what": "person", "soft": 0.25, "seed": 2, "minutes": 40},
-    {"name": "rise-0.5-a", "what": "rise", "soft": 0.5, "seed": 1, "minutes": 15},
-    {"name": "rise-0.5-b", "what": "rise", "soft": 0.5, "seed": 2, "minutes": 15},
-    {"name": "landing-0.5-a", "what": "landing", "soft": 0.5, "seed": 1, "minutes": 20}
+    {"name": "balance-0.35-c", "what": "person", "soft": 0.35, "seed": 3, "minutes": 45},
+    {"name": "balance-0.35-d", "what": "person", "soft": 0.35, "seed": 4, "minutes": 45},
+    {"name": "balance-0.35-e", "what": "person", "soft": 0.35, "seed": 5, "minutes": 45},
+    {"name": "rise-0.35-a", "what": "rise", "soft": 0.35, "seed": 1, "minutes": 40},
+    {"name": "rise-0.35-b", "what": "rise", "soft": 0.35, "seed": 2, "minutes": 40},
+    {"name": "rise-0.35-c", "what": "rise", "soft": 0.35, "seed": 3, "minutes": 40},
+    {"name": "landing-0.35-a", "what": "landing", "soft": 0.35, "seed": 1, "minutes": 40}
   ]
 }
