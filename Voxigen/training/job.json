@@ -1,61 +1,61 @@
 {
-  "about": "How the people of the town walk: a real person's walk, on all four of them, from standing to standing.",
+  "about": "People whose joints stop where ours do: standing, landing and getting up, learned again.",
   "tasks": [
     {
-      "name": "folk-a",
-      "what": "folk",
-      "soft": 0.5,
-      "seed": 100,
-      "minutes": 70
+      "name": "joints-a",
+      "what": "joints",
+      "soft": 0.35,
+      "seed": 200,
+      "minutes": 76
     },
     {
-      "name": "folk-b",
-      "what": "folk",
-      "soft": 0.25,
-      "seed": 110,
-      "minutes": 70
+      "name": "joints-b",
+      "what": "joints",
+      "soft": 0.35,
+      "seed": 201,
+      "minutes": 76
     },
     {
-      "name": "folk-c",
-      "what": "folk",
-      "soft": 1,
-      "seed": 120,
-      "minutes": 70
+      "name": "joints-c",
+      "what": "joints",
+      "soft": 0.35,
+      "seed": 202,
+      "minutes": 76
     },
     {
-      "name": "folk-d",
-      "what": "folk",
-      "soft": 0.5,
-      "seed": 101,
-      "minutes": 70
+      "name": "joints-d",
+      "what": "joints",
+      "soft": 0.35,
+      "seed": 203,
+      "minutes": 76
     },
     {
-      "name": "folk-e",
-      "what": "folk",
-      "soft": 0.25,
-      "seed": 111,
-      "minutes": 70
+      "name": "joints-e",
+      "what": "joints",
+      "soft": 0.35,
+      "seed": 204,
+      "minutes": 76
     },
     {
-      "name": "folk-f",
-      "what": "folk",
-      "soft": 0.5,
-      "seed": 102,
-      "minutes": 70
+      "name": "joints-f",
+      "what": "joints",
+      "soft": 0.35,
+      "seed": 205,
+      "minutes": 76
     },
     {
-      "name": "folk-g",
-      "what": "folk",
-      "soft": 0.2,
-      "seed": 112,
-      "minutes": 70
+      "name": "joints-g",
+      "what": "joints",
+      "soft": 0.35,
+      "seed": 206,
+      "minutes": 76
     },
     {
-      "name": "folk-h",
-      "what": "folk",
-      "soft": 0.7,
-      "seed": 130,
-      "minutes": 70
+      "name": "joints-h",
+      "what": "joints",
+      "soft": 0.35,
+      "seed": 207,
+      "minutes": 76
     }
   ]
 }

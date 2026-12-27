@@ -34,7 +34,7 @@ namespace voxigen
     void Folk::on(double time)
     {
         Rig &to = m_body->body();
-        to.ground = m_rig.ground, to.solid = m_rig.solid, to.grain = m_rig.grain, to.walled = m_rig.walled;
+        to.ground = m_rig.ground, to.solid = m_rig.solid, to.grain = m_rig.grain, to.walled = m_rig.walled, to.others = m_rig.others;
         m_heads = m_placed = this->way();
         m_body->take(m_rig.parts, m_placed, time, {m_press[0], m_press[1]});
         m_base = m_body->base();
@@ -43,6 +43,7 @@ namespace voxigen
     void Folk::off()
     {
         // Whichever foot is in the air stays there, and they go on from that
+        m_rig.walled = m_body->body().walled, m_rig.others = m_body->body().others;
         m_facing = this->way(), m_on = false, m_waits = 0, m_rests = 0.25;
         for (auto *corners : {&m_rig.feet, &m_rig.rest})
             for (Rig::Corner &c : *corners) c.press = c.pressed = 0, c.holds = false;
@@ -64,7 +65,7 @@ namespace voxigen
         if (!m_gait) return;
         if (!m_on)
         {
-            m_rests = std::max(0.0, m_rests - FRAME);
+            m_rests = this->down() ? 1.5 : std::max(0.0, m_rests - FRAME); // Whoever has just got up finds their feet first
             const double speed = turned(about({0, 1, 0}, this->way()), m_rig.speed()).x, wants = m_body->fast();
             if (this->down() || this->upright() < 0.93 || m_forward < 0.3 || std::abs(m_turn) > 0.25 || m_rests > 0 || speed < 0.35 * wants) { m_waits = 0; return; }
             m_waits += FRAME;

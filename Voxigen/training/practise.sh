@@ -20,6 +20,25 @@ then
     try 5 g++ -O2 -march=native
     exit
 fi
+if [ "$1" = joints ] # All that people know but how to walk well, one after the other, with joints that stop. The third is how soft they are
+then
+    ALL="../VoxPerson.cpp ../VoxRig.cpp ../VoxShell.cpp ../VoxDag.cpp"
+    FLAGS="-std=c++20 -Ofast -march=native -I../include -DPERSON_SOFT=$3 -DPERSON_STOPS=1 -pthread"
+    g++ $FLAGS exam_person.cpp $ALL -o /tmp/exam; echo "before: $(/tmp/exam)"
+    one() { # what, minutes, header
+        g++ $FLAGS train_$1.cpp $ALL -o /tmp/train
+        if [ "$1" = rise ]; then /tmp/train "$2" /tmp/learned.hpp ../include/$3 1 | awk 'NR % 10 == 1'; else /tmp/train "$2" /tmp/learned.hpp ../include/$3 | awk 'NR % 10 == 1'; fi
+        [ -s /tmp/learned.hpp ] && cp /tmp/learned.hpp ../include/$3 && rm /tmp/learned.hpp
+        g++ $FLAGS exam_person.cpp $ALL -o /tmp/exam; echo "after $1: $(/tmp/exam)"
+        echo "LEARNED $3"; gzip -9c ../include/$3 | base64 -w 0; echo; echo "END"
+    }
+    one landing $(($2 * 12 / 100)) VoxLandingNetwork.hpp; one rise $(($2 * 38 / 100)) VoxRisePlan.hpp
+    # And balance, while a learned walk takes over and gives back
+    ALL="$(ls ../*.cpp | grep -v VoxRenderer)"
+    FLAGS="$FLAGS -DHANDED -include algorithm -w"; GAIT=../recipes/motions/stroll.txt; export GAIT
+    one person $(($2 * 42 / 100)) VoxPersonNetwork.hpp
+    exit
+fi
 if [ "$1" = folk ] # How the people of the town walk. The third is how much what lies below may change
 then
     cd ..

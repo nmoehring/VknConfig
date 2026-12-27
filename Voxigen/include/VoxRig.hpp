@@ -104,6 +104,8 @@ namespace voxigen
             double drag{0}; ///< Turning force against each radian a second, so that light parts don't flap
             double slow{1}; ///< How much more it takes than drag says
             double hold{0};   ///< The pull it can take before it breaks, or 0 for any
+            bool stops{false}; ///< Bone meets bone where it can't go on, whatever pulls
+            std::array<double, 6> most{}; ///< And that is there: least and most about its own z, x and y, in radians, from how it is at rest
             double snaps{0};  ///< And how far it can be bent from its aim, in radians
             double pulled{0}; ///< The pull on it, as an average over a frame
             bool broken{false};

@@ -7,6 +7,24 @@
 // uneven, with more weight on one side, and is pushed now and then.
 #include "VoxPerson.hpp"
 #include "evolve.hpp"
+#ifdef HANDED // With this, and all of the engine: in half of their lives a learned walk takes the body over now and then, and what is learned here has to go on from there
+#include "VoxFolk.hpp"
+using Body = voxigen::Folk;
+static const std::array<std::shared_ptr<const voxigen::Folk::Gait>, 4> &gaits()
+{
+    static const auto all = []
+    {
+        std::ifstream in{std::getenv("GAIT")};
+        const voxigen::Motion m = voxigen::Motion::read({std::istreambuf_iterator<char>(in), {}});
+        std::array<std::shared_ptr<const voxigen::Folk::Gait>, 4> out;
+        for (int l = 0; l < 4; ++l) out[static_cast<size_t>(l)] = voxigen::Folk::Gait::of(m, static_cast<voxigen::Person::Look>(l));
+        return out;
+    }();
+    return all;
+}
+#else
+using Body = voxigen::Person;
+#endif
 
 using namespace voxigen;
 
@@ -17,17 +35,21 @@ Result live(const BalanceNetwork &network, uint32_t seed, double hard, bool refl
     const double bumps = random() % 3 == 0 ? between(0, 1.2) * hard : 0;
     const uint32_t land = random();
     const auto post = [&](int x, int z) { uint32_t h = (x * 73856093u) ^ (z * 19349663u) ^ land; h = (h ^ (h >> 13)) * 1274126177u; return bumps * ((h >> 8) % 1000) / 1000.0; };
-    Person p{[&](double x, double z)
+    const auto look = static_cast<Person::Look>(random() % Person::Looks);
+    Body p{[&](double x, double z)
     {
         if (bumps == 0) return 0.0;
         x /= 6, z /= 6;
         const int ix = static_cast<int>(std::floor(x)), iz = static_cast<int>(std::floor(z));
         const double u = x - ix, v = z - iz;
         return (post(ix, iz) * (1 - u) + post(ix + 1, iz) * u) * (1 - v) + (post(ix, iz + 1) * (1 - u) + post(ix + 1, iz + 1) * u) * v;
-    }, static_cast<Person::Look>(random() % Person::Looks), network};
+    }, look, network};
     p.reflexes = reflexes;
     p.unbalance(between(0.9, 1 + 0.3 * hard), {between(-0.5, 0.5) * hard, between(-0.5, 0.5) * hard, between(-0.7, 0.7) * hard});
     p.place(0, 0, between(-3, 3));
+#ifdef HANDED
+    if (seed % 2) p.walks(gaits()[look]);
+#endif
 
     Result out;
     double forward = 0, turn = 0, along = 0, across = 0, turning = 0, lastWay = p.way(), settled = 0;
@@ -67,6 +89,9 @@ Result live(const BalanceNetwork &network, uint32_t seed, double hard, bool refl
             out.reward -= 150; // Worth avoiding, however late
             break;
         }
+#ifdef HANDED
+        if (p.walking()) { out.reward += 5; lastWay = p.way(), settled = 0, carried = {}, spins.clear(), spun.clear(); continue; } // Somebody else's doing
+#endif
         settled += Person::FRAME;
         const double way = p.way(), c = std::cos(way), s = std::sin(way);
         double d = way - lastWay;

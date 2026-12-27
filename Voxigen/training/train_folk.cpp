@@ -24,13 +24,13 @@ static Out live(const Folk::Gait &gait, Person::Look look, uint32_t seed, double
     Folk p{[slope](double x, double) { return slope * x; }, look};
     const auto shared = std::shared_ptr<const Folk::Gait>(std::shared_ptr<void>{}, &gait);
     p.place(0, 0, u(-3, 3)), p.walks(shared);
-    const double sets = u(0.2, 1.2), stops = sets + u(2.5, 5.5), ends = stops + 2.6;
+    const double sets = u(0.2, 1.2), stops = sets + u(2, 4.5), again = stops + u(0.6, 2.6), stops2 = again + u(1.5, 3.5), ends = stops2 + 2.2; // Often they set off again before they stand quite still
     double forward = 0, turn = 0, turns = 0, next = 0, shoves = sets + u(1.5, 4);
     Out out;
     double all = 0;
     for (double t = 0; t < ends; t += Person::FRAME)
     {
-        const bool goes = t > sets && t < stops;
+        const bool goes = (t > sets && t < stops) || (t > again && t < stops2);
         if (t > next) next = t + u(0.5, 1.6), turns = u(0, 1) < 0.45 ? 0 : u(-0.4, 0.4);
         const double tf = goes ? 0.6 * (1 - std::abs(turns)) : 0, tt = goes ? turns : 0;
         forward += std::clamp(tf - forward, -0.02, 0.02), turn += std::clamp(tt - turn, -0.02, 0.02);
@@ -38,15 +38,15 @@ static Out live(const Folk::Gait &gait, Person::Look look, uint32_t seed, double
         if (t > shoves) { shoves = t + u(2, 4); const double b = u(0, 6.28), much = u(2, 10) * level; p.push({std::cos(b) * much, 0, std::sin(b) * much}, 2); }
         p.step();
         if (t > sets) all += 1;
-        if (p.down()) { out.falls = 1, out.after = t > stops; break; }
+        if (p.down()) { out.falls = 1, out.after = (t > stops && t < again + 1.5) || t > stops2; break; }
         if (t <= sets) continue;
         const double tilt = p.upright();
         out.up += 1;
         if (p.walking()) out.on += 1, out.score += std::clamp(p.gait()->well(), 0.0, 1.2);
-        else out.score += goes && t > sets + 1.2 ? 0.35 : 0.5 + 0.35 * std::clamp((tilt - 0.8) / 0.18, 0.0, 1.0);
+        else out.score += goes && t > (t > again ? again : sets) + 1.2 ? 0.35 : 0.5 + 0.35 * std::clamp((tilt - 0.8) / 0.18, 0.0, 1.0);
     }
     all = (ends - sets) / Person::FRAME;
-    out.score /= all, out.up /= all, out.on /= (stops - sets) / Person::FRAME;
+    out.score /= all, out.up /= all, out.on /= (stops - sets + stops2 - again) / Person::FRAME;
     return out;
 }
 
