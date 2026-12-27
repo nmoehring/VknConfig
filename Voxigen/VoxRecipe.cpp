@@ -1796,6 +1796,28 @@ namespace voxigen
                 for (int i = std::max(0, x - 1) / CHUNK; i <= std::min(n - 1, x + 1) / CHUNK; ++i)
                     m_dirty[(k * stories() + j) * c + i] = 1;
     }
+    void Recipe::put(int x, int y, int z, Material material)
+    {
+        const int n = static_cast<int>(m_size);
+        if (x < 0 || y < 0 || z < 0 || x >= n || z >= n || y >= static_cast<int>(m_tall) || m_voxels.empty()) return;
+        m_voxels.set(x, y, z, static_cast<uint8_t>(material)), changed(x, y, z);
+    }
+    std::vector<int16_t> Recipe::floors(int most, int x0, int z0, int x1, int z1) const
+    {
+        const int t = static_cast<int>(m_tall), need = 30 * m_fine;
+        std::vector<int16_t> out(static_cast<size_t>((x1 - x0) * (z1 - z0) * most), -1);
+        for (int z = z0; z < z1; ++z)
+            for (int x = x0; x < x1; ++x)
+            {
+                int16_t *here = &out[static_cast<size_t>(((z - z0) * (x1 - x0) + x - x0) * most)];
+                int solid = -1, found = 0;
+                for (int y = 0; y < t && found < most; ++y)
+                    if (this->voxel(x, y, z)) solid = y;
+                    else if (solid >= 0 && y - solid == need) here[found++] = static_cast<int16_t>(solid + 1);
+                if (found < most && solid >= 0 && solid + 1 < t && t - 1 - solid < need) here[found] = static_cast<int16_t>(solid + 1);
+            }
+        return out;
+    }
     std::vector<int> Recipe::changes()
     {
         std::vector<int> out;

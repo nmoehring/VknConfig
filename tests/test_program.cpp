@@ -6,6 +6,7 @@
 
 #include "../Voxigen/include/VoxGrowth.hpp"
 #include "../Voxigen/include/VoxRecipe.hpp"
+#include "../Voxigen/include/VoxRuin.hpp"
 
 using namespace voxigen;
 
@@ -191,4 +192,63 @@ TEST(Recipe, PutsModelsAndKnowsItsGravityAndSky)
     EXPECT_EQ(p.to[0] - p.from[0], 2);
     EXPECT_EQ(p.to[2] - p.from[2], 4);
     Recipe::models().clear();
+}
+
+// --- What stands carries its own weight (see VoxRuin.hpp)
+namespace
+{
+    // A deck on four posts, 40 wide, with a tower on it
+    Recipe deck(int posts = 4)
+    {
+        std::string text = "name Deck\nworld 128\norigin 0 4 0\nbox 0:128 -4:0 0:128 matcha\nbox 40:80 20:24 40:80 plank\nbox 56:64 24:44 56:64 brick\nwalk 10 64\n";
+        const char *all[]{"box 40:46 0:20 40:46 timber\n", "box 74:80 0:20 40:46 timber\n", "box 40:46 0:20 74:80 timber\n", "box 74:80 0:20 74:80 timber\n"};
+        for (int i = 0; i < posts; ++i) text += all[i];
+        Recipe r{text, 1};
+        EXPECT_TRUE(r.good()) << r.error();
+        r.grow(r.steps());
+        return r;
+    }
+    size_t solid(const Recipe &r)
+    {
+        size_t n = 0;
+        for (uint32_t z = 0; z < r.size(); ++z) for (uint32_t y = 0; y < r.tall(); ++y) for (uint32_t x = 0; x < r.size(); ++x) n += r.get(x, y, z) != 0;
+        return n;
+    }
+}
+TEST(Ruin, StandsUntilWhatHoldsItIsGone)
+{
+    Recipe place = deck();
+    Ruin ruin{place, 0};
+    EXPECT_FALSE(ruin.busy());
+    const auto run = [&](int frames) { for (int i = 0; i < frames && ruin.busy(); ++i) ruin.step(); };
+    // One post is hit. The others hold the deck and its tower, as long as they can.
+    ASSERT_TRUE(ruin.hit({43, 14, 43}, 6, {10, 0, 0}));
+    run(1200);
+    EXPECT_EQ(place.get(43, 14, 43), 0u);
+    EXPECT_NE(place.get(60, 40, 60), 0u);
+    // Without any, all of it comes down, and lies there
+    ruin.hit({77, 14, 43}, 6, {}), ruin.hit({43, 14, 77}, 6, {}), ruin.hit({77, 14, 77}, 6, {});
+    const size_t before = solid(place);
+    run(3000);
+    EXPECT_FALSE(ruin.busy());
+    EXPECT_EQ(place.get(60, 46, 60), 0u);
+    double low = 0, count = 0;
+    for (uint32_t z = 0; z < 128; ++z) for (uint32_t y = 4; y < 128; ++y) for (uint32_t x = 0; x < 128; ++x) if (place.get(x, y, z)) low += y, ++count;
+    EXPECT_LT(low / count, 16); // The deck was at 26
+    EXPECT_GT(static_cast<double>(solid(place)) - 128 * 128 * 4, (static_cast<double>(before) - 128 * 128 * 4) * 0.6); // Most of it is still there, somewhere
+    std::array<int, 4> where{};
+    EXPECT_TRUE(ruin.changed(where));
+    EXPECT_FALSE(ruin.changed(where));
+}
+TEST(Ruin, ABallGoesThroughAWall)
+{
+    Recipe place{"name Wall\nworld 128\norigin 0 4 0\nbox 0:128 -4:0 0:128 matcha\nbox 60:63 0:40 20:108 plank\nwalk 10 64\n", 1};
+    place.grow(place.steps());
+    Ruin ruin{place, 0};
+    ruin.ball({20, 24, 64}, {170, 10, 0});
+    ASSERT_EQ(ruin.pieces().size(), 1u);
+    for (int i = 0; i < 1500 && ruin.busy(); ++i) ruin.step();
+    EXPECT_EQ(place.get(61, 24, 64), 0u);
+    EXPECT_NE(place.get(61, 10, 30), 0u); // The wall stands
+    EXPECT_TRUE(ruin.pieces().empty());
 }

@@ -26,7 +26,7 @@ namespace voxigen
         double reach{0};
 
         /// scale is how long a voxel is. Nothing if there are no voxels.
-        static std::shared_ptr<const Shell> of(const VoxDag &voxels, double scale);
+        static std::shared_ptr<const Shell> of(const VoxDag &voxels, double scale, int most = MOST); ///< most cells across
         /// The same where every length is that many times as long
         std::shared_ptr<const Shell> times(double k) const;
         /// How deep that place is, from the corner of the tree. out gets the way out of there.

@@ -43,14 +43,14 @@ namespace voxigen
         }
     }
 
-    std::shared_ptr<const Shell> Shell::of(const VoxDag &voxels, double scale)
+    std::shared_ptr<const Shell> Shell::of(const VoxDag &voxels, double scale, int most)
     {
         const auto box = voxels.box();
         if (box.empty()) return nullptr;
         auto out = std::make_shared<Shell>();
         std::array<int, 3> from{}, wide{};
         for (size_t d = 0; d < 3; ++d) from[d] = static_cast<int>(box.from[d]), wide[d] = static_cast<int>(box.to[d]) - from[d];
-        const int step = (std::max({wide[0], wide[1], wide[2]}) + MOST - 1) / MOST;
+        const int step = (std::max({wide[0], wide[1], wide[2]}) + most - 1) / most;
         out->cell = step * scale, out->round = scale / 2;
         const int pad = std::max(2, static_cast<int>(std::ceil(1.5 / out->cell)) + 1); // Room around it, to know the way out before anything is in
         for (size_t d = 0; d < 3; ++d) out->many[d] = (wide[d] + step - 1) / step + 2 * pad;

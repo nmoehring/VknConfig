@@ -180,6 +180,8 @@ namespace voxigen
         /// Does the steps from the last one done up to this one, so that it can be watched
         void grow(size_t step);
         Material get(uint32_t x, uint32_t y, uint32_t z) const { return y < m_tall ? m_voxels.get(static_cast<int>(x), static_cast<int>(y), static_cast<int>(z)) : 0u; }
+        /// Changes one voxel, after it has grown. chunks() that look different are in changes() then.
+        void put(int x, int y, int z, Material material);
         VoxDag tree() const;
         /// The same in pieces of 64 a side, counted along x, then y, then z
         static constexpr int CHUNK = 64;
@@ -192,6 +194,8 @@ namespace voxigen
         int floor(int x, int z, int from = 0) const;
         /// All of them at once: for every x and z, x the fastest, up to this many, the lowest first
         std::vector<int16_t> floors(int most) const;
+        /// The same only for x from, z from, up to but without x to and z to
+        std::vector<int16_t> floors(int most, int x0, int z0, int x1, int z1) const;
 
         /// Every material's name, in order of its number
         static const std::vector<std::string> &materials();
