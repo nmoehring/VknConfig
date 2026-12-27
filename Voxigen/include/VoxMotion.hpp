@@ -70,6 +70,8 @@ namespace voxigen
         Motion part(double from, double to, bool loop) const;
         /// Where in it something goes round best, as parts of how long it is
         std::pair<double, double> round() const;
+        /// How far each of so many moments, all along it, is from that one, in degrees: how the limbs lie and how they move on. Both from 0 to 1. Where that is little, it could go on from one as if it were the other.
+        std::vector<double> meets(double at, int many) const;
 
         std::string name{"A motion"};
         double seconds{1};

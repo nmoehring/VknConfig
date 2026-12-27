@@ -744,3 +744,14 @@ TEST(FolkTest, AWalkTakesTheBodyOverAndGivesItBack)
     for (int f = 0; f < 200; ++f) someone.order(0.6, 0), someone.step(), walked = someone.walking();
     EXPECT_FALSE(walked);
 }
+
+TEST(MotionTest, KnowsWhereItWouldMeetItself)
+{
+    const Motion walk = Motion::read(written("walk"));
+    const auto from = walk.meets(0.25, 101);
+    ASSERT_EQ(from.size(), 101u);
+    EXPECT_NEAR(from[25], 0, 1);  // There it is
+    EXPECT_GT(from[75], 15);      // And there it is on the other foot
+    const auto start = walk.meets(0, 101);
+    EXPECT_NEAR(start[100], 0, 1); // One round later it is as it was
+}

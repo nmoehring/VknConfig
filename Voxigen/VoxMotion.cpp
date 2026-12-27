@@ -724,6 +724,31 @@ namespace voxigen
         const Vec3 on = turned(back_, {go, 0, side});
         go = on.x, side = on.z;
     }
+    std::vector<double> Motion::meets(double at, int many) const
+    {
+        std::vector<int> main;
+        for (size_t b = 0; b < m_names.size(); ++b)
+            if (limb(m_names[b]) || m_names[b] == "chest" || m_names.size() < 12) main.push_back(static_cast<int>(b));
+        const int hips = this->find("hips");
+        const double soon = 1.0 / 15;
+        const auto pose = [&](double t)
+        {
+            t = loops ? t - std::floor(t / seconds) * seconds : std::clamp(t, 0.0, seconds);
+            const Quat back_ = hips < 0 ? Quat{} : about({0, 1, 0}, yawIn(this->turn(hips, t)));
+            std::vector<Quat> now;
+            for (int b : main) now.push_back(back_ * this->turn(b, t));
+            return now;
+        };
+        const auto off = [&](const std::vector<Quat> &a, const std::vector<Quat> &b) { double sum = 0; for (size_t i = 0; i < a.size(); ++i) sum += std::pow(apart(a[i], b[i]), 2); return std::sqrt(sum / static_cast<double>(std::max<size_t>(1, a.size()))); };
+        const auto before = pose(at * seconds - soon), now = pose(at * seconds), after = pose(at * seconds + soon);
+        std::vector<double> out;
+        for (int i = 0; i < many; ++i)
+        {
+            const double t = seconds * i / std::max(1, many - 1);
+            out.push_back((off(pose(t), now) + 0.5 * off(pose(t - soon), before) + 0.5 * off(pose(t + soon), after)) / 2 * 180 / 3.14159265358979);
+        }
+        return out;
+    }
     std::pair<double, double> Motion::round() const
     {
         const double each = 1.0 / 15;
