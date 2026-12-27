@@ -1,47 +1,55 @@
 {
-  "about": "The first lessons, with toes, fidgeting and a pace to keep",
+  "about": "The first lessons again, with toes, fidgeting, arms that go out, and a pace to keep, on the compiler from home",
   "tasks": [
     {
-      "name": "follow-e",
+      "name": "follow-k",
       "what": "follow",
       "soft": 0.1,
-      "seed": 21,
+      "seed": 31,
       "minutes": 70
     },
     {
-      "name": "follow-f",
+      "name": "follow-l",
       "what": "follow",
       "soft": 0.1,
-      "seed": 22,
+      "seed": 32,
       "minutes": 70
     },
     {
-      "name": "follow-g",
+      "name": "follow-m",
       "what": "follow",
       "soft": 0.1,
-      "seed": 23,
+      "seed": 33,
       "minutes": 70
     },
     {
-      "name": "follow-h",
+      "name": "follow-n",
       "what": "follow",
       "soft": 0.1,
-      "seed": 24,
+      "seed": 34,
       "minutes": 70
     },
     {
-      "name": "follow-i",
+      "name": "follow-o",
       "what": "follow",
       "soft": 0.1,
-      "seed": 25,
+      "seed": 35,
       "minutes": 70
     },
     {
-      "name": "follow-j",
+      "name": "follow-p",
       "what": "follow",
       "soft": 0.1,
-      "seed": 26,
+      "seed": 36,
       "minutes": 70
+    },
+    {
+      "name": "compare",
+      "what": "compare",
+      "soft": 0,
+      "seed": 1,
+      "minutes": 1,
+      "os": "ubuntu-latest"
     }
   ]
 }

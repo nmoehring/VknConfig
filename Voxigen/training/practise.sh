@@ -3,6 +3,23 @@
 # at the end, packed, after what an exam says of it before and after.
 set -e
 cd "$(dirname "$0")"
+if [ "$1" = compare ] # Whether how it is built makes any difference
+then
+    g++ --version | head -1
+    cd ..
+    try() {
+        D=/tmp/c$1; shift; mkdir -p "$D"
+        for f in VoxFollow VoxField VoxMotion VoxPosing VoxRig VoxShell VoxPerson VoxWorkshop VoxDag VoxGrowth VoxSculpt VoxBuild VoxRecipe VoxRuin VoxGrove VoxAlgebra VoxMesh VoxLand VoxMind VoxWalker; do echo $f; done | xargs -P4 -I{} "$@" -std=c++20 -Iinclude -include algorithm -include cstdint -w -c {}.cpp -o "$D/{}.o"
+        "$@" -std=c++20 -Iinclude -include algorithm -w training/exam_follow.cpp "$D"/*.o -pthread -o "$D/exam"
+        echo "RESULT built with $*"; (cd recipes; "$D/exam" | grep "breathe\|walk")
+    }
+    try 1 g++ -Ofast -march=native
+    try 2 g++ -O2
+    try 3 g++ -O1 -g -fsanitize=undefined -fno-sanitize-recover=null
+    try 4 g++ -O3 -march=native
+    try 5 g++ -O2 -march=native
+    exit
+fi
 if [ "$1" = follow ] # What every body starts from, as letters
 then
     ALL="../VoxFollow.cpp ../VoxField.cpp ../VoxMotion.cpp ../VoxPosing.cpp ../VoxRig.cpp ../VoxShell.cpp ../VoxPerson.cpp ../VoxWorkshop.cpp ../VoxDag.cpp ../VoxGrowth.cpp ../VoxSculpt.cpp ../VoxBuild.cpp ../VoxRecipe.cpp ../VoxRuin.cpp ../VoxGrove.cpp ../VoxAlgebra.cpp ../VoxMesh.cpp ../VoxLand.cpp ../VoxMind.cpp ../VoxWalker.cpp"

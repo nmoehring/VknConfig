@@ -21,7 +21,7 @@ jobs:
         run: echo "tasks=$(jq -c .tasks Voxigen/training/job.json)" >> "$GITHUB_OUTPUT"
   practise:
     needs: plan
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.task.os || 'ubuntu-24.04' }} # The same compiler as at home. What is learned with another one may not fit.
     timeout-minutes: 90
     strategy:
       fail-fast: false

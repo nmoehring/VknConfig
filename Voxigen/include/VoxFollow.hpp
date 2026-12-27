@@ -146,6 +146,7 @@ namespace voxigen
         double pain() const { return m_pain; }     ///< From 0 to 1, where it gives up
         std::array<double, 3> aches() const { return m_aches; } ///< What makes it more at the moment: joints, rubbing, and landing hard
         bool givesUp() const { return m_energy <= 0 || m_pain >= 1 || m_late > 1.5; } ///< Only whoever practises does
+        double fears() const { return m_fear; } ///< That it falls: from 0 to 1
         double pace() const { return m_paces; } ///< How fast it gets where it should go, over about a second, next to how fast it should
         void spare(double much) { m_spare = much; } ///< Gets that much more of both than it is given, while it still learns to stand
         double heeds() const { return m_heeds; } ///< How much it goes along with a push now, from 0 to 1
@@ -188,6 +189,9 @@ namespace voxigen
         uint32_t m_itch{1};
         double m_leans{0}, m_leansTo{0}, m_tired{0};
         void fidget(bool stands);
+        double m_fear{0}, m_floats{0};
+        Vec3 m_tips; // Which way it tips, as seen from itself
+        void fear(const Moment &want, double low, bool flies);
         double strays() const; ///< From 0, as fast as it should be, more or less, up
         void measure(const std::vector<std::vector<char>> &touches); // What the motion takes
         void feel();

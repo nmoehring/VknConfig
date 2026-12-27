@@ -598,7 +598,7 @@ namespace voxigen
 
     void Follower::place(double x, double z, double way, double when, bool moving)
     {
-        m_way = way, m_time = when * m_seconds, m_fallen = false, m_effort = 0, m_run = {}, m_veer = m_heeds = m_beat = m_held = 0, m_clock = m_unsteady = 0, m_wrong = m_wasLow = 0, m_catches = false, m_rig.drift = m_blows = {}, m_energy = 1, m_pain = m_spends = 0, m_aches = {}, m_fixes.clear(), m_paces = 1, m_late = 0, m_itches.clear(), m_leans = m_leansTo = m_tired = 0;
+        m_way = way, m_time = when * m_seconds, m_fallen = false, m_effort = 0, m_run = {}, m_veer = m_heeds = m_beat = m_held = 0, m_clock = m_unsteady = 0, m_wrong = m_wasLow = 0, m_catches = false, m_rig.drift = m_blows = {}, m_energy = 1, m_pain = m_spends = 0, m_aches = {}, m_fixes.clear(), m_paces = 1, m_late = 0, m_itches.clear(), m_leans = m_leansTo = m_tired = 0, m_fear = m_floats = 0;
         const Moment &now = this->moment(m_time), &next = this->moment(m_time + 2 * FRAME);
         const bool moves = moving && (m_loops || m_time + 2 * FRAME <= m_seconds);
         m_way = m_base = way - this->yawAt(m_time); // It faces that way now, wherever in the motion this is
@@ -902,6 +902,7 @@ namespace voxigen
         }
         m_wasLow = low;
         this->fidget(low < 0.05 && pace_ < 1 && !runs && std::abs(m_turn) < 0.1 && std::all_of(want.down.begin(), want.down.end(), [](auto d) { return d != 0; }));
+        this->fear(want, low, m_free);
         this->soften(aims);
         this->resist(aims);
         Rig::step({&m_rig}, {static_cast<char>(m_fallen || m_hasLow)}, m_posts, FRAME, 10); // Whoever may be on the floor can touch it with everything
@@ -1072,6 +1073,36 @@ namespace voxigen
     }
     static constexpr double PACES = 0.15; // How far beyond that is only half as good, more or less
     double Follower::strays() const { return m_practice.pace >= 100 ? 0 : std::max(0.0, std::abs(m_paces - 1) - m_practice.pace / 100.0); }
+    // What it feels like to fall: up is not where it should be, or nothing carries it any more. Then the arms go up and out to where it falls, to hold on to something
+    // or to land on. Whoever is lying down has nothing to fear, and whoever jumps knows that they fly.
+    void Follower::fear(const Moment &want, double low, bool flies)
+    {
+        double carried = 0;
+        for (const auto *corners : {&m_rig.feet, &m_rig.rest}) for (const Rig::Corner &c : *corners) carried += c.press;
+        const bool light = carried < 0.15 * m_rig.mass() * m_rig.gravity && !flies && std::any_of(want.down.begin(), want.down.end(), [](auto d) { return d != 0; });
+        m_floats = light ? m_floats + FRAME : 0;
+        const Vec3 up = turned(back(about(Y, -this->way())), turned(straight(m_rig.parts[static_cast<size_t>(m_chest)].turn * m_facing), Y)) - want.up;
+        const double tips = std::hypot(up.x, up.z), scared = (1 - low) * std::max(std::clamp((tips - 0.3) / 0.35, 0.0, 1.0), std::clamp((m_floats - 0.08) / 0.12, 0.0, 1.0));
+        m_fear += (scared - m_fear) * (scared > m_fear ? 0.35 : 0.04); // At once, and it takes a while to calm down
+        if (scared > 0.02 && tips > 0.05) m_tips = up * (1 / tips);
+        if (m_fear < 0.02) return;
+        static constexpr double FIRM = 3; // Fear lends strength
+        if (m_head) // Away from the ground
+        {
+            Rig::Joint &j = m_rig.joints[static_cast<size_t>(m_head)];
+            j.aim = blend(j.aim, straight(m_facing * this->within(m_head, about(X, -0.6 * m_tips.z) * about(Z, 0.8 * m_tips.x)) * back(m_facing)), m_fear);
+            j.stiff = m_stiff[static_cast<size_t>(m_head)] * (1 + 2 * m_fear), j.strong = m_strong[static_cast<size_t>(m_head)] * (1 + 2 * m_fear);
+        }
+        for (int arm : m_arms)
+        {
+            const double s = m_sides[static_cast<size_t>(arm)], towards = m_tips.z * s; // Whether it falls to the side of this arm
+            // As people do: ahead of them if they fall ahead, out and back if they fall back, and the arm on that side further
+            const double swing = m_fear * (m_tips.x > 0 ? 1.25 * m_tips.x : 0.5 * m_tips.x), out = m_fear * (0.45 + 0.75 * std::max(0.0, towards) + 0.3 * std::max(0.0, -m_tips.x));
+            const auto set = [&](int p, Quat q, double much) { Rig::Joint &j = m_rig.joints[static_cast<size_t>(p)]; j.aim = blend(j.aim, straight(m_facing * this->within(p, q) * back(m_facing)), much), j.stiff = m_stiff[static_cast<size_t>(p)] * (1 + FIRM * much), j.strong = m_strong[static_cast<size_t>(p)] * (1 + FIRM * much); };
+            set(arm, about(X, -s * out) * about(Z, swing), m_fear);
+            for (size_t p = 1; p < m_rig.joints.size(); ++p) if (m_rig.joints[p].above == arm) { set(static_cast<int>(p), about(Z, 0.35), 0.8 * m_fear); break; } // Not quite straight, so that they give
+        }
+    }
     // Nobody stands like a statue. A joint that isn't used gets stiff, and then it wants to be somewhere else. So does the weight, on the leg that has carried it for long.
     // To keep the balance meanwhile is up to the network.
     void Follower::fidget(bool stands)
