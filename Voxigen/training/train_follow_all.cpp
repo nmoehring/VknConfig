@@ -1,5 +1,6 @@
 // The first lessons, for everyone: one network that can follow many motions a little, on many bodies. What is
 // learned in the app goes on from here. Writes its letters to a file (see VoxFollowNetwork.hpp).
+// LEGS=4 is for beasts instead of people.
 //   ./all <minutes> <file> [file to go on from] -- in the folder of the recipes
 #include <atomic>
 #include <chrono>
@@ -9,45 +10,35 @@
 #include <iterator>
 #include <thread>
 
-#include "VoxFollow.hpp"
-using namespace voxigen;
-static Puppet dog(int kind)
-{
-    VoxDag tree{6};
-    const int tall = 14 + kind * 3, wide = 5 + kind;
-    tree.build([&](uint32_t x_, uint32_t y_, uint32_t z_) -> Material
-    {
-        const int x = static_cast<int>(x_), y = static_cast<int>(y_), z = static_cast<int>(z_) - 32;
-        const bool body = x >= 14 && x < 46 && y >= tall && y < tall + 9 && std::abs(z) <= wide;
-        const bool leg = y <= tall && ((x >= 15 && x < 20) || (x >= 40 && x < 45)) && std::abs(z) <= wide && std::abs(z) >= wide - 3;
-        const bool head = x >= 44 && x < 56 && y >= tall + 6 && y < tall + 15 && std::abs(z) <= 4;
-        return body || leg || head ? 1 : 0;
-    });
-    Puppet::Plan plan;
-    plan.kind = Puppet::FourLegs, plan.legs = 60;
-    return Puppet::planned(tree, plan);
-}
+#include "bodies.hpp"
 int main(int count, char **args)
 {
     const auto read = [](const std::string &f) { std::ifstream in{f}; return std::string{std::istreambuf_iterator<char>(in), {}}; };
     struct Lesson { std::string name; std::vector<Follower> bodies; double level{0}, share{1}; }; // One body for each thread
     const int THREADS = static_cast<int>(std::max(1u, std::thread::hardware_concurrency())); constexpr int PAIRS = 24, AT_ONCE = 4;
     std::vector<Lesson> lessons;
-    const auto add = [&](const std::string &motion, const Puppet &who, const std::string &name) { lessons.push_back({motion + " " + name, std::vector<Follower>(THREADS, Follower{who, Motion::read(read("motions/" + motion + ".txt"))})}); };
-    for (int who = 0; who < 4; ++who)
+    const auto add = [&](const std::string &motion, const Puppet &who, const std::string &name, const std::string &more = "") { lessons.push_back({motion + " " + name, std::vector<Follower>(THREADS, Follower{who, Motion::read(read("motions/" + motion + ".txt") + more)})}); };
+    const int legs = std::getenv("LEGS") ? std::atoi(std::getenv("LEGS")) : 2;
+    int who = 0;
+    for (const Body &b : bodies(legs))
     {
-        const Puppet p = Puppet::person(who);
-        add("walk", p, std::to_string(who)), add("breathe", p, std::to_string(who));
-        if (who % 2) add("turn", p, std::to_string(who)); else add("sidestep", p, std::to_string(who));
-        if (who % 2) add("run", p, std::to_string(who));
-        else add("dance", p, std::to_string(who)), add("wave", p, std::to_string(who));
+        add(b.walks, b.who, b.name);
+        if (legs == 4) add("breathe", b.who, b.name);
+        else if (who < 4)
+        {
+            add("breathe", b.who, b.name);
+            if (who % 2) add("turn", b.who, b.name), add("run", b.who, b.name); else add("sidestep", b.who, b.name), add("dance", b.who, b.name), add("wave", b.who, b.name);
+        }
+        else if (who % 2) add("breathe", b.who, b.name);
+        if (legs == 2) add("relaxed", b.who, b.name); // A real person's walk
+        if (legs == 2 && who < 4) add("breathe", b.who, b.name + "-dizzy", "\npractice flat 50 gravity 100 shoves 100 dizzy 50 hold 30 limp 60\n"); // Beside a wall at first
+        ++who;
     }
-    add("trot", dog(0), "dog"), add("trot", dog(1), "horse");
     std::vector<float> from;
-    if (count > 3) from = args[3] == std::string{"-"} ? FollowNetwork::learned().numbers() : FollowNetwork::read(read(args[3]))->numbers(); // - is what comes with the engine
+    if (count > 3) from = args[3] == std::string{"-"} ? FollowNetwork::learned(std::getenv("LEGS") ? std::atoi(std::getenv("LEGS")) : 2).numbers() : FollowNetwork::read(read(args[3]))->numbers(); // - is what comes with the engine
     Teacher teacher{from, PAIRS};
     if (count > 4) teacher.become(from, static_cast<uint32_t>(std::stoi(args[4])), 0.6);
-    if (!from.empty()) for (Lesson &l : lessons) l.level = l.name[0] == 'j' ? 0 : l.name[0] == 'r' || l.name[0] == 't' ? 0.4 : 0.8;
+    if (!from.empty()) for (Lesson &l : lessons) l.level = l.name[0] == 'j' ? 0 : l.name[0] == 'r' || l.name.ends_with("dizzy") || l.name[0] == 't' && legs == 4 ? 0.2 : l.name[0] == 'w' && l.name.find("person") == std::string::npos ? 0.4 : 0.8;
     const auto began = std::chrono::steady_clock::now();
     const auto passed = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count() / 60; };
     std::mt19937 random{std::getenv("SEED") ? static_cast<uint32_t>(std::atoi(std::getenv("SEED"))) : 3u};
@@ -57,7 +48,7 @@ int main(int count, char **args)
         while (now.size() < AT_ONCE) // Half of them are about walking
         {
             const size_t k = random() % lessons.size();
-            if ((now.size() >= 2 || lessons[k].name[0] == 'w' && lessons[k].name[2] == 'l') && std::find(now.begin(), now.end(), k) == now.end()) now.push_back(k);
+            if ((now.size() >= 2 || (lessons[k].name.starts_with(legs == 4 ? "trot" : "walk") || lessons[k].name.starts_with("relaxed"))) && std::find(now.begin(), now.end(), k) == now.end()) now.push_back(k);
         }
         std::vector<float> scores(2 * PAIRS);
         std::vector<std::vector<double>> stood(AT_ONCE, std::vector<double>(scores.size()));

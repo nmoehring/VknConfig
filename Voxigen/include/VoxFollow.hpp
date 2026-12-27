@@ -26,7 +26,7 @@ namespace voxigen
         std::vector<float> numbers() const;
         static FollowNetwork from(const std::vector<float> &numbers);
         std::string write() const;
-        static const FollowNetwork &learned(); ///< What everyone starts from
+        static const FollowNetwork &learned(int legs = 2); ///< What everyone starts from: those on two legs, and those on four
         static std::optional<FollowNetwork> read(const std::string &letters);
     };
 
@@ -35,8 +35,8 @@ namespace voxigen
     /// turned out to matter. What it says is added to what they say, so with nothing learned yet it changes nothing.
     struct Skill
     {
-        static constexpr int EARLIER = 9; ///< Those from before they could feel what they carry have only this many more senses
-        static constexpr int MORE = 14, SENSES = FollowNetwork::SENSES + MORE, MUSCLES = FollowNetwork::MUSCLES;
+        static constexpr int EARLIER = 9, HANDLESS = 14; ///< Those from before they could feel what they carry have only this many more senses, and those from before their hands felt what they hold on to this many
+        static constexpr int MORE = 19, SENSES = FollowNetwork::SENSES + MORE, MUSCLES = FollowNetwork::MUSCLES;
         static constexpr int LINKS = 6, LEAST = 4, MOST = 16; ///< Neurons it starts with and can grow to
         std::string name;
         int neurons{0};
@@ -128,6 +128,8 @@ namespace voxigen
         double scale() const { return m_scale; } ///< Of a voxel
         double fast() const { return std::hypot(m_go, m_side); }
         double turns() const { return m_turn; } ///< In radians a second
+        /// One leg is weak, from 0 to 1, and hurts when it carries. 0 is the first leg.
+        void limps(int leg, double much) { m_weak = {}; if (much > 0) m_weak[static_cast<size_t>(leg & 1)] = much; }
         void sways(double much, double dizzy, uint32_t seed); ///< The ground tips about, and it feels up where it is not, from now on. Both from 0 to 1.
         /// Something in its left and right hand and on its back, in parts of what it weighs itself
         void load(double left, double right, double back);
@@ -146,6 +148,9 @@ namespace voxigen
         double pain() const { return m_pain; }     ///< From 0 to 1, where it gives up
         std::array<double, 3> aches() const { return m_aches; } ///< What makes it more at the moment: joints, rubbing, and landing hard
         bool givesUp() const { return m_energy <= 0 || m_pain >= 1 || m_late > 1.5; } ///< Only whoever practises does
+        double holds() const { return std::max(m_holds[0], m_holds[1]); } ///< On to a wall, or goes for it
+        double leans() const { return m_grips[0].load + m_grips[1].load; } ///< How much of its weight its hands take
+        int legs() const { return static_cast<int>(m_legs.size()); }
         double fears() const { return m_fear; } ///< That it falls: from 0 to 1
         double pace() const { return m_paces; } ///< How fast it gets where it should go, over about a second, next to how fast it should
         void spare(double much) { m_spare = much; } ///< Gets that much more of both than it is given, while it still learns to stand
@@ -191,6 +196,12 @@ namespace voxigen
         void fidget(bool stands);
         double m_fear{0}, m_floats{0};
         Vec3 m_tips; // Which way it tips, as seen from itself
+        std::array<double, 2> m_holds{}; // How much the left and the right hand go for something to hold on to
+        struct Hand { bool has{false}; Vec3 there, on, out; double load{0}, waits{0}; }; // From the shoulder, as the body faces. Where in the world, and which way is away from it
+        std::array<Hand, 2> m_grips;
+        double m_needs{0};
+        std::array<double, 2> m_weak{};
+        void steady(double low);
         void fear(const Moment &want, double low, bool flies);
         double strays() const; ///< From 0, as fast as it should be, more or less, up
         void measure(const std::vector<std::vector<char>> &touches); // What the motion takes

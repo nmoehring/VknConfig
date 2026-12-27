@@ -118,6 +118,7 @@ namespace voxigen
             c.pressed = c.press, c.press = c.rubbed = 0;
         for (Joint &j : joints)
             j.pulled = 0;
+        for (Grasp &g : grasps) g.load = 0;
         bumped = 0, bumpedBy = {}, spent = 0;
     }
     void Rig::finish(int substeps)
@@ -568,6 +569,24 @@ namespace voxigen
             spinBy(a.turn, ease(a, cross(ra, by)) * -1);
         }
     }
+    void Rig::grasp(Grasp &g, double dt)
+    {
+        Part &p = parts[static_cast<size_t>(g.part)];
+        const auto pull = [&](Vec3 off, double most)
+        {
+            const double far = length(off);
+            if (far < 1e-6 || most <= 0) return 0.0;
+            const Vec3 n = off * (1 / far), r = turned(p.turn, g.self - p.center), t = cross(r, n);
+            const double loose = p.lighter + dot(t, ease(p, t)), k = std::min(far / loose, most * dt * dt);
+            p.at = p.at + n * (k * p.lighter), spinBy(p.turn, ease(p, t * k));
+            return k / (dt * dt);
+        };
+        const Vec3 off = g.on - (p.at + turned(p.turn, g.self - p.center));
+        const double away = dot(off, g.out); // Above 0, it is pushed into what it holds on to
+        double took = 0;
+        if (away > 0) took = pull(g.out * away, g.strong), pull(off - g.out * away, g.rubs * took);
+        g.load += took * dt;
+    }
     void Rig::quiet(double dt)
     {
         for (const Met &m : m_met)
@@ -594,6 +613,7 @@ namespace voxigen
                 pushApart(c, dt);
         if (walled && solid)
             grain > 0 && !shells.empty() ? meetWalls(dt) : lean(dt);
+        for (Grasp &g : grasps) grasp(g, dt);
         if (calm) this->join(dt); // Whatever was pushed is put back together, or it snaps back at the next step
         for (Part &p : parts)
         {

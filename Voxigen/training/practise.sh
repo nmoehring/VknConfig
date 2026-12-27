@@ -20,6 +20,7 @@ then
     try 5 g++ -O2 -march=native
     exit
 fi
+if [ "$1" = beasts ]; then LEGS=4; export LEGS; set -- follow "$2" "$3"; fi
 if [ "$1" = follow ] # What every body starts from, as letters
 then
     ALL="../VoxFollow.cpp ../VoxField.cpp ../VoxMotion.cpp ../VoxPosing.cpp ../VoxRig.cpp ../VoxShell.cpp ../VoxPerson.cpp ../VoxWorkshop.cpp ../VoxDag.cpp ../VoxGrowth.cpp ../VoxSculpt.cpp ../VoxBuild.cpp ../VoxRecipe.cpp ../VoxRuin.cpp ../VoxGrove.cpp ../VoxAlgebra.cpp ../VoxMesh.cpp ../VoxLand.cpp ../VoxMind.cpp ../VoxWalker.cpp"

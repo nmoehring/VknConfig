@@ -100,6 +100,8 @@ namespace voxigen
             int pain{50};    ///< How much it bears before it gives up. 100 is anything.
             int pace{12};    ///< How far its speed may be from the motion's, in percent of that, before it counts against it. Four times that for long ends a try. 100 is any speed.
             int fidget{40};  ///< How much it moves about while it only stands, as joints get stiff that aren't used. 0 is not at all.
+            int hold{-1};    ///< Whether there is something to hold on to: a wall. It is always there at first, and later in so many tries out of 100. Below 0 there never is.
+            int limp{0};     ///< How weak one of its legs is, and how much it hurts to stand on. Never the same one for long.
             bool operator==(const Practice &) const = default;
         } practice;
         static const std::vector<std::string> &grounds();

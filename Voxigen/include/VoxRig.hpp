@@ -170,6 +170,16 @@ namespace voxigen
         bool calm{false};
         double spent{0};  ///< What the muscles spent in the last frame: on turning something, some on slowing it down, and on only holding it as well
         static constexpr double HOLDS = 1, SLOWS = 0.3; ///< Holding costs as much as turning that hard at so many radians a second. Slowing down is cheaper than speeding up.
+        /// A palm on something that stands still: it pushes and rubs, but can't pull
+        struct Grasp
+        {
+            int part;
+            Vec3 self, on, out; ///< Where on the part, where in the world, and which way is away from it
+            double strong;      ///< The most it takes, as a force
+            double rubs;        ///< How much it holds sideways, of what it is pressed on with
+            double load{0};     ///< What it took on the whole in the last frame
+        };
+        std::vector<Grasp> grasps;
         double grip{0.9}; ///< How well feet hold on to the ground, next to how hard they are pressed on it
         std::function<double(double x, double z)> slick; ///< How well the ground holds there, next to elsewhere, if that differs
         Vec3 drift;       ///< Pulls on all of it sideways, as when the ground tips
@@ -212,6 +222,7 @@ namespace voxigen
         std::vector<Met> m_met;
         void quiet(double dt);
         void join(double dt);
+        void grasp(Grasp &g, double dt);
         std::vector<Pair> m_self;
         std::vector<std::pair<int, Vec3>> m_near; // Points that may touch a wall in this frame
         static bool press(Rig *a, const Flesh &f, Vec3 p, Rig *b, const Flesh *g, Vec3 q, Vec3 moved, double wide, double dt);
