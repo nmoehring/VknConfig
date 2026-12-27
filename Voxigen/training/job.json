@@ -1,54 +1,19 @@
 {
-  "about": "The first lessons again, with toes, fidgeting, arms that go out, and a pace to keep, on the compiler from home",
+  "about": "A look at whether each machine agrees with home",
   "tasks": [
     {
-      "name": "follow-k",
+      "name": "quick-24",
       "what": "follow",
-      "soft": 0.1,
-      "seed": 31,
-      "minutes": 70
-    },
-    {
-      "name": "follow-l",
-      "what": "follow",
-      "soft": 0.1,
-      "seed": 32,
-      "minutes": 70
-    },
-    {
-      "name": "follow-m",
-      "what": "follow",
-      "soft": 0.1,
-      "seed": 33,
-      "minutes": 70
-    },
-    {
-      "name": "follow-n",
-      "what": "follow",
-      "soft": 0.1,
-      "seed": 34,
-      "minutes": 70
-    },
-    {
-      "name": "follow-o",
-      "what": "follow",
-      "soft": 0.1,
-      "seed": 35,
-      "minutes": 70
-    },
-    {
-      "name": "follow-p",
-      "what": "follow",
-      "soft": 0.1,
-      "seed": 36,
-      "minutes": 70
-    },
-    {
-      "name": "compare",
-      "what": "compare",
       "soft": 0,
       "seed": 1,
-      "minutes": 1,
+      "minutes": 0.2
+    },
+    {
+      "name": "quick-26",
+      "what": "follow",
+      "soft": 0,
+      "seed": 1,
+      "minutes": 0.2,
       "os": "ubuntu-latest"
     }
   ]

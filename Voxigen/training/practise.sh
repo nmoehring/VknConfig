@@ -26,7 +26,9 @@ then
     mkdir -p /tmp/o; for f in $ALL; do echo "$f"; done | xargs -P4 -I{} sh -c 'g++ -std=c++20 -Ofast -march=native -I../include -include algorithm -include cstdint -c {} -o /tmp/o/$(basename {}).o'
     for w in exam_follow train_follow_all; do g++ -std=c++20 -Ofast -march=native -I../include -include algorithm $w.cpp /tmp/o/*.o -pthread -o /tmp/$w; done
     cd ../recipes
+    grep "model name" /proc/cpuinfo | head -1; g++ --version | head -1
     echo "before:"; /tmp/exam_follow
+    if [ "$2" = 0.2 ]; then g++ -std=c++20 -O2 -I../include -include algorithm -include cstdint -w ../training/exam_follow.cpp ../VoxFollow.cpp /tmp/o/[!V]*.o $(ls /tmp/o/V*.o | grep -v VoxFollow.cpp.o) -pthread -o /tmp/exam_o2 2>/dev/null || g++ -std=c++20 -O2 -I../include -include algorithm -include cstdint -w ../training/exam_follow.cpp ../VoxFollow.cpp $(ls /tmp/o/V*.o | grep -v VoxFollow.cpp.o) -pthread -o /tmp/exam_o2; echo "that one file without speed-ups:"; /tmp/exam_o2; fi
     /tmp/train_follow_all "$2" /tmp/letters - | awk 'NR % 5 == 1'
     echo "after:"; /tmp/exam_follow /tmp/letters
     echo "LEARNED follow"; gzip -9c /tmp/letters | base64 -w 0; echo; echo "END"
