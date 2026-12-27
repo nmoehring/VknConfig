@@ -1025,7 +1025,7 @@ namespace voxigen
         double rubbed = 0, lands = 0;
         for (const auto *corners : {&m_rig.feet, &m_rig.rest})
             for (const Rig::Corner &c : *corners)
-                rubbed += c.rubbed * (c.skin < 1 ? 1 : 0.3), lands += c.skin < 1 ? c.press : 0; // Soles feel less
+                rubbed += c.rubbed * (c.skin < 1 ? 1 : 0.08), lands += c.skin < 1 ? c.press : 0; // Soles feel less
         // The motion's own way is not held against it: whoever wants a split gets one
         m_aches = {std::max(0.0, this->hurts() - std::min(1.0, this->moment(m_time).bends) - 0.05), rubbed / FRAME / (weight * TALL), std::max(0.0, lands / weight - 1.2)};
         if (m_practice.pain < 100)
