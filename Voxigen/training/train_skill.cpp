@@ -5,6 +5,7 @@
 // NONE=1 trains the first network by itself instead. OUT is a file to write all of it to.
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <thread>
@@ -33,7 +34,7 @@ int main(int many, char **args)
     const bool none = std::getenv("NONE");
     Knowledge knows = none ? below : Teacher::onTop(below, args[4], std::stoi(args[5]), bodies[0], &ranked);
     if (!none) { std::printf("linked to"); for (int l : knows.skills.back().links) std::printf(" %d", l); std::puts(""); }
-    Teacher teacher{knows, std::stod(args[7]), std::stoi(args[6]), 0.5};
+    Teacher teacher{knows, std::stod(args[7]), std::stoi(args[6]), std::getenv("LEVEL") ? std::atof(std::getenv("LEVEL")) : 0.5};
     teacher.ranked(ranked);
     const auto began = std::chrono::steady_clock::now();
     const auto exam = [&](const Knowledge &k, double level)

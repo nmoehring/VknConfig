@@ -2,5 +2,5 @@
 #pragma once
 namespace voxigen
 {
-    constexpr const char *LEARNED_FOLLOW = R"learned(FhIk>]CVM^`L>]N[g_J\Zg\]fC[K`I\DaVAda@=b4e]gNgcefBSIHKHCFd\ASa^=ZOYWXU[c9aIF@`WE]kB?\?\T]YUHJe]dEd\ELXLDcaKSGA\[[bD^ZJgdb]GBTWBU]AA`W@F@PLAFXI`LZedBF^`ZPc]`b\G`E]gb`[WDJeD@DgY]bGB]A>;@^K[ib\AGIEG>]>B^_<D`]ZV]MEdCdcFK=BLD@^F`D_=UbL^[[g\?][acaDZ=f^AJ9[Y>8GdFAUID`_^YIGB_fKHCiFF>ZiaDW>WAA?=V[WUAG\=LF[_kkb=dl>Z`ZV]n`abMB?MXJWg_\ELECDXUZU_HX]]WYELMLHXILMXZKL_W_^OD@cWcbGE?\VB`Na=_YGX^?^bHc`]F_HXUa`_fI?^bFK@ACYhG<V\>hOEbN<`Z`[WDg>>X>Mt9fo-h?+zt[6IaS4^m)learned";
+    constexpr const char *LEARNED_FOLLOW = R"learned([JVcEaHVJIY>@FLa]_E@H\>]HIIBTdS@dDA\aCYE9HFFCGKZIKc;JFCN__BCCg@;=Uj`_[GN>F\NWcI<K_STFV\IbYW?EjOgCfc>GCA_a^IEAC^aagLEaaedbbYIb`L^`W`fJ=MH]dDC`=FGF?aAX]_VeRD`JcE`BIKJb^_HdkJeedaGLeHfGEIFe>UgN`DcF`GFgKA[S?L`^aZ\KH\A^cEX@CX;V;fR=FGaaU\B_LX_<I]VcEFDdK?c>YG?:_hWU^HWGYN]_FUAhE@?I=aaW_XXH=dZFHF;HZ\=G[@eBaM[FL=]dWIXDZGY`_c\PCDH@ga]UE[LAE\]bX^KJ^TWXIXVMHRIHW\XXOXXFF`GD`SJKX[AWVCdHe=_CZHd=]^\ia_FM]]`D_]CTTFRFBYeEFJIIEC@ieEiXDJ>\^bYg_H[@^n5cj,cN+zvB4m^U2`n)learned";
 }
