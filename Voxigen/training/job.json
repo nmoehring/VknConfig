@@ -1,47 +1,61 @@
 {
-  "about": "One first network for everyone on two legs, whatever bones they have, with a real person's walk and dizzy spells beside a wall. And one for beasts.",
+  "about": "How the people of the town walk: a real person's walk, on all four of them, from standing to standing.",
   "tasks": [
     {
-      "name": "two-a",
-      "what": "follow",
-      "soft": 0.1,
-      "seed": 41,
-      "minutes": 75
+      "name": "folk-a",
+      "what": "folk",
+      "soft": 0.5,
+      "seed": 100,
+      "minutes": 70
     },
     {
-      "name": "two-b",
-      "what": "follow",
-      "soft": 0.1,
-      "seed": 42,
-      "minutes": 75
+      "name": "folk-b",
+      "what": "folk",
+      "soft": 0.25,
+      "seed": 110,
+      "minutes": 70
     },
     {
-      "name": "two-c",
-      "what": "follow",
-      "soft": 0.1,
-      "seed": 43,
-      "minutes": 75
+      "name": "folk-c",
+      "what": "folk",
+      "soft": 1,
+      "seed": 120,
+      "minutes": 70
     },
     {
-      "name": "beasts-a",
-      "what": "beasts",
-      "soft": 0.1,
-      "seed": 51,
-      "minutes": 75
+      "name": "folk-d",
+      "what": "folk",
+      "soft": 0.5,
+      "seed": 101,
+      "minutes": 70
     },
     {
-      "name": "beasts-b",
-      "what": "beasts",
-      "soft": 0.1,
-      "seed": 52,
-      "minutes": 75
+      "name": "folk-e",
+      "what": "folk",
+      "soft": 0.25,
+      "seed": 111,
+      "minutes": 70
     },
     {
-      "name": "beasts-c",
-      "what": "beasts",
-      "soft": 0.1,
-      "seed": 53,
-      "minutes": 75
+      "name": "folk-f",
+      "what": "folk",
+      "soft": 0.5,
+      "seed": 102,
+      "minutes": 70
+    },
+    {
+      "name": "folk-g",
+      "what": "folk",
+      "soft": 0.2,
+      "seed": 112,
+      "minutes": 70
+    },
+    {
+      "name": "folk-h",
+      "what": "folk",
+      "soft": 0.7,
+      "seed": 130,
+      "minutes": 70
     }
   ]
 }

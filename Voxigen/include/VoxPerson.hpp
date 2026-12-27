@@ -125,6 +125,7 @@ namespace voxigen
         static constexpr double LANDS = 0.7; ///< How long they are busy with landing
 
     private:
+        friend class Folk;
         void decide();
         void rise();
         void land(const std::array<std::array<double, 9>, 2> &plan, double t);

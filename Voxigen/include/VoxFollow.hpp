@@ -94,12 +94,22 @@ namespace voxigen
     {
     public:
         static constexpr double FRAME = 1.0 / 60, GRAVITY = 140, TALL = 13, SOFT = 0.1; ///< Every body is as large as this while it learns: its hips are at 13
-        Follower(const Puppet &puppet, const Motion &motion, std::function<double(double x, double z)> ground = {});
+        /// scale: how long one of its voxels is, if it has to be as large as it is, and not TALL
+        Follower(const Puppet &puppet, const Motion &motion, std::function<double(double x, double z)> ground = {}, double scale = 0);
 
         /// At some moment of the motion, moving as it does then
         void place(double x, double z, double way, double moment, bool moving = true);
         void steer(double way) { m_way = way; }
         void step(const Knowledge &knows);
+        /// The two halves of a step, for those who are moved together with others: what it does with its muscles, and, after Rig::step, how that felt
+        void begin(const Knowledge &knows);
+        void end();
+        char lies() const { return static_cast<char>(m_fallen || m_hasLow); } ///< Whoever may be on the floor can touch it with everything
+        /// A body can be moved by others than this, and handed over in the middle of it. Parts and feet are in the order of the puppet's pieces, left foot first.
+        std::pair<double, double> nearest(const std::vector<Rig::Part> &pieces, double way) const; ///< When in the motion it is most like that, and how far off that is
+        void take(const std::vector<Rig::Part> &pieces, double way, double time, const std::vector<double> &press);
+        void give(std::vector<Rig::Part> &pieces, std::vector<double> &press) const;
+        Rig &body() { return m_rig; }
         std::vector<double> *listens{nullptr}; ///< Gets what the neurons say, leg after leg, if it is there
         void push(Vec3 speed);
         /// It is in a world from now on. rough: how much of its ups and downs there is, from 0 to 1, as seen from x, z.
@@ -165,6 +175,7 @@ namespace voxigen
         const Rig &rig() const { return m_rig; }
 
     private:
+        void fresh(double way, double time);
         struct Leg
         {
             int thigh, shin{-1}, foot{-1}, toes{-1}; // Parts
@@ -221,7 +232,7 @@ namespace voxigen
         bool m_hasLow{false}; // Whether any of the motion is on the floor
         double m_wasLow{0}, m_wrong{0}; // For how long it has been far from what it should do
         Quat m_facing;
-        double m_scale, m_seconds, m_go, m_time{0}, m_way{0}, m_effort{0};
+        double m_scale, m_tall, m_seconds, m_go, m_tempo{1}, m_time{0}, m_way{0}, m_effort{0};
         double m_side, m_turn;
         // What a push started: where it runs from it, how far that turns it, and a beat to step to
         Vec3 m_run;

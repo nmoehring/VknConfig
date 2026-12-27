@@ -20,6 +20,17 @@ then
     try 5 g++ -O2 -march=native
     exit
 fi
+if [ "$1" = folk ] # How the people of the town walk. The third is how much what lies below may change
+then
+    cd ..
+    mkdir -p /tmp/o; for f in *.cpp; do [ $f = VoxRenderer.cpp ] || echo "$f"; done | xargs -P4 -I{} sh -c 'g++ -std=c++20 -Ofast -march=native -Iinclude -include algorithm -include cstdint -w -c {} -o /tmp/o/{}.o'
+    g++ -std=c++20 -Ofast -march=native -Iinclude -include algorithm -w training/train_folk.cpp /tmp/o/*.o -pthread -o /tmp/train_folk
+    case $((SEED % 10)) in 1) MOST=16; export MOST;; 2) NEW=14; export NEW;; esac
+    MINUTES=$2; export MINUTES
+    /tmp/train_folk recipes/motions/relaxed.txt /tmp/folk.txt 100000 0.3 "$3"
+    echo "LEARNED folk"; gzip -9c /tmp/folk.txt | base64 -w 0; echo; echo "END"
+    exit
+fi
 if [ "$1" = beasts ]; then LEGS=4; export LEGS; set -- follow "$2" "$3"; fi
 if [ "$1" = follow ] # What every body starts from, as letters
 then

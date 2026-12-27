@@ -9,6 +9,7 @@
 #include "../Voxigen/include/VoxMotion.hpp"
 #include "../Voxigen/include/VoxPosing.hpp"
 #include "../Voxigen/include/VoxFollow.hpp"
+#include "../Voxigen/include/VoxFolk.hpp"
 #include "../Voxigen/include/VoxRecipe.hpp"
 #include "../Voxigen/include/VoxShell.hpp"
 
@@ -715,4 +716,31 @@ TEST(FollowTest, OnAllFoursEveryLimbIsALeg)
     for (int f = 0; f < 200; ++f) body.step(knows);
     EXPECT_FALSE(body.fallen()); // Its front paws used to sink into the ground, and to count as bare hands
     EXPECT_LT(body.pain(), 0.5);
+}
+
+// One body, and two sets of nerves for it
+TEST(FolkTest, AWalkTakesTheBodyOverAndGivesItBack)
+{
+    const std::string here = __FILE__;
+    std::ifstream in{here.substr(0, here.find_last_of("/\\") + 1) + "../Voxigen/recipes/motions/relaxed.txt"};
+    const Motion walk = Motion::read({std::istreambuf_iterator<char>(in), {}});
+    const auto gait = Folk::Gait::of(walk, Person::Cowboy);
+    ASSERT_TRUE(gait);
+    EXPECT_FALSE(Folk::Gait::of(Motion::read("motion Stand\nseconds 2\nloop\nbone chest swing 0\n"), Person::Cowboy)); // Nobody learned that, and it goes nowhere
+    Folk someone{[](double, double) { return 0.0; }, Person::Cowboy};
+    someone.place(3, 4, 0.5), someone.walks(gait);
+    bool walked = false;
+    int frame = 0;
+    for (; frame < 400 && !someone.walking(); ++frame) someone.order(std::min(0.6, frame * 0.02), 0), someone.step();
+    ASSERT_TRUE(someone.walking());
+    walked = true;
+    // It is where it was, whoever moves it, and the parts of the one are those of the other
+    const Vec3 at = someone.pose(Person::Chest).at;
+    someone.order(0.6, 0), someone.step();
+    EXPECT_LT(length(someone.pose(Person::Chest).at - at), 0.6);
+    EXPECT_NEAR(length(someone.rig().parts[0].at - someone.pose(Person::Pelvis).at), 0, 1e-9);
+    someone.walks(nullptr);
+    EXPECT_FALSE(someone.walking());
+    for (int f = 0; f < 200; ++f) someone.order(0.6, 0), someone.step(), walked = someone.walking();
+    EXPECT_FALSE(walked);
 }
