@@ -662,3 +662,57 @@ TEST(EffortTest, NobodyShakesWhoOnlyStands)
     }
     EXPECT_LT(shakes, 0.25); // It was 0.52 when contacts threw it
 }
+
+TEST(HoldTest, WhoeverIsDizzyBesideAWallPutsAHandOnIt)
+{
+    const Knowledge knows{FollowNetwork::learned()};
+    const auto leans = [&](bool wall, double dizzy)
+    {
+        Follower body{Puppet::person(3), Motion::read(written("breathe"))};
+        if (wall) body.amid([](Vec3 p) { return p.z > 5; }, 0.8);
+        body.place(0, 0, 0, 0), body.sways(0, dizzy, 4);
+        double most = 0;
+        for (int f = 0; f < 300; ++f) body.step(knows), most = std::max(most, body.leans());
+        return most;
+    };
+    EXPECT_GT(leans(true, 0.6), 0.02);
+    EXPECT_EQ(leans(true, 0), 0); // Nobody needs it who stands well
+    EXPECT_EQ(leans(false, 0.6), 0);
+}
+TEST(HoldTest, ItsWordsAreReadAndWritten)
+{
+    const Motion m = Motion::read(written("breathe") + "\npractice flat 50 gravity 100 shoves 100 hold 0 limp 60\n");
+    EXPECT_EQ(m.practice.hold, 0);
+    EXPECT_EQ(m.practice.limp, 60);
+    EXPECT_EQ(Motion::read(m.write()).practice, m.practice);
+    EXPECT_EQ(Motion::read(written("breathe")).practice.hold, -1);
+}
+TEST(FollowTest, ARecordingHasItsFeetOnTheGround)
+{
+    // Otherwise whoever follows it is told that it flies
+    Follower body{Puppet::person(3), Motion::read(written("relaxed"))};
+    EXPECT_EQ(body.legs(), 2);
+    const Knowledge knows{FollowNetwork::learned()};
+    body.help = 1;
+    double fears = 0;
+    for (int f = 0; f < 240; ++f) body.steer(body.base()), body.step(knows), fears = std::max(fears, body.fears());
+    EXPECT_FALSE(body.fallen());
+}
+TEST(FollowTest, OnAllFoursEveryLimbIsALeg)
+{
+    VoxDag tree{6};
+    tree.build([](uint32_t x, uint32_t y, uint32_t z_) -> Material
+    {
+        const int z = static_cast<int>(z_) - 32;
+        const bool body = x >= 10 && x < 50 && y >= 10 && y < 19 && std::abs(z) <= 6, leg = y <= 10 && ((x >= 11 && x < 16) || (x >= 44 && x < 49)) && std::abs(z) <= 6 && std::abs(z) >= 3, head = x >= 48 && x < 60 && y >= 16 && y < 25 && std::abs(z) <= 4;
+        return body || leg || head ? 1 : 0;
+    });
+    Puppet::Plan plan;
+    plan.kind = Puppet::FourLegs, plan.legs = 60;
+    Follower body{Puppet::planned(tree, plan), Motion::read(written("breathe"))};
+    EXPECT_EQ(body.legs(), 4);
+    const Knowledge knows{FollowNetwork::learned(4)};
+    for (int f = 0; f < 200; ++f) body.step(knows);
+    EXPECT_FALSE(body.fallen()); // Its front paws used to sink into the ground, and to count as bare hands
+    EXPECT_LT(body.pain(), 0.5);
+}
