@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <thread>
@@ -30,25 +31,26 @@ int main(int count, char **args)
 {
     const auto read = [](const std::string &f) { std::ifstream in{f}; return std::string{std::istreambuf_iterator<char>(in), {}}; };
     struct Lesson { std::string name; std::vector<Follower> bodies; double level{0}, share{1}; }; // One body for each thread
-    constexpr int THREADS = 2, PAIRS = 24, AT_ONCE = 4;
+    const int THREADS = static_cast<int>(std::max(1u, std::thread::hardware_concurrency())); constexpr int PAIRS = 24, AT_ONCE = 4;
     std::vector<Lesson> lessons;
     const auto add = [&](const std::string &motion, const Puppet &who, const std::string &name) { lessons.push_back({motion + " " + name, std::vector<Follower>(THREADS, Follower{who, Motion::read(read("motions/" + motion + ".txt"))})}); };
     for (int who = 0; who < 4; ++who)
     {
         const Puppet p = Puppet::person(who);
         add("walk", p, std::to_string(who));
+        if (who % 2) add("turn", p, std::to_string(who)); else add("sidestep", p, std::to_string(who));
         if (who % 2) add("breathe", p, std::to_string(who)), add("run", p, std::to_string(who));
         else add("dance", p, std::to_string(who)), add("wave", p, std::to_string(who));
     }
     add("trot", dog(0), "dog"), add("trot", dog(1), "horse");
     std::vector<float> from;
-    if (count > 3) from = FollowNetwork::read(read(args[3]))->numbers();
+    if (count > 3) from = args[3] == std::string{"-"} ? FollowNetwork::learned().numbers() : FollowNetwork::read(read(args[3]))->numbers(); // - is what comes with the engine
     Teacher teacher{from, PAIRS};
     if (count > 4) teacher.become(from, static_cast<uint32_t>(std::stoi(args[4])), 0.6);
     if (!from.empty()) for (Lesson &l : lessons) l.level = l.name[0] == 'j' ? 0 : l.name[0] == 'r' || l.name[0] == 't' ? 0.4 : 0.8;
     const auto began = std::chrono::steady_clock::now();
     const auto passed = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count() / 60; };
-    std::mt19937 random{3};
+    std::mt19937 random{std::getenv("SEED") ? static_cast<uint32_t>(std::atoi(std::getenv("SEED"))) : 3u};
     for (int r = 1; passed() < std::stod(args[1]); ++r)
     {
         std::vector<size_t> now;
@@ -85,4 +87,5 @@ int main(int count, char **args)
             std::ofstream{args[2]} << FollowNetwork::from(teacher.numbers()).write();
         }
     }
+    std::ofstream{args[2]} << FollowNetwork::from(teacher.numbers()).write();
 }

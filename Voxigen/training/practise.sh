@@ -3,6 +3,18 @@
 # at the end, packed, after what an exam says of it before and after.
 set -e
 cd "$(dirname "$0")"
+if [ "$1" = follow ] # What every body starts from, as letters
+then
+    ALL="../VoxFollow.cpp ../VoxField.cpp ../VoxMotion.cpp ../VoxPosing.cpp ../VoxRig.cpp ../VoxShell.cpp ../VoxPerson.cpp ../VoxWorkshop.cpp ../VoxDag.cpp ../VoxGrowth.cpp ../VoxSculpt.cpp ../VoxBuild.cpp ../VoxRecipe.cpp ../VoxRuin.cpp ../VoxGrove.cpp ../VoxAlgebra.cpp ../VoxMesh.cpp ../VoxLand.cpp ../VoxMind.cpp ../VoxWalker.cpp"
+    mkdir -p /tmp/o; for f in $ALL; do echo "$f"; done | xargs -P4 -I{} sh -c 'g++ -std=c++20 -Ofast -march=native -I../include -c {} -o /tmp/o/$(basename {}).o'
+    for w in exam_follow train_follow_all; do g++ -std=c++20 -Ofast -march=native -I../include $w.cpp /tmp/o/*.o -pthread -o /tmp/$w; done
+    cd ../recipes
+    echo "before:"; /tmp/exam_follow
+    /tmp/train_follow_all "$2" /tmp/letters - | awk 'NR % 5 == 1'
+    echo "after:"; /tmp/exam_follow /tmp/letters
+    echo "LEARNED follow"; gzip -9c /tmp/letters | base64 -w 0; echo; echo "END"
+    exit
+fi
 case $1 in person) OWN=VoxPersonNetwork.hpp;; rise) OWN=VoxRisePlan.hpp;; landing) OWN=VoxLandingNetwork.hpp;; *) echo "unknown: $1"; exit 1;; esac
 ALL="../VoxPerson.cpp ../VoxRig.cpp ../VoxShell.cpp ../VoxDag.cpp"
 FLAGS="-std=c++20 -Ofast -march=native -I../include -DPERSON_SOFT=$3 -DPERSON_CALM=${CALM:-1} -pthread"

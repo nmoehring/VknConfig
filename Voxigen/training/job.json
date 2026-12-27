@@ -42,6 +42,27 @@
       "soft": 0.35,
       "seed": 16,
       "minutes": 60
+    },
+    {
+      "name": "follow-a",
+      "what": "follow",
+      "soft": 0.1,
+      "seed": 3,
+      "minutes": 60
+    },
+    {
+      "name": "follow-b",
+      "what": "follow",
+      "soft": 0.1,
+      "seed": 4,
+      "minutes": 60
+    },
+    {
+      "name": "follow-c",
+      "what": "follow",
+      "soft": 0.1,
+      "seed": 5,
+      "minutes": 60
     }
   ]
 }
