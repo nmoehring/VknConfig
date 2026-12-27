@@ -1,48 +1,6 @@
 {
-  "about": "Contacts that only stop things, energy that counts, and soles that feel little",
+  "about": "The first lessons of every body, with contacts that only stop things, energy and pain",
   "tasks": [
-    {
-      "name": "balance-calm-a",
-      "what": "person",
-      "soft": 0.35,
-      "seed": 11,
-      "minutes": 60
-    },
-    {
-      "name": "balance-calm-b",
-      "what": "person",
-      "soft": 0.35,
-      "seed": 12,
-      "minutes": 60
-    },
-    {
-      "name": "balance-calm-c",
-      "what": "person",
-      "soft": 0.35,
-      "seed": 13,
-      "minutes": 60
-    },
-    {
-      "name": "balance-calm-d",
-      "what": "person",
-      "soft": 0.35,
-      "seed": 14,
-      "minutes": 60
-    },
-    {
-      "name": "balance-calm-e",
-      "what": "person",
-      "soft": 0.35,
-      "seed": 15,
-      "minutes": 60
-    },
-    {
-      "name": "balance-calm-f",
-      "what": "person",
-      "soft": 0.35,
-      "seed": 16,
-      "minutes": 60
-    },
     {
       "name": "follow-a",
       "what": "follow",
@@ -62,6 +20,13 @@
       "what": "follow",
       "soft": 0.1,
       "seed": 5,
+      "minutes": 60
+    },
+    {
+      "name": "follow-d",
+      "what": "follow",
+      "soft": 0.1,
+      "seed": 6,
       "minutes": 60
     }
   ]

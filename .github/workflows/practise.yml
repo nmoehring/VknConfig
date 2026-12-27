@@ -8,8 +8,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: practise
-  cancel-in-progress: true
+  group: practise-${{ github.sha }}
+  cancel-in-progress: false
 jobs:
   plan:
     runs-on: ubuntu-latest

@@ -229,6 +229,9 @@ A motion is a text of its own, not a part of a place. It doesn't say which model
         wind 40               how hard it blows, in gusts, from another side every time
         carry 20              the most it holds in its hands, in percent of its own weight
         pack 30               and the most it has on its back
+        energy 140            what it gets to spend, in percent of what the motion takes. Moving, lifting and holding a limb out
+                              all cost some, and so does rubbing. A try ends when none is left. 400 is as much as it likes.
+        pain 50               how much it bears, from joints bent too far, chafing and hard landings, before it gives up. 100 is anything.
     in ice                    it practises in that world instead, on its ground and with its wind, sway, grip and gravity
     free                      nobody shows it how: it finds its own way to go. Bones aren't needed then.
     learned ^<CX^DebT...      what a body learned by practising it, one letter for each number of its network. Leave

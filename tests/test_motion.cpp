@@ -613,3 +613,52 @@ TEST(ShellTest, ArmsStayOutOfTheBody)
     EXPECT_FALSE(body.fallen());
     EXPECT_LT(most, 0.33); // One of its voxels
 }
+
+static Motion still(const std::string &more) { return Motion::read("motion Hold\nseconds 2\nloop\n" + more); }
+TEST(EffortTest, HoldingALimbOutTakesMore)
+{
+    const Puppet who = Puppet::person(3);
+    const auto takes = [&](const Motion &m) { return Follower{who, m}.takes(); };
+    const double down = takes(still("bone upperarm.l swing 0\n")), out = takes(still("bone upperarm.l lean -80\n")), bent = takes(still("bone upperarm.l lean -80\nbone forearm.l swing 130\n"));
+    EXPECT_GT(out, down * 1.1);
+    EXPECT_LT(bent, out); // Nearer to the body, it is lighter
+    EXPECT_GT(takes(Motion::read(written("walk"))), 2 * takes(Motion::read(written("breathe"))));
+    EXPECT_GT(takes(Motion::read(written("run"))), 1.5 * takes(Motion::read(written("walk"))));
+}
+TEST(EffortTest, WhoeverHasTooLittleOrHurtsTooMuchGivesUp)
+{
+    const Knowledge knows{FollowNetwork::learned()};
+    const auto gives = [&](const std::string &line, double pushed)
+    {
+        Follower body{Puppet::person(3), Motion::read(written("breathe") + "\n" + line)};
+        body.help = 1; // It can't fall, so it is only about what it feels
+        for (int f = 0; f < 900; ++f)
+        {
+            if (pushed > 0 && f % 12 == 0) body.push({f % 24 ? pushed : -pushed, 0, 0});
+            body.step(knows);
+            if (body.givesUp()) return true;
+        }
+        return false;
+    };
+    EXPECT_FALSE(gives("practice flat 50 gravity 100 shoves 100", 0));
+    EXPECT_TRUE(gives("practice flat 50 gravity 100 shoves 100 energy 100 pain 100", 60));
+    EXPECT_FALSE(gives("practice flat 50 gravity 100 shoves 100 energy 400 pain 100", 60));
+}
+TEST(EffortTest, NobodyShakesWhoOnlyStands)
+{
+    const Knowledge knows{FollowNetwork::learned()};
+    Follower body{Puppet::person(3), Motion::read(written("breathe"))};
+    std::vector<Vec3> a(body.rig().parts.size()), b = a;
+    double shakes = 0;
+    for (int f = 0; f < 300; ++f)
+    {
+        body.step(knows);
+        for (size_t p = 0; p < a.size(); ++p)
+        {
+            const Vec3 s = body.rig().parts[p].spin;
+            if (f > 60) shakes += length(s - a[p] * 2 + b[p]) / static_cast<double>(a.size()) / 239;
+            b[p] = a[p], a[p] = s;
+        }
+    }
+    EXPECT_LT(shakes, 0.25); // It was 0.52 when contacts threw it
+}
