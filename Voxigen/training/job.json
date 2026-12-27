@@ -1,61 +1,61 @@
 {
-  "about": "People whose joints stop where ours do: standing, landing and getting up, learned again.",
+  "about": "One set of nerves for all that people of the town do on their feet: standing, setting off, walking, turning and stopping.",
   "tasks": [
     {
-      "name": "joints-a",
-      "what": "joints",
-      "soft": 0.35,
-      "seed": 200,
-      "minutes": 76
+      "name": "one-a",
+      "what": "folk",
+      "soft": 1,
+      "seed": 300,
+      "minutes": 78
     },
     {
-      "name": "joints-b",
-      "what": "joints",
-      "soft": 0.35,
-      "seed": 201,
-      "minutes": 76
+      "name": "one-b",
+      "what": "folk",
+      "soft": 1,
+      "seed": 310,
+      "minutes": 78
     },
     {
-      "name": "joints-c",
-      "what": "joints",
-      "soft": 0.35,
-      "seed": 202,
-      "minutes": 76
+      "name": "one-c",
+      "what": "folk",
+      "soft": 0.5,
+      "seed": 301,
+      "minutes": 78
     },
     {
-      "name": "joints-d",
-      "what": "joints",
-      "soft": 0.35,
-      "seed": 203,
-      "minutes": 76
+      "name": "one-d",
+      "what": "folk",
+      "soft": 0.5,
+      "seed": 302,
+      "minutes": 78
     },
     {
-      "name": "joints-e",
-      "what": "joints",
-      "soft": 0.35,
-      "seed": 204,
-      "minutes": 76
+      "name": "one-e",
+      "what": "folk",
+      "soft": 0.5,
+      "seed": 303,
+      "minutes": 78
     },
     {
-      "name": "joints-f",
-      "what": "joints",
-      "soft": 0.35,
-      "seed": 205,
-      "minutes": 76
+      "name": "one-f",
+      "what": "folk",
+      "soft": 0.8,
+      "seed": 312,
+      "minutes": 78
     },
     {
-      "name": "joints-g",
-      "what": "joints",
-      "soft": 0.35,
-      "seed": 206,
-      "minutes": 76
+      "name": "one-g",
+      "what": "folk",
+      "soft": 0.3,
+      "seed": 313,
+      "minutes": 78
     },
     {
-      "name": "joints-h",
-      "what": "joints",
-      "soft": 0.35,
-      "seed": 207,
-      "minutes": 76
+      "name": "one-h",
+      "what": "folk",
+      "soft": 0.8,
+      "seed": 311,
+      "minutes": 78
     }
   ]
 }

@@ -144,7 +144,7 @@ namespace voxigen
         if (s.neurons < 1 || s.neurons > MOST) return std::nullopt;
         for (size_t i = 3; i + 1 < w.size(); ++i) if (s.links.push_back(count(w[i])); s.links.back() < 0) return std::nullopt;
         const auto all = unlettered(w.back());
-        for (const int before : {HANDLESS, EARLIER}) if (all && static_cast<int>(all->size()) != s.size()) s.more = before;
+        for (const int before : {WILLLESS, HANDLESS, EARLIER}) if (all && static_cast<int>(all->size()) != s.size()) s.more = before;
         if (!all || static_cast<int>(all->size()) != s.size()) return std::nullopt;
         s.weights = *all;
         return s;
@@ -627,7 +627,39 @@ namespace voxigen
         m_rig.ground = [f = m_field, here, rough](double a, double b) { return here + (f->height(a, b) - here) * rough; };
         m_rig.slick = [f = m_field, rough](double a, double b) { return 1 + (f->grip[f->at(a, b)] - 1) * rough; };
     }
+    // Between doing nothing and doing all of it. A small will takes small, slow steps.
     const Follower::Moment &Follower::moment(double t) const
+    {
+        if (m_still.empty() || m_will >= 1) return this->moving(t);
+        const std::array<double, 3> key{t, m_will, m_clock};
+        for (size_t i = 0; i < m_mixed.size(); ++i)
+            if (m_mixedAt[i] == key && !m_mixed[i].turns.empty()) return m_mixed[i];
+        const double u = (m_clock + t - m_time) / m_stillSeconds;
+        const Moment &a = m_still[static_cast<size_t>(std::lround((u - std::floor(u)) * static_cast<double>(m_still.size() - 1)))], &b = this->moving(t);
+        const size_t i = m_mixes++ % m_mixed.size();
+        const double w = m_will;
+        const auto mix = [w](Vec3 p, Vec3 q) { return p + (q - p) * w; };
+        Moment &m = m_mixed[i];
+        m_mixedAt[i] = key, m = a;
+        for (size_t p = 0; p < m.turns.size(); ++p) m.turns[p] = blend(a.turns[p], b.turns[p], w), m.at[p] = mix(a.at[p], b.at[p]);
+        m.middle = mix(a.middle, b.middle), m.up = mix(a.up, b.up), m.goes = b.goes * w, m.yaw = b.yaw * w;
+        m.up = m.up * (1 / std::max(1e-9, length(m.up)));
+        m.low = a.low + (b.low - a.low) * w, m.hips = a.hips + (b.hips - a.hips) * w, m.bends = a.bends + (b.bends - a.bends) * w;
+        for (size_t l = 0; l < m.feet.size(); ++l) m.feet[l] = mix(a.feet[l], b.feet[l]), m.down[l] = w < 0.12 ? a.down[l] : b.down[l];
+        return m;
+    }
+    void Follower::willing()
+    {
+        if (m_still.empty()) return;
+        if (m_will < 0.02 && m_wills > 0.05 && m_legs.size() == 2) // The foot that carries less goes first: the moment just before it leaves the ground
+        {
+            const size_t first = m_legs[0].press < m_legs[1].press ? 0 : 1, last = m_moments.size() - 1;
+            for (size_t k = 1; k <= last; ++k)
+                if (m_moments[k - 1].down[first] && !m_moments[k % last].down[first]) { m_time = m_seconds * static_cast<double>(k) / static_cast<double>(last) - 0.12; break; }
+        }
+        m_will += std::clamp(m_wills - m_will, -1.8 * FRAME, 2.2 * FRAME);
+    }
+    const Follower::Moment &Follower::moving(double t) const
     {
         const auto last = static_cast<double>(m_moments.size() - 1);
         double u = t / m_seconds;
@@ -645,11 +677,18 @@ namespace voxigen
         const Moment &a = m_moments[i], &b = m_moments[i + 1];
         out.turns.resize(a.turns.size());
         for (size_t p = 0; p < a.turns.size(); ++p) out.turns[p] = blend(a.turns[p], b.turns[p], u - static_cast<double>(i));
+        if (m_still.empty() || m_will >= 1) return;
+        const auto end = static_cast<double>(m_still.size() - 1);
+        double v = (m_clock + t - m_time) / m_stillSeconds;
+        v = (v - std::floor(v)) * end;
+        const auto k = std::min(static_cast<size_t>(v), m_still.size() - 2);
+        for (size_t p = 0; p < out.turns.size(); ++p) out.turns[p] = blend(blend(m_still[k].turns[p], m_still[k + 1].turns[p], v - static_cast<double>(k)), out.turns[p], m_will);
     }
 
     void Follower::fresh(double way, double time)
     {
         m_way = way, m_time = time, m_fallen = false, m_effort = 0, m_run = {}, m_veer = m_heeds = m_beat = m_held = 0, m_clock = m_unsteady = 0, m_wrong = m_wasLow = 0, m_catches = false, m_rig.drift = m_blows = {}, m_energy = 1, m_pain = m_spends = 0, m_aches = {}, m_fixes.clear(), m_paces = 1, m_late = 0, m_itches.clear(), m_leans = m_leansTo = m_tired = 0, m_fear = m_floats = 0, m_holds = {}, m_grips = {}, m_needs = 0, m_rig.grasps.clear();
+        if (!m_still.empty()) m_will = m_wills;
         m_way = m_base = way - this->yawAt(m_time); // It faces that way now, wherever in the motion this is
     }
     // The moment of the motion that is most like how this body is and moves, and how far from it that is: in radians, more or less, for a limb that matters
@@ -783,6 +822,7 @@ namespace voxigen
     {
         const FollowNetwork &network = knows.first;
         if (listens) listens->clear();
+        this->willing();
         const double towards = m_way + this->yawAt(m_time) + m_veer;
         const Moment &want = this->moment(m_time), &soon = this->moment(m_time + 0.12), &aims = m_aims;
         this->between(m_time + LEAD, m_aims); // Muscles take a moment
@@ -890,7 +930,7 @@ namespace voxigen
         }
         double leanX = 0, leanZ = 0, tempo = 1;
         m_effort = 0;
-        const double loose = habit(13);
+        const double loose = habit(13), beats = m_still.empty() || runs ? 1 : std::min(1.0, m_will * 3); // Whoever stands has no beat
         for (size_t l = 0; l < legs; ++l)
         {
             const Leg &leg = m_legs[l];
@@ -907,7 +947,7 @@ namespace voxigen
             const Vec3 off = feet[l] - want.feet[l] + Vec3{0, 0, m_leans * LEANS}, offOthers = (others - othersWant) * (1 / n);
             const std::array<double, FollowNetwork::SENSES> feels{up.x * 3, up.z * s * 3, hipsUp.x * 3, hipsUp.z * s * 3, spin.x * s / 3, spin.y * s / 3, spin.z / 3, fast / 10, aside * s / 8,
                                                              off.x / 4, off.z * s / 4, offOthers.x / 4, offOthers.z * s / 4, leg.press * 2 - 0.5, othersPress * 2 - 0.5,
-                                                             down ? 1.0 : 0.0, downSoon ? 1.0 : 0.0, othersDown / n, std::sin(beat), std::cos(beat), std::sin(2 * beat), heading * 2 * s, tall / 3,
+                                                             down ? 1.0 : 0.0, downSoon ? 1.0 : 0.0, othersDown / n, std::sin(beat) * beats, std::cos(beat) * beats, std::sin(2 * beat) * beats, heading * 2 * s, tall / 3,
                                                              leg.front, speed.x / 15, s};
             std::array<double, Skill::MORE> more{};
             if (!knows.skills.empty())
@@ -925,6 +965,8 @@ namespace voxigen
                 // What its hands hold on to, on this side and on the other, and which leg is no good
                 const size_t near = s < 0 ? 0 : 1, l_ = l & 1;
                 more[14] = m_grips[near].has ? 1 : 0, more[15] = m_grips[near].load * 4, more[16] = m_grips[1 - near].load * 4, more[17] = m_weak[l_] * 2, more[18] = m_weak[1 - l_] * 2;
+                // And what it wants: how much it goes, and how much more or less it is about to
+                more[19] = m_still.empty() ? 0 : m_will, more[20] = m_still.empty() ? 0 : (m_wills - m_will) * 2;
             }
             std::array<double, 8> fix = knows.think(feels, more, listens);
             for (double &f : fix) f *= bold;

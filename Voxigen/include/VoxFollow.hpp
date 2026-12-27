@@ -35,8 +35,8 @@ namespace voxigen
     /// turned out to matter. What it says is added to what they say, so with nothing learned yet it changes nothing.
     struct Skill
     {
-        static constexpr int EARLIER = 9, HANDLESS = 14; ///< Those from before they could feel what they carry have only this many more senses, and those from before their hands felt what they hold on to this many
-        static constexpr int MORE = 19, SENSES = FollowNetwork::SENSES + MORE, MUSCLES = FollowNetwork::MUSCLES;
+        static constexpr int EARLIER = 9, HANDLESS = 14, WILLLESS = 19; ///< Those from before they could feel what they carry have only this many more senses, and those from before their hands felt what they hold on to this many And those from before they felt what they want this many.
+        static constexpr int MORE = 21, SENSES = FollowNetwork::SENSES + MORE, MUSCLES = FollowNetwork::MUSCLES;
         static constexpr int LINKS = 6, LEAST = 4, MOST = 16; ///< Neurons it starts with and can grow to
         std::string name;
         int neurons{0};
@@ -136,7 +136,11 @@ namespace voxigen
         Vec3 at() const;
         bool stands() const { return !m_legs.empty(); } ///< On anything that could balance it
         double scale() const { return m_scale; } ///< Of a voxel
-        double fast() const { return std::hypot(m_go, m_side); }
+        double fast() const { return std::hypot(m_go, m_side) * (m_still.empty() ? 1 : m_will); }
+        /// From now on it can also do nothing, as in that motion, and anything in between: what it wants is a signal, and all of it is felt and done by one set of nerves
+        void rests(const Follower &still) { m_still = still.m_moments, m_stillSeconds = still.m_seconds, m_will = m_wills = 0; }
+        void wants(double go, double turn) { m_wills = std::clamp(go, 0.0, 1.0), m_turn = turn; } ///< How much it wants to go, from 0 to 1, and to turn, in radians a second
+        double will() const { return m_will; }
         double turns() const { return m_turn; } ///< In radians a second
         /// One leg is weak, from 0 to 1, and hurts when it carries. 0 is the first leg.
         void limps(int leg, double much) { m_weak = {}; if (much > 0) m_weak[static_cast<size_t>(leg & 1)] = much; }
@@ -176,6 +180,7 @@ namespace voxigen
 
     private:
         void fresh(double way, double time);
+        void willing();
         struct Leg
         {
             int thigh, shin{-1}, foot{-1}, toes{-1}; // Parts
@@ -196,6 +201,12 @@ namespace voxigen
             std::vector<char> down;
         };
         const Moment &moment(double t) const;
+        const Moment &moving(double t) const; ///< Of the motion alone
+        std::vector<Moment> m_still; ///< And of doing nothing, if it can
+        double m_stillSeconds{1}, m_will{1}, m_wills{1};
+        mutable std::array<Moment, 8> m_mixed;
+        mutable std::array<std::array<double, 3>, 8> m_mixedAt{};
+        mutable size_t m_mixes{0};
         double m_takes{0}, m_spends{0}, m_energy{1}, m_pain{0}, m_spare{1};
         std::array<double, 3> m_aches{};
         double m_paces{1}, m_late{0};

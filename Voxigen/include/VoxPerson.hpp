@@ -66,7 +66,7 @@ namespace voxigen
 #define PERSON_SOFT 0.35
 #endif
 #ifndef PERSON_STOPS // Whether joints only go as far as people's do. That has to be learned with, too.
-#define PERSON_STOPS 0
+#define PERSON_STOPS 1
 #endif
 #ifndef PERSON_CALM // Whether contacts only stop things. What they learned has to have been learned with that.
 #define PERSON_CALM 1
