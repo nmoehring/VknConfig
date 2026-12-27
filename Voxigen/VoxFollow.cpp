@@ -666,6 +666,7 @@ namespace voxigen
         return out;
     }
 
+    static constexpr double TOES = 1.4, GRIPS = 1, EASY = 0.3; // Feet go astray 40% less with them
     void Follower::step(const Knowledge &knows)
     {
         const FollowNetwork &network = knows.first;
@@ -858,6 +859,13 @@ namespace voxigen
                 else sole = blend(sole, back(shin) * wanted(leg.foot), std::clamp(habit(12), 0.0, 1.0));
                 const Quat press = facing * about(X, std::clamp(edge, -0.4, 0.4)) * about(Z, -std::clamp(toe, -0.6, 0.6)) * home;
                 aim(leg.foot, low > 0 ? blend(back(shin) * press * shin * sole, relative(leg.foot) * about(Z, 0.4 * fix[4]), low) : back(shin) * press * shin * sole);
+                // Toes push back where the weight goes ahead, and let go where it goes back, with the ankle. That is most of what it takes to stand
+                // at ease. Beyond that it takes a step, and they would only push it over.
+                if (leg.toes >= 0 && carries)
+                {
+                    const double eases = held * std::clamp((EASY - std::abs(toe)) / EASY * 2, 0.0, 1.0);
+                    aim(leg.toes, relative(leg.toes) * about(Z, -eases * TOES * toe)), stiffly(leg.toes, 1 + eases * GRIPS * std::max(0.0, toe));
+                }
             }
             leanX += fix[6] / static_cast<double>(legs), leanZ += fix[7] * s / static_cast<double>(legs);
         }
@@ -1020,7 +1028,7 @@ namespace voxigen
     void Follower::feel()
     {
         const double weight = m_rig.mass() * GRAVITY;
-        static constexpr double SAVES = 3; // Seconds of it
+        static constexpr double SAVES = 3; // Seconds of it, or of a slow walk. Whoever stands can still take a few steps when shoved.
         m_spends = m_rig.spent / FRAME / (weight * TALL);
         double rubbed = 0, lands = 0;
         for (const auto *corners : {&m_rig.feet, &m_rig.rest})
@@ -1031,7 +1039,7 @@ namespace voxigen
         if (m_practice.pain < 100)
             m_pain = std::clamp(m_pain + FRAME * ((0.9 * m_aches[0] + 4 * m_aches[1] + 1.5 * m_aches[2]) / (m_practice.pain / 50.0 * m_spare) - 0.15), 0.0, 1.0);
         if (const double needs = this->needs(); m_practice.energy < 400) // As much comes in as it may spend, and some of it can be saved for when it is needed
-            m_energy = std::clamp(m_energy + FRAME * (needs * m_practice.energy / 100.0 * m_spare - m_spends) / (needs * SAVES), 0.0, 1.0);
+            m_energy = std::clamp(m_energy + FRAME * (needs * m_practice.energy / 100.0 * m_spare - m_spends) / (std::max(needs, 1.5) * SAVES), 0.0, 1.0);
     }
     double Follower::needs() const { return (0.3 + 2.6 * m_takes) * std::max(0.6, m_rig.gravity / GRAVITY) * (1 + m_loads[0] + m_loads[1] + m_loads[2]); }
     // What is decided from one frame to the next, as which foot carries, must not jerk at the joints: a muscle takes a while to do something else.
