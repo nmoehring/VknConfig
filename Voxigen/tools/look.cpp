@@ -18,6 +18,9 @@
 #include "../include/VoxRecipe.hpp"
 using namespace voxigen;
 
+// As VoxRecipe.cpp has them
+static const char *NAMES[]{"air", "amber", "butter", "berry", "rose", "teal", "mint", "cream", "icing", "red", "plate", "ink", "matcha", "chocolate", "stone", "paper", "crystal1", "crystal2", "crystal3", "crystal4", "crystal5", "crystal6", "crystal7", "skin", "hair", "denim", "steel", "wood", "glass", "umber", "bronze", "leather", "canvas", "timber", "plank", "shingle", "brick", "brass", "iron", "white"};
+
 static std::string quoted(const std::string &s)
 {
     std::string out = "\"";
@@ -94,7 +97,7 @@ int main(int count, char **args)
     std::printf("],\"numbers\":{"), more = "";
     for (const auto &[k, v] : r.state()) std::printf("%s%s:%d", more, quoted(k).c_str(), v), more = ",";
     std::printf("},\"voxels\":{"), more = "";
-    for (const auto &[m, many] : made) std::printf("%s\"%d\":%ld", more, m, many), more = ",";
+    for (const auto &[m, many] : made) std::printf("%s\"%s\":%ld", more, m < static_cast<int>(std::size(NAMES)) ? NAMES[m] : "?", many), more = ",";
     std::printf("}}\n");
     if (files.size() < 2 || made.empty()) return 0;
 

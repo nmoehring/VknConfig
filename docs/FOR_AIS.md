@@ -15,9 +15,9 @@ Everything is text: places, programs, models and motions. You don't need the app
 It needs a C++20 compiler and nothing else. The first time takes half a minute, to build. It writes one line of JSON:
 
     {"good":false,"line":3,"why":"I don't know what blue is."}
-    {"good":true,"kind":"place","name":"Hut","wide":128,"from":[0,0,0],"to":[128,47,128],"people":1,"voxels":{"12":61861, ...}}
+    {"good":true,"kind":"place","name":"Hut","wide":128,"from":[0,0,0],"to":[128,47,128],"people":1,"voxels":{"matcha":61861, ...}}
 
-The numbers under `voxels` are materials, in the order that LANGUAGE.md lists them, where air is 0. **Look at the picture** before you say
+`voxels` says how much there is of each material. **Look at the picture** before you say
 that it is done, from two sides and from inside. That a text is `good` only means that it could be read.
 
 ## What to read
