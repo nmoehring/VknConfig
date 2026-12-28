@@ -5,6 +5,7 @@
 #include <sstream>
 
 #include "../Voxigen/include/VoxGrowth.hpp"
+#include "../Voxigen/include/VoxMotion.hpp"
 #include "../Voxigen/include/VoxRecipe.hpp"
 #include "../Voxigen/include/VoxRuin.hpp"
 
@@ -276,4 +277,36 @@ TEST(Ruin, WhatLandsHardGoesToPieces)
         else EXPECT_LE(most, 3u);
         EXPECT_FALSE(ruin.busy());
     }
+}
+
+// What the guides say has to work
+TEST(GuidesTest, EveryExampleInThemGrows)
+{
+    const std::string here = __FILE__;
+    std::ifstream in{here.substr(0, here.find_last_of("/\\") + 1) + "../docs/GUIDES.md"};
+    std::stringstream all;
+    all << in.rdbuf();
+    const std::string s = all.str();
+    int recipes = 0, motions = 0;
+    for (size_t at = 0; (at = s.find("```", at)) != std::string::npos;)
+    {
+        const size_t from = s.find('\n', at) + 1, to = s.find("```", from);
+        ASSERT_NE(to, std::string::npos);
+        const std::string kind = s.substr(at + 3, from - at - 4), text = s.substr(from, to - from);
+        at = to + 3;
+        if (kind == "motion")
+        {
+            ++motions;
+            try { EXPECT_FALSE(Motion::read(text).name.empty()); }
+            catch (const Motion::Wrong &w) { ADD_FAILURE() << text << "line " << w.line << ": " << w.why; }
+            continue;
+        }
+        ++recipes;
+        Recipe r = grown(text);
+        EXPECT_TRUE(r.good()) << text << r.line() << ": " << r.error();
+        for (const auto &key : r.keys())
+            for (int k = 0; k < 7; ++k) EXPECT_EQ(r.press(key.name).wrong, "") << text;
+    }
+    EXPECT_GE(recipes, 3);
+    EXPECT_GE(motions, 1);
 }

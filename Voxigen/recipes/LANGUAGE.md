@@ -239,6 +239,9 @@ A motion is a text of its own, not a part of a place. It doesn't say which model
                               it when it can't stand well. Without this there is none.
         limp 50               how weak one of its legs gets, in percent, another one every time
     in ice                    it practises in that world instead, on its ground and with its wind, sway, grip and gravity
+    bend shin swing rest -55 easy -110 2 can -138 3 most -150 6     how far a joint of this body goes, in degrees: where it rests, where it
+                              moves easily, what it can do with effort, and where it ends. In between, it hurts. One line for each way,
+                              which are swing, lean and twist. Without these it is as people are.
     free                      nobody shows it how: it finds its own way to go. Bones aren't needed then.
     learned ^<CX^DebT...      what a body learned by practising it: its nerves, one letter for each number. Leave
                               it out, and the motion is only shown. With it, whoever follows it has weight and can fall.
@@ -254,7 +257,7 @@ whole time, the second goes twice in it, the third three times. So the thigh abo
 starting (90) from the furthest ahead. With `once` there are no pairs: middle, and then how much of half a wave, of a
 whole one, of one and a half, all of them starting at their most.
 
-Bones: hips belly chest neck head, tail1 to tail8, and with .l or .r for left and right: collar upperarm forearm hand thigh
+Bones: hips belly spine chest neck nape head (a body with fewer has some of these: it needs hips, chest and head), tail1 to tail8, and with .l or .r for left and right: collar upperarm forearm hand thigh
 shin foot toes, and fingers from the hand outwards: thumb1 thumb2 thumb3, index1, middle1, ring1, pinky1 and so on. Animals have arms for front legs, and a snake has head, bone1, bone2 and so on. Every bone is told where it points in the world, not next to
 the one it hangs on. At 0 arms and legs hang straight down and the rest stands up straight. `swing` takes what hangs
 down ahead, and what stands up back. `turn` is to the left. `lean` takes what hangs down to the left, and what stands up to the right.
