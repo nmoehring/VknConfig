@@ -752,3 +752,29 @@ TEST(MotionTest, KnowsWhereItWouldMeetItself)
     const auto start = walk.meets(0, 101);
     EXPECT_NEAR(start[100], 0, 1); // One round later it is as it was
 }
+
+// Nobody holds it, and still a knee that is folded all the way opens again by itself, as flesh and sinews push back
+TEST(FolkTest, AFoldedKneeOpensByItself)
+{
+    using namespace voxigen;
+    const auto after = [](bool firm) {
+        Person p{[](double, double) { return -1000.0; }, static_cast<Person::Look>(0)};
+        Rig &rig = p.rig();
+        size_t shin = 0;
+        for (size_t i = 1; i < rig.joints.size() && !shin; ++i)
+            if (rig.joints[i].most[0] < -2.4) shin = i; // Only a knee folds that far
+        EXPECT_GT(shin, 0u);
+        Rig::Joint &knee = rig.joints[shin];
+        const double firm_ = knee.firm;
+        const auto bent = [&] { const Quat q = back(rig.parts[static_cast<size_t>(knee.above)].turn) * rig.parts[shin].turn; return 2 * std::atan2(std::abs(q.z), std::abs(q.w)); };
+        const auto on = [&](int frames) { for (int i = 0; i < frames; ++i) Rig::step({&rig}, {0}, {}, 1.0 / 60, 14); };
+        knee.firm = 0, knee.aim = about({0, 0, 1}, -2.5), knee.strong *= 5, on(60); // Somebody folds it, and lets go
+        EXPECT_GT(bent(), 2.3);
+        for (auto &part : rig.parts) part.spin = {}, part.speed = {};
+        for (auto &j : rig.joints) j.strong = j.stiff = 1e-6;
+        knee.firm = firm ? firm_ : 0, on(40);
+        return bent();
+    };
+    EXPECT_LT(after(true), after(false) - 0.2);
+    EXPECT_LT(after(true), 2.2);
+}

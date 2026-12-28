@@ -1428,11 +1428,18 @@ namespace voxigen
             auto to = bent(straight(back(home) * j.aim * home), side);
             double most = 0;
             bool moved = false;
+            j.home = home, j.firm = PERSON_FIRM * m_strong[p];
             for (size_t a = 0; a < 3; ++a)
             {
                 const double low = std::min(r.easy[2 * a], shown[a]), high = std::max(r.easy[2 * a + 1], shown[a]); // As far as it is shown is fine
                 const double over = is[a] > high ? (is[a] - high) / std::max(0.05, r.most[2 * a + 1] - high) : is[a] < low ? (low - is[a]) / std::max(0.05, low - r.most[2 * a]) : 0;
                 most = std::max(most, std::min(over, 1.5));
+                // Flesh and sinews push back a little later than it gets uncomfortable
+                const double least = std::min(r.most[2 * a], low - 0.05), end = std::max(r.most[2 * a + 1], high + 0.05), from = std::min(low, least * PERSON_EASY), till = std::max(high, end * PERSON_EASY);
+                const size_t at = a == 0 ? 0 : a == 1 ? 2 : 4; // Swing about z, leaning about x, twist about y
+                const bool turns = (a == 1 && side > 0) || (a == 2 && side < 0);
+                j.most[at] = turns ? -end : least, j.most[at + 1] = turns ? -least : end;
+                j.soft[at] = turns ? -till : from, j.soft[at + 1] = turns ? -from : till;
                 // Aims beyond that are taken back by half, and by more the more it hurts already
                 const double keeps = 0.5 * (1 - std::min(1.0, over)), v = to[a] > high ? high + (to[a] - high) * keeps : to[a] < low ? low - (low - to[a]) * keeps : to[a];
                 moved |= v != to[a], to[a] = v;

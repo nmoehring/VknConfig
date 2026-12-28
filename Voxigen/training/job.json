@@ -1,61 +1,68 @@
 {
-  "about": "Edges that have a side: over them, along them and standing on them. And getting up beside things and on edges.",
+  "about": "Bodies whose flesh and sinews push back before a joint is at its end: walking, landing and getting up.",
   "tasks": [
     {
-      "name": "edge-a",
+      "name": "firm-a",
       "what": "folk",
       "soft": 1,
-      "seed": 600,
+      "seed": 800,
       "minutes": 79
     },
     {
-      "name": "edge-b",
+      "name": "firm-b",
       "what": "folk",
-      "soft": 0.6,
-      "seed": 610,
+      "soft": 0.7,
+      "seed": 810,
       "minutes": 79
     },
     {
-      "name": "edge-c",
-      "what": "folk",
-      "soft": 0.6,
-      "seed": 601,
-      "minutes": 79
-    },
-    {
-      "name": "edge-d",
-      "what": "folk",
-      "soft": 0.4,
-      "seed": 611,
-      "minutes": 79
-    },
-    {
-      "name": "edge-e",
+      "name": "firm-c",
       "what": "folk",
       "soft": 1,
-      "seed": 602,
+      "seed": 801,
       "minutes": 79
     },
     {
-      "name": "edge-f",
+      "name": "firm-d",
       "what": "folk",
-      "soft": 0.8,
-      "seed": 621,
+      "soft": 0.7,
+      "seed": 811,
+      "minutes": 79
+    },
+    {
+      "name": "firm-e",
+      "what": "folk",
+      "soft": 1,
+      "seed": 803,
+      "minutes": 79
+    },
+    {
+      "name": "firm-f",
+      "what": "folk",
+      "soft": 0.5,
+      "seed": 820,
       "minutes": 79
     },
     {
       "name": "rise-a",
       "what": "rise",
       "soft": 0.35,
-      "seed": 700,
-      "minutes": 70
+      "seed": 900,
+      "minutes": 79
     },
     {
       "name": "rise-b",
       "what": "rise",
       "soft": 0.35,
-      "seed": 701,
-      "minutes": 70
+      "seed": 901,
+      "minutes": 79
+    },
+    {
+      "name": "landing-a",
+      "what": "landing",
+      "soft": 0.35,
+      "seed": 950,
+      "minutes": 50
     }
   ]
 }

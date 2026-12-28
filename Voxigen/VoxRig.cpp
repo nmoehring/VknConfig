@@ -570,7 +570,7 @@ namespace voxigen
         }
         for (size_t i = 1; i < parts.size(); ++i) // Where bone meets bone
         {
-            if (!joints[i].stops || joints[i].broken)
+            if ((!joints[i].stops && joints[i].firm <= 0) || joints[i].broken)
                 continue;
             Part &a = parts[joints[i].above], &b = parts[i];
             const auto way = [](Quat q) // The axis, as long as the angle
@@ -580,11 +580,30 @@ namespace voxigen
                 return Vec3{q.x * k, q.y * k, q.z * k};
             };
             const auto &m = joints[i].most;
-            const Vec3 bent = way(back(a.turn) * b.turn), can{std::clamp(bent.x, m[2], m[3]), std::clamp(bent.y, m[4], m[5]), std::clamp(bent.z, m[0], m[1])};
-            if (bent.x == can.x && bent.y == can.y && bent.z == can.z)
+            const Vec3 bent = turned(back(joints[i].home), way(back(a.turn) * b.turn)), can{std::clamp(bent.x, m[2], m[3]), std::clamp(bent.y, m[4], m[5]), std::clamp(bent.z, m[0], m[1])};
+            if (joints[i].firm > 0) // Flesh and sinews: harder the closer it is to the end
+            {
+                const auto &s = joints[i].soft;
+                const Vec3 eased{std::clamp(bent.x, s[2], s[3]), std::clamp(bent.y, s[4], s[5]), std::clamp(bent.z, s[0], s[1])};
+                const auto past = [](double is, double low, double high, double least, double most) { return is > high ? (is - high) / std::max(0.05, most - high) : is < low ? (low - is) / std::max(0.05, low - least) : 0.0; };
+                const double much = std::min(1.2, std::max({past(bent.x, s[2], s[3], m[2], m[3]), past(bent.y, s[4], s[5], m[4], m[5]), past(bent.z, s[0], s[1], m[0], m[1])}));
+                if (much > 0)
+                {
+                    const double to = length(eased);
+                    const Vec3 off = way(a.turn * (to < 1e-9 ? Quat{} : about(turned(joints[i].home, eased) * (1 / to), to)) * back(b.turn));
+                    if (const double angle = length(off); angle > 1e-6)
+                    {
+                        const Vec3 axis = off * (1 / angle);
+                        const double k = std::min(joints[i].firm * much * much * dt * dt, 0.5 * angle / (dot(axis, ease(a, axis)) + dot(axis, ease(b, axis))));
+                        spinBy(b.turn, ease(b, axis * k));
+                        spinBy(a.turn, ease(a, axis * -k));
+                    }
+                }
+            }
+            if (!joints[i].stops || (bent.x == can.x && bent.y == can.y && bent.z == can.z))
                 continue;
             const double far = length(can);
-            const Vec3 over = way(a.turn * (far < 1e-9 ? Quat{} : about(can * (1 / far), far)) * back(b.turn));
+            const Vec3 over = way(a.turn * (far < 1e-9 ? Quat{} : about(turned(joints[i].home, can) * (1 / far), far)) * back(b.turn));
             const double angle = length(over);
             if (angle < 1e-9)
                 continue;

@@ -148,6 +148,8 @@ namespace voxigen
                     j.stops = true;
                     j.most = {most[0] * d, most[1] * d, -most[3] * d, -most[2] * d, most[4] * d, most[5] * d}; // Leaning away is -x on the right
                     if (sided && !l) j.most = {most[0] * d, most[1] * d, most[2] * d, most[3] * d, -most[5] * d, -most[4] * d};
+                    for (size_t i = 0; i < 6; ++i) j.soft[i] = j.most[i] * PERSON_EASY;
+                    j.firm = PERSON_FIRM * j.strong;
                 }
         for (int part : {Pelvis, Chest, Head})
             for (int c = 0; c < 8; ++c)

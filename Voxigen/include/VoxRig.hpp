@@ -15,6 +15,13 @@
 #include <memory>
 #include <vector>
 
+#ifndef PERSON_EASY // How much of the way a joint goes by itself, before flesh and sinews push back
+#define PERSON_EASY 0.75
+#endif
+#ifndef PERSON_FIRM // And how hard they do at the end of what it can do, next to its muscles
+#define PERSON_FIRM 2
+#endif
+
 #include "VoxDag.hpp"
 
 namespace voxigen
@@ -106,6 +113,9 @@ namespace voxigen
             double hold{0};   ///< The pull it can take before it breaks, or 0 for any
             bool stops{false}; ///< Bone meets bone where it can't go on, whatever pulls
             std::array<double, 6> most{}; ///< And that is there: least and most about its own z, x and y, in radians, from how it is at rest
+            Quat home{};                  ///< Which way the body looks, where that is not along x
+            std::array<double, 6> soft{}; ///< Up to there it goes by itself. Beyond, flesh and sinews push back,
+            double firm{0};   ///< with this at the very end, and little at first
             double snaps{0};  ///< And how far it can be bent from its aim, in radians
             double pulled{0}; ///< The pull on it, as an average over a frame
             bool broken{false};
