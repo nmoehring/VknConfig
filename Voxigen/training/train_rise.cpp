@@ -7,6 +7,7 @@
 // Many plans that differ a little are tried, and the next ones are like the best of them. At first
 // everything weighs little. It weighs more each time that most of them get up, and only then.
 #include "VoxPerson.hpp"
+#include "places.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -25,6 +26,18 @@ Person fallen(int how, uint32_t seed) // how: 0 on their front, 1 just landed
     std::mt19937 random{seed};
     const auto between = [&](double a, double b) { return a + (b - a) * (random() % 100001) / 100000.0; };
     Person p{[](double, double) { return 0.0; }, static_cast<Person::Look>(random() % Person::Looks)};
+    if (random() % 5 < 3) // Beside something, more often than not
+    {
+        auto place = std::make_shared<Place>();
+        for (int i = 0, many = 1 + static_cast<int>(random() % 3); i < many; ++i)
+        {
+            const double a = between(0, 6.283), far = between(7, 16);
+            const double s = between(2, 14), d = between(2, 14), x = std::cos(a), z = std::sin(a);
+            place->boxes.push_back({x * far + (x > 0 ? s : -s) * (std::abs(x) > std::abs(z)), z * far + (z > 0 ? d : -d) * (std::abs(x) <= std::abs(z)), s, d, between(8, 40)});
+        }
+        std::erase_if(place->boxes, [](const Place::Box &b) { return std::abs(b.x) < b.wide + 5 && std::abs(b.z) < b.deep + 5; });
+        p.rig().solid = [place](Vec3 at) { return place->solid(at); }, p.rig().grain = 0.5, p.rig().walled = !place->boxes.empty();
+    }
     for (;;) // Until they land the right way
     {
         p.place(0, 0, between(-3, 3));

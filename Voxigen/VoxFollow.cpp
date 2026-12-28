@@ -1246,7 +1246,7 @@ namespace voxigen
         const Vec3 off = turned(back(about(Y, -this->way())), m_rig.speed()) - now.goes;
         const double sways = std::clamp((std::hypot(off.x, off.z) * std::sqrt(m_tall / m_rig.gravity) - 1.2) / 1.2, 0.0, 1.0) * (std::hypot(now.goes.x, now.goes.z) > 3 ? 0.5 : 1);
         // Not on the way, though: an arm that goes for a wall at every step only trips whoever walks
-        const double wants = m_rig.solid && std::hypot(now.goes.x, now.goes.z) < 3 && !(m_hasLow && now.low > 0) ? (1 - low) * std::clamp(std::max({m_fear * 1.5, m_unsteady - 0.15, sways, m_dizzy * 1.5, m_weak[0], m_weak[1], m_pain - 0.3}), 0.0, 1.0) : 0;
+        const double wants = m_rig.solid && m_still.empty() && std::hypot(now.goes.x, now.goes.z) < 3 && !(m_hasLow && now.low > 0) ? (1 - low) * std::clamp(std::max({m_fear * 1.5, m_unsteady - 0.15, sways, m_dizzy * 1.5, m_weak[0], m_weak[1], m_pain - 0.3}), 0.0, 1.0) : 0;
         m_needs += (wants - m_needs) * (wants > m_needs ? 0.3 : 0.008); // It lets go a while after it feels better
         const double needs = m_needs;
         const bool goes = std::hypot(now.goes.x, now.goes.z) > 3;

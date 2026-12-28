@@ -44,11 +44,10 @@ then
     cd ..
     mkdir -p /tmp/o; for f in *.cpp; do [ $f = VoxRenderer.cpp ] || echo "$f"; done | xargs -P4 -I{} sh -c 'g++ -std=c++20 -Ofast -march=native -Iinclude -DPERSON_STOPS=1 -include algorithm -include cstdint -w -c {} -o /tmp/o/{}.o'
     g++ -std=c++20 -Ofast -march=native -Iinclude -DPERSON_STOPS=1 -include algorithm -w training/train_folk.cpp /tmp/o/*.o -pthread -o /tmp/train_folk
-    BASE=1; export BASE
-    case $((SEED % 10)) in 1) NEW=8; MOST=16; export NEW MOST;; 2) NEW=12; export NEW;; 3) NEW=16; export NEW;; esac
+    case $((SEED % 10)) in 1) NEW=8; MOST=16; export NEW MOST;; 2) MOST=16; export MOST;; esac # From what they know already
     FROM=recipes/motions/stroll.txt
     MINUTES=$2; export MINUTES
-    /tmp/train_folk $FROM /tmp/folk.txt 100000 0.3 "$3"
+    /tmp/train_folk $FROM /tmp/folk.txt 100000 0.6 "$3"
     echo "LEARNED folk"; gzip -9c /tmp/folk.txt | base64 -w 0; echo; echo "END"
     exit
 fi

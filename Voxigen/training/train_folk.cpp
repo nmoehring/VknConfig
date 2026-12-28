@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "../include/VoxFolk.hpp"
+#include "places.hpp"
 
 using namespace voxigen;
 
@@ -20,13 +21,19 @@ static Out live(const Folk::Gait &gait, Person::Look look, uint32_t seed, double
 {
     std::mt19937 r{seed * 2654435761u + 17u};
     const auto u = [&](double a, double b) { return a + (b - a) * static_cast<double>(r() % 10000) / 10000; };
-    const double slope = u(0, 1) < 0.3 ? u(-0.06, 0.06) * std::min(1.0, level) : 0;
-    Folk p{[slope](double x, double) { return slope * x; }, look};
+    const auto place = Place::any(u, std::min(1.0, 0.2 + level), u(0, 1) < 0.6 ? 5 : 0);
+    if (u(0, 1) < 0.25) place->slope = u(-0.06, 0.06) * std::min(1.0, level);
+    Folk p{[place](double x, double z) { return place->height(x, z); }, look};
+    p.rig().solid = [place](Vec3 at) { return place->solid(at); }, p.rig().grain = 0.5;
     const auto shared = std::shared_ptr<const Folk::Gait>(std::shared_ptr<void>{}, &gait);
     p.walks(shared), p.place(0, 0, u(-3, 3));
     // Now and then they are told something else, for a moment or for long, and often before they are done with the last
     double forward = 0, turn = 0, tf = 0, tt = 0, next = u(0.3, 2.5), turns = 0, shoves = u(1.5, 4);
     bool goes = false;
+    // Or they do as people in a world do (see serve in world.js): they go somewhere, or turn to someone, who may walk about
+    const bool town = u(0, 1) < 0.6;
+    double gx = 0, gz = 0, till = u(0.3, 2.5), roams = u(-3, 3);
+    int what = 0; // 0 nothing, 1 somewhere to go, 2 something to look at
     const double ends = u(0, 1) < 0.2 ? 16 : 9, fast = u(0, 1) < 0.7 ? 1 : u(0.4, 1);
     Out out;
     for (double t = 0; t < ends; t += Person::FRAME)
@@ -34,6 +41,21 @@ static Out live(const Folk::Gait &gait, Person::Look look, uint32_t seed, double
         if (t > next) goes = !goes, next = t + (goes ? u(1, 1) : 0) + (u(0, 1) < 0.3 ? u(0.3, 1) : u(1, 6)), tt = goes || u(0, 1) > 0.3 ? 0 : u(-0.4, 0.4);
         if (goes && t > turns) turns = t + u(0.5, 1.6), tt = u(0, 1) < 0.45 ? 0 : u(-0.4, 0.4);
         tf = goes ? 0.6 * fast * (1 - std::abs(tt)) : 0;
+        if (town)
+        {
+            const Vec3 at = p.pose(Person::Pelvis).at;
+            if (t > till || (what == 1 && std::hypot(gx - at.x, gz - at.z) < 6))
+            {
+                const double a = u(-3.14, 3.14), far = u(8, 50);
+                what = u(0, 1) < 0.5 ? 1 : u(0, 1) < 0.75 ? 2 : 0, till = t + (u(0, 1) < 0.3 ? u(0.3, 1) : u(1.5, 7)), gx = at.x + far * std::cos(a), gz = at.z + far * std::sin(a), roams = u(-3, 3);
+            }
+            if (what == 2) gx += std::cos(roams) * 10 * Person::FRAME, gz += std::sin(roams) * 10 * Person::FRAME;
+            const double off = std::remainder(std::atan2(gz - at.z, gx - at.x) - p.way(), 6.283185307);
+            tt = what == 0 || std::abs(off) < (what == 1 ? 0.05 : 0.5) ? 0 : std::clamp(off * 1.3, -0.4, 0.4);
+            tf = what != 1 || std::abs(off) > 1 ? 0 : 0.6 * (1 - std::abs(tt)) * std::cos(off) * std::min(1.0, std::hypot(gx - at.x, gz - at.z) / 8);
+            goes = tf > 0;
+        }
+        { const Vec3 at = p.pose(Person::Pelvis).at; p.rig().walled = place->near(at.x, at.z); }
         forward += std::clamp(tf - forward, -0.02, 0.02), turn += std::clamp(tt - turn, -0.02, 0.02);
         p.order(forward, turn);
         if (t > shoves) { shoves = t + u(2, 4); const double b = u(0, 6.28), much = u(2, 11) * level; p.push({std::cos(b) * much, 0, std::sin(b) * much}, 2); }

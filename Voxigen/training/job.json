@@ -1,61 +1,61 @@
 {
-  "about": "One set of nerves for all that people of the town do on their feet: standing, setting off, walking, turning and stopping.",
+  "about": "One set of nerves in a bit of town: turning to people, steps, and things to bump into. And getting up beside things.",
   "tasks": [
     {
-      "name": "one-a",
+      "name": "town-a",
       "what": "folk",
       "soft": 1,
-      "seed": 300,
+      "seed": 400,
       "minutes": 78
     },
     {
-      "name": "one-b",
+      "name": "town-b",
       "what": "folk",
-      "soft": 1,
-      "seed": 310,
+      "soft": 0.6,
+      "seed": 410,
       "minutes": 78
     },
     {
-      "name": "one-c",
+      "name": "town-c",
       "what": "folk",
-      "soft": 0.5,
-      "seed": 301,
+      "soft": 0.6,
+      "seed": 401,
       "minutes": 78
     },
     {
-      "name": "one-d",
-      "what": "folk",
-      "soft": 0.5,
-      "seed": 302,
-      "minutes": 78
-    },
-    {
-      "name": "one-e",
-      "what": "folk",
-      "soft": 0.5,
-      "seed": 303,
-      "minutes": 78
-    },
-    {
-      "name": "one-f",
-      "what": "folk",
-      "soft": 0.8,
-      "seed": 312,
-      "minutes": 78
-    },
-    {
-      "name": "one-g",
+      "name": "town-d",
       "what": "folk",
       "soft": 0.3,
-      "seed": 313,
+      "seed": 420,
       "minutes": 78
     },
     {
-      "name": "one-h",
+      "name": "town-e",
       "what": "folk",
-      "soft": 0.8,
-      "seed": 311,
+      "soft": 1,
+      "seed": 402,
       "minutes": 78
+    },
+    {
+      "name": "rise-a",
+      "what": "rise",
+      "soft": 0.35,
+      "seed": 500,
+      "minutes": 60
+    },
+    {
+      "name": "rise-b",
+      "what": "rise",
+      "soft": 0.35,
+      "seed": 501,
+      "minutes": 60
+    },
+    {
+      "name": "rise-c",
+      "what": "rise",
+      "soft": 0.35,
+      "seed": 502,
+      "minutes": 60
     }
   ]
 }
