@@ -72,6 +72,37 @@ namespace voxigen
         if (m_up_ > 0.25) this->on();
     }
 
+    // How far there is nothing in the way, at the height of the knees, the hips and the chest
+    double Folk::room(double way, double most) const
+    {
+        const Rig &rig = this->rig();
+        const Vec3 at = rig.parts[0].at, along{std::cos(way), 0, std::sin(way)}, side{-along.z * 2.4, 0, along.x * 2.4};
+        const double under = rig.ground(at.x, at.z), tall = this->tall();
+        for (double far = 2; far < most; far += 1)
+            for (const double high : {0.45, 0.85, 1.4})
+                for (const double s : {-1.0, 1.0})
+                    if (Vec3 p = at + along * far + side * s; rig.solid({p.x, under + high * tall, p.z})) return far;
+        return most;
+    }
+    // Nobody walks on into what they see: they slow down, and turn to where there is more room
+    void Folk::sees(double &go, double &turn)
+    {
+        double slows = 1, shies = 0;
+        if (const Rig &rig = this->rig(); rig.walled && rig.solid && (go > 0.05 || std::abs(turn) > 0.05))
+        {
+            constexpr double FAR = 12, CLOSE = 3.6;
+            const double way = this->way(), ahead = this->room(way, FAR);
+            slows = std::clamp((ahead - CLOSE) / 2.0, 0.3, 1.0);
+            if (ahead < FAR && go > 0.05)
+            {
+                const double left = this->room(way + 0.8, FAR), right = this->room(way - 0.8, FAR);
+                if (std::abs(left - right) > 1) shies = (left > right ? 0.8 : -0.8) * (1 - (ahead - CLOSE) / (FAR - CLOSE));
+            }
+        }
+        m_slows += std::clamp(slows - m_slows, -0.08, 0.04), m_shies += std::clamp(shies - m_shies, -0.05, 0.05);
+        go *= m_slows, turn = std::clamp(turn + m_shies, -0.8, 0.8);
+    }
+
     void Folk::step(const std::vector<Folk *> &people, const std::vector<Rig::Post> &posts)
     {
         std::vector<Rig *> rigs;
@@ -81,12 +112,14 @@ namespace voxigen
             p->choose();
             if (p->m_on)
             {
-                p->m_going = p->m_forward;
-                p->m_turning += std::clamp(p->m_turn - p->m_turning, -0.05, 0.05);
+                double go = p->m_forward / 0.6, turn = p->m_turn;
+                p->sees(go, turn);
+                p->m_going = go * 0.6;
+                p->m_turning += std::clamp(turn - p->m_turning, -0.05, 0.05);
                 p->m_heads = p->way() + std::clamp(wrapped(p->m_heads + 2.0 * p->m_turning * FRAME - p->way()), -0.5, 0.5);
                 p->m_body->steer(p->m_base + wrapped(p->m_heads - p->m_placed));
                 // To turn on the spot takes small steps
-                p->m_body->wants(std::max(p->m_forward / 0.6, std::abs(p->m_turning) * 0.9), 2.0 * p->m_turning);
+                p->m_body->wants(std::max(go, std::abs(p->m_turning) * 0.9 * (0.3 + 0.7 * p->m_slows)), 2.0 * p->m_turning);
                 p->m_body->begin(p->m_gait->knows);
                 rigs.push_back(&p->m_body->body()), lying.push_back(p->m_body->lies());
                 continue;

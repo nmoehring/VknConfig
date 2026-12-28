@@ -1,61 +1,61 @@
 {
-  "about": "One set of nerves in a bit of town: turning to people, steps, and things to bump into. And getting up beside things.",
+  "about": "Edges: over them, along them and standing on them. And getting up beside things and on edges.",
   "tasks": [
     {
-      "name": "town-a",
+      "name": "edge-a",
       "what": "folk",
       "soft": 1,
-      "seed": 400,
-      "minutes": 78
+      "seed": 600,
+      "minutes": 79
     },
     {
-      "name": "town-b",
+      "name": "edge-b",
       "what": "folk",
       "soft": 0.6,
-      "seed": 410,
-      "minutes": 78
+      "seed": 610,
+      "minutes": 79
     },
     {
-      "name": "town-c",
+      "name": "edge-c",
       "what": "folk",
       "soft": 0.6,
-      "seed": 401,
-      "minutes": 78
+      "seed": 601,
+      "minutes": 79
     },
     {
-      "name": "town-d",
+      "name": "edge-d",
       "what": "folk",
-      "soft": 0.3,
-      "seed": 420,
-      "minutes": 78
+      "soft": 0.4,
+      "seed": 611,
+      "minutes": 79
     },
     {
-      "name": "town-e",
+      "name": "edge-e",
       "what": "folk",
       "soft": 1,
-      "seed": 402,
-      "minutes": 78
+      "seed": 602,
+      "minutes": 79
+    },
+    {
+      "name": "edge-f",
+      "what": "folk",
+      "soft": 0.8,
+      "seed": 621,
+      "minutes": 79
     },
     {
       "name": "rise-a",
       "what": "rise",
       "soft": 0.35,
-      "seed": 500,
-      "minutes": 60
+      "seed": 700,
+      "minutes": 70
     },
     {
       "name": "rise-b",
       "what": "rise",
       "soft": 0.35,
-      "seed": 501,
-      "minutes": 60
-    },
-    {
-      "name": "rise-c",
-      "what": "rise",
-      "soft": 0.35,
-      "seed": 502,
-      "minutes": 60
+      "seed": 701,
+      "minutes": 70
     }
   ]
 }

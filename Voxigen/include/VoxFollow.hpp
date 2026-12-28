@@ -269,6 +269,8 @@ namespace voxigen
         std::vector<Range> m_ranges;
         std::vector<double> m_sides;
         std::vector<int> m_arms;
+        std::vector<double> m_gives; ///< How much each part gives way, as it has just hit something
+        void giving();
         Quat within(int part, Quat bend) const; ///< As close to that as the joint goes
         bool m_loops, m_free, m_fallen{false};
         Motion::Practice m_practice;

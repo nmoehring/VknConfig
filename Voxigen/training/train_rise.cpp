@@ -25,7 +25,9 @@ Person fallen(int how, uint32_t seed) // how: 0 on their front, 1 just landed
 {
     std::mt19937 random{seed};
     const auto between = [&](double a, double b) { return a + (b - a) * (random() % 100001) / 100000.0; };
-    Person p{[](double, double) { return 0.0; }, static_cast<Person::Look>(random() % Person::Looks)};
+    const auto ground = std::make_shared<Place>();
+    if (random() % 3 == 0) ground->edge(between, 1); // Half on an edge, or below one
+    Person p{[ground](double x, double z) { return ground->height(x, z); }, static_cast<Person::Look>(random() % Person::Looks)};
     if (random() % 5 < 3) // Beside something, more often than not
     {
         auto place = std::make_shared<Place>();

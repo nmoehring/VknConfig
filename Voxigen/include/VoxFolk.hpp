@@ -43,9 +43,11 @@ namespace voxigen
         void on();
         void off();
         void choose();
+        void sees(double &go, double &turn);
+        double room(double way, double most) const;
         std::unique_ptr<Follower> m_body;
         std::shared_ptr<const Gait> m_gait;
         bool m_on{false};
-        double m_heads{0}, m_placed{0}, m_base{0}, m_up_{0};
+        double m_heads{0}, m_placed{0}, m_base{0}, m_up_{0}, m_slows{1}, m_shies{0};
     };
 }

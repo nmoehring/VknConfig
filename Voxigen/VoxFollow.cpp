@@ -1066,6 +1066,7 @@ namespace voxigen
                         if (p > 0) m_rig.joints[static_cast<size_t>(p)].strong *= 1 - 0.65 * m_weak[l], m_rig.joints[static_cast<size_t>(p)].stiff *= 1 - 0.4 * m_weak[l];
         this->soften(aims);
         this->resist(aims);
+        this->giving();
         m_tempo = std::clamp(tempo, 0.4, 1.8);
     }
     void Follower::end()
@@ -1223,6 +1224,24 @@ namespace voxigen
     double Follower::needs() const { return (0.3 + 2.6 * m_takes) * std::max(0.6, m_rig.gravity / GRAVITY) * (1 + m_loads[0] + m_loads[1] + m_loads[2]); }
     // What is decided from one frame to the next, as which foot carries, must not jerk at the joints: a muscle takes a while to do something else.
     // The motion itself is known in advance, so that is not late.
+    // An arm that bumps into something goes limp for a moment, or the wall would push all of the body by it
+    void Follower::giving()
+    {
+        if (!m_rig.walled) { m_gives.clear(); return; }
+        m_gives.resize(m_rig.parts.size());
+        for (const int arm : m_arms)
+        {
+            bool hit = false;
+            for (size_t p = 1; p < m_rig.parts.size(); ++p)
+                if ((static_cast<int>(p) == arm || m_rig.joints[p].above == arm || (m_rig.joints[p].above && m_rig.joints[static_cast<size_t>(m_rig.joints[p].above)].above == arm)) && p < m_rig.hits.size()) hit = hit || m_rig.hits[p] > 0;
+            double &gives = m_gives[static_cast<size_t>(arm)];
+            gives = hit ? 1 : std::max(0.0, gives - FRAME / 0.4);
+            if (gives <= 0) continue;
+            for (size_t p = 1; p < m_rig.parts.size(); ++p)
+                if (static_cast<int>(p) == arm || m_rig.joints[p].above == arm)
+                    m_rig.joints[p].strong *= 1 - 0.93 * gives, m_rig.joints[p].stiff *= 1 - 0.85 * gives;
+        }
+    }
     void Follower::soften(const Moment &aims)
     {
         static constexpr double SOON = 0.5; // Of the rest of the way in each frame

@@ -21,7 +21,7 @@ static Out live(const Folk::Gait &gait, Person::Look look, uint32_t seed, double
 {
     std::mt19937 r{seed * 2654435761u + 17u};
     const auto u = [&](double a, double b) { return a + (b - a) * static_cast<double>(r() % 10000) / 10000; };
-    const auto place = Place::any(u, std::min(1.0, 0.2 + level), u(0, 1) < 0.6 ? 5 : 0);
+    const auto place = Place::any(u, std::min(1.0, 0.2 + level), u(0, 1) < 0.75 ? 4 : 0);
     if (u(0, 1) < 0.25) place->slope = u(-0.06, 0.06) * std::min(1.0, level);
     Folk p{[place](double x, double z) { return place->height(x, z); }, look};
     p.rig().solid = [place](Vec3 at) { return place->solid(at); }, p.rig().grain = 0.5;

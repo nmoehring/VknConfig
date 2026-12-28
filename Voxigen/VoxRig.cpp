@@ -391,6 +391,7 @@ namespace voxigen
     void Rig::findWalls(double frame)
     {
         m_near.clear();
+        hits.assign(parts.size(), 0);
         for (size_t i = 0; i < parts.size(); ++i)
         {
             if (!shells[i]) continue;
@@ -428,7 +429,7 @@ namespace voxigen
                         if (const double far = edge + more * grain; far >= least) break;
                         else if (!solid(at + way * (far + grain * 0.5))) { least = far, out = way; break; }
                 }
-                if (least < 1e9) shove(this, i, nullptr, 0, at, at, {}, out, least + round, dt);
+                if (least < 1e9) hits[static_cast<size_t>(i)] += shove(this, i, nullptr, 0, at, at, {}, out, least + round, dt);
                 continue;
             }
             for (const Vec3 &way : SIDES)
@@ -437,7 +438,7 @@ namespace voxigen
                 at = p.at + turned(p.turn, c - p.center);
                 if (!solid(at + way * round)) continue;
                 const double v = along(at + way * round, way) / grain, deep = (v - std::floor(v)) * grain;
-                shove(this, i, nullptr, 0, at, at, {}, way * -1, std::min(deep, round), dt);
+                hits[static_cast<size_t>(i)] += shove(this, i, nullptr, 0, at, at, {}, way * -1, std::min(deep, round), dt);
             }
         }
     }

@@ -166,6 +166,7 @@ namespace voxigen
         /// Walls: whether something solid is there. Asked only while walled is set, as it takes some time.
         std::function<bool(Vec3)> solid;
         bool walled{false};
+        std::vector<double> hits; ///< How hard each part was pushed by walls in the last frame
         double gravity{70};
         double rubs{1};   ///< How much of the grip is left once something slides. Below 1, nothing is held either beyond what it is pressed down with right now.
         /// What is lifted out of something isn't thrown by that, and joints are put together again after it. Without it everything that rests shakes.
