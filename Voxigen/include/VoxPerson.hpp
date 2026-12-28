@@ -79,6 +79,12 @@ namespace voxigen
 
         /// The voxels of a part, in a tree 64 a side, facing +x, and how large they are
         static VoxDag growPart(int part, Look look);
+        /// From near by, heads and hands are seen in finer voxels: SKINS of them. bare: that part without what a skin shows of it
+        static constexpr int SKINS = 3;
+        struct Skin { int part, finer; Vec3 corner; }; ///< Whose it is, how much finer, and where its corner is from that part's, in the part's voxels
+        static Skin skin(int which, Look look);
+        static VoxDag growSkin(int which, Look look);
+        static VoxDag growBare(int part, Look look);
         static const double SCALE;
         /// Where that tree is, standing, and where it is joined to which other one
         struct Place

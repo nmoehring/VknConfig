@@ -8,6 +8,7 @@
 #include "include/VoxPeople.hpp"
 #include "include/VoxPersonNetwork.hpp"
 #include "include/VoxRisePlan.hpp"
+#include "include/VoxSkins.hpp"
 #include "include/VoxTightPlan.hpp"
 
 namespace voxigen
@@ -73,6 +74,38 @@ namespace voxigen
         tree.build([&](uint32_t x, uint32_t y, uint32_t z) -> Material
                    { return static_cast<int>(x) < nx && static_cast<int>(y) < ny && static_cast<int>(z) < nz ? all[(z * ny + y) * nx + x] : 0u; });
         return tree;
+    }
+
+    Person::Skin Person::skin(int which, Look look)
+    {
+        const PersonSkin &s = voxigen::SKINS[look][which];
+        const int *c = PEOPLE[look][s.part].corner;
+        return {s.part, s.finer, {static_cast<double>(s.corner[0] - c[0]), static_cast<double>(s.corner[1] - c[1]), static_cast<double>(s.corner[2] - c[2])}};
+    }
+    VoxDag Person::growSkin(int which, Look look)
+    {
+        const PersonSkin &s = voxigen::SKINS[look][which];
+        const int nx = s.size[0], ny = s.size[1], nz = s.size[2];
+        std::vector<uint8_t> all;
+        for (const uint8_t *run = s.runs; static_cast<int>(all.size()) < nx * ny * nz; run += 2) all.insert(all.end(), run[0], run[1]);
+        VoxDag tree{std::max({nx, ny, nz}) > 64 ? 7u : 6u};
+        tree.build([&](uint32_t x, uint32_t y, uint32_t z) -> Material
+                   { return static_cast<int>(x) < nx && static_cast<int>(y) < ny && static_cast<int>(z) < nz ? all[(z * ny + y) * nx + x] : 0u; });
+        return tree;
+    }
+    VoxDag Person::growBare(int part, Look look)
+    {
+        const VoxDag whole = growPart(part, look);
+        for (const PersonSkin &s : voxigen::SKINS[look])
+            if (s.part == part)
+            {
+                const auto grid = whole.grid();
+                const int from = s.cut - PEOPLE[look][part].corner[1];
+                VoxDag tree{6};
+                tree.build([&](uint32_t x, uint32_t y, uint32_t z) -> Material { return static_cast<int>(y) >= from ? grid[(static_cast<size_t>(z) * 64 + y) * 64 + x] : 0; });
+                return tree;
+            }
+        return whole;
     }
 
     Person::Place Person::place(int part, Look look)
