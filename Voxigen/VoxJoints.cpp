@@ -26,15 +26,33 @@ namespace voxigen
         }};
         return PEOPLE;
     }
+    // A back bends 90 ahead, 30 back, 35 to a side and turns 40. It is the low of it that bends, and the high of it that turns.
+    const Joints &Joints::finely()
+    {
+        static const Joints FINELY = []
+        {
+            Joints out = people();
+            for (const Reach &r : {
+                Reach{"belly", {-4, 0, 0}, {-22, 6, -8, 8, -4, 4}, {-40, 12, -14, 14, -6, 6}, {-46, 16, -18, 18, -9, 9}},
+                Reach{"spine", {-4, 0, 0}, {-16, 5, -7, 7, -8, 8}, {-28, 10, -12, 12, -14, 14}, {-33, 14, -15, 15, -18, 18}},
+                Reach{"chest", {-4, 0, 0}, {-12, 4, -5, 5, -12, 12}, {-22, 8, -9, 9, -20, 20}, {-26, 11, -12, 12, -25, 25}},
+                Reach{"neck", {-4, 0, 0}, {-11, 10, -8, 8, -9, 9}, {-18, 18, -14, 14, -15, 15}, {-22, 22, -17, 17, -18, 18}},
+                Reach{"nape", {-3, 0, 0}, {-8, 8, -7, 7, -13, 13}, {-14, 14, -12, 12, -20, 20}, {-17, 17, -14, 14, -24, 24}},
+                Reach{"head", {-5, 0, 0}, {-12, 14, -8, 8, -28, 28}, {-18, 22, -14, 14, -40, 40}, {-22, 26, -17, 17, -46, 46}}})
+                *std::find_if(out.all.begin(), out.all.end(), [&](const Reach &o) { return o.name == r.name; }) = r;
+            return out;
+        }();
+        return FINELY;
+    }
     const Reach *Joints::of(const std::string &name) const
     {
         const std::string plain = name.substr(0, name.find('.'));
         const auto at = std::find_if(all.begin(), all.end(), [&](const Reach &r) { return r.name == plain; });
         return at == all.end() ? nullptr : &*at;
     }
-    Joints Joints::read(const std::string &text, std::string *wrong)
+    Joints Joints::read(const std::string &text, std::string *wrong, const Joints &from)
     {
-        Joints out = people();
+        Joints out = from;
         std::istringstream lines{text};
         int row = 0;
         const auto bad = [&](const std::string &why) { if (wrong && wrong->empty()) *wrong = "line " + std::to_string(row) + ": " + why; };

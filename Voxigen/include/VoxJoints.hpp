@@ -29,8 +29,10 @@ namespace voxigen
     {
     public:
         static const Joints &people();
+        /// The same people, where the back is three pieces and the neck two and a head: together they go as far as a back and a neck do
+        static const Joints &finely();
         /// People, and then whatever the text says otherwise. Lines that aren't about bends are left alone.
-        static Joints read(const std::string &text, std::string *wrong = nullptr);
+        static Joints read(const std::string &text, std::string *wrong = nullptr, const Joints &from = people());
         std::string write() const;
         const Reach *of(const std::string &name) const; ///< Also "shin.l", or nullptr where nothing is known
         std::vector<Reach> all;

@@ -42,7 +42,7 @@ namespace voxigen
         Rig &rig = m_as.m_rig;
         m_parts = rig.parts.size();
         m_rest.resize(m_parts), m_size.assign(m_parts, 0);
-        const Joints joints = Joints::read(motion.bends);
+        const Joints joints = Joints::read(motion.bends, nullptr, puppet.names().size() > 18 ? Joints::finely() : Joints::people());
         const double weight = rig.mass() * Follower::GRAVITY;
         double all = 0;
         for (size_t p = 0; p < m_parts; ++p)
@@ -197,10 +197,15 @@ namespace voxigen
         const Quat home = m_as.m_facing, away = back(home);
         const double t = m_as.m_loops ? m_time + TICK : std::min(m_time + TICK, m_as.m_seconds);
         const double to = waits ? m_time : t;
+        std::array<double, LIMBS> tense; // A muscle that has nothing to do is soft, and then a back lies on whatever is under it
+        m_tense = 0;
+        for (size_t l = 0; l < tense.size(); ++l) tense[l] = 0.1 + 0.9 / (1 + std::exp(-2 - 2 * muscles[3 * (m_parts - 1) + l])), m_tense += tense[l] / LIMBS;
         for (size_t p = 1; p < m_parts; ++p)
         {
             const float *m = muscles + 3 * (p - 1);
             const auto much = [](float v) { return 1.2 * std::tanh(v * 0.5); };
+            const auto l = static_cast<size_t>(m_limb[p]);
+            r.joints[p].strong = m_strong[p] * m_how[l] * tense[l], r.joints[p].stiff = m_stiff[p] * std::sqrt(m_how[l]) * tense[l];
             r.joints[p].aim = straight(home * this->bent(p, to) * fromVector({much(m[0]), much(m[1]), much(m[2])}) * away);
         }
         if (!waits)

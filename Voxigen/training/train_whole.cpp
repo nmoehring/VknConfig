@@ -326,7 +326,7 @@ int main(int count, char **args)
                 float big = 0;
                 for (float d : does) big += d * d / static_cast<float>(M);
                 const double well = b.well(), off = b.off();
-                gets[i] = static_cast<float>(well - 0.02 * std::min(1.0, b.pain()) - 0.01 * std::min(3.0, b.effort()) - 0.004 * std::min(9.0f, big));
+                gets[i] = static_cast<float>(well - 0.02 * std::min(1.0, b.pain()) - 0.01 * std::min(3.0, b.effort()) - 0.004 * std::min(9.0f, big) - 0.03 * b.tense());
                 good_ += well, hurt_ += b.pain();
                 bool lost = !std::isfinite(off), done = false;
                 if (l.waits)
