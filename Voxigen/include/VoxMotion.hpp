@@ -211,6 +211,7 @@ namespace voxigen
         double hips() const { return m_height; } ///< How high they are, in voxels
         double low() const { return m_low; }     ///< Where its feet are
         Quat facing() const { return m_facing; }
+        std::vector<Vec3> jointsAt(const Motion &motion, double t) const; ///< Where each piece hangs then
 
     private:
         friend class Follower;

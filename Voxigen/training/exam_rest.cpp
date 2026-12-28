@@ -41,6 +41,8 @@ int main()
             for (size_t i = 1; i < r.joints.size(); ++i) { auto &j = r.joints[i]; j.tone = tone * j.strong, j.strong = j.stiff = 1e-6; }
             if (how > 2) // Whoever is limp slides off a chair. A tenth of what the back can do is enough to sit.
                 for (int i : {Person::Chest, Person::Head}) { auto &j = r.joints[static_cast<size_t>(i)]; j.strong = 0.1 * j.tone / tone, j.stiff = 6 * j.strong, j.aim = about(Z, (i == Person::Chest ? 4 : -8) * D); }
+            if (const char *hold = std::getenv("HIPS"); how > 2 && hold) // And the seat of the trousers: what holds the trunk up over the hips
+                for (int l = 0; l < 2; ++l) { auto &j = r.joints[static_cast<size_t>(leg + Person::LEG * l)]; j.strong = std::atof(hold) * j.tone / tone, j.stiff = 6 * j.strong, j.aim = about(Z, (how == 3 ? 92 : 98) * D); }
             for (auto &q : r.parts) q.speed = {}, q.spin = {};
             std::mt19937 random{5};
             const auto any = [&](double a) { return a * (static_cast<double>(random() % 2001) / 1000 - 1); };

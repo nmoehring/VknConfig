@@ -1174,6 +1174,13 @@ namespace voxigen
 
     std::vector<Rig::Pose> Puppet::pose(const Motion &motion, double t) const { return this->placed(this->turns(motion, t), motion.move(t) * m_height, motion.flies); }
 
+    std::vector<Vec3> Puppet::jointsAt(const Motion &motion, double t) const
+    {
+        std::vector<Vec3> out;
+        this->placed(this->turns(motion, t), motion.move(t) * m_height, motion.flies, &out);
+        return out;
+    }
+
     VoxDag Puppet::drawn(const std::vector<Rig::Pose> &poses, uint32_t levels, double small, const Floor &floor) const
     {
         VoxDag out{levels};

@@ -284,7 +284,7 @@ namespace voxigen
             else if (limb(names[piece]) || p == 0) m_matters[p] = 1;
             if (p == 0) continue;
             m_sides[p] = names[piece].size() > 2 && names[piece].ends_with(".l") ? -1 : 1;
-            if ((ours && !fours) || !motion.bends.empty())
+            if ((ours && !fours) || motion.bends.find("bend " + plain(names[piece]) + ' ') != std::string::npos)
                 if (const Reach *b = joints.of(plain(names[piece])))
                 {
                     for (size_t a = 0; a < 6; ++a) m_ranges[p].easy[a] = b->easy[a] * DEGREE, m_ranges[p].can[a] = b->can[a] * DEGREE, m_ranges[p].most[a] = b->most[a] * DEGREE;
