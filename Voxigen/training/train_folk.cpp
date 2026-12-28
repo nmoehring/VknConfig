@@ -34,13 +34,13 @@ static Out live(const Folk::Gait &gait, Person::Look look, uint32_t seed, double
     const bool town = u(0, 1) < 0.6;
     double gx = 0, gz = 0, till = u(0.3, 2.5), roams = u(-3, 3);
     int what = 0; // 0 nothing, 1 somewhere to go, 2 something to look at
-    const double ends = u(0, 1) < 0.2 ? 16 : 9, fast = u(0, 1) < 0.7 ? 1 : u(0.4, 1);
+    const double ends = u(0, 1) < 0.2 ? 16 : 9, fast = u(0, 1) < 0.7 ? 1 : u(0.4, 1); // Mostly whole steps, as WHOLE in world.js
     Out out;
     for (double t = 0; t < ends; t += Person::FRAME)
     {
         if (t > next) goes = !goes, next = t + (goes ? u(1, 1) : 0) + (u(0, 1) < 0.3 ? u(0.3, 1) : u(1, 6)), tt = goes || u(0, 1) > 0.3 ? 0 : u(-0.4, 0.4);
         if (goes && t > turns) turns = t + u(0.5, 1.6), tt = u(0, 1) < 0.45 ? 0 : u(-0.4, 0.4);
-        tf = goes ? 0.6 * fast * (1 - std::abs(tt)) : 0;
+        tf = goes ? fast * (1 - 0.6 * std::abs(tt)) : 0;
         if (town)
         {
             const Vec3 at = p.pose(Person::Pelvis).at;
@@ -52,7 +52,7 @@ static Out live(const Folk::Gait &gait, Person::Look look, uint32_t seed, double
             if (what == 2) gx += std::cos(roams) * 10 * Person::FRAME, gz += std::sin(roams) * 10 * Person::FRAME;
             const double off = std::remainder(std::atan2(gz - at.z, gx - at.x) - p.way(), 6.283185307);
             tt = what == 0 || std::abs(off) < (what == 1 ? 0.05 : 0.5) ? 0 : std::clamp(off * 1.3, -0.4, 0.4);
-            tf = what != 1 || std::abs(off) > 1 ? 0 : 0.6 * (1 - std::abs(tt)) * std::cos(off) * std::min(1.0, std::hypot(gx - at.x, gz - at.z) / 8);
+            tf = what != 1 || std::abs(off) > 1 ? 0 : fast * (1 - 0.6 * std::abs(tt)) * std::cos(off) * std::min(1.0, std::hypot(gx - at.x, gz - at.z) / 8);
             goes = tf > 0;
         }
         { const Vec3 at = p.pose(Person::Pelvis).at; p.rig().walled = place->near(at.x, at.z); }

@@ -1,67 +1,53 @@
 {
-  "about": "A second way to get up, for beside walls and on edges where the first one failed.",
+  "about": "Whole steps, in a body whose joints push back.",
   "tasks": [
     {
-      "name": "tight-a",
-      "what": "tight",
-      "soft": 0.35,
-      "seed": 1100,
-      "minutes": 79
-    },
-    {
-      "name": "tight-b",
-      "what": "tight",
-      "soft": 0.35,
-      "seed": 1101,
-      "minutes": 79
-    },
-    {
-      "name": "tight-c",
-      "what": "tight",
-      "soft": 0.35,
-      "seed": 1102,
-      "minutes": 79
-    },
-    {
-      "name": "tight-d",
-      "what": "tight",
-      "soft": 0.35,
-      "seed": 1103,
-      "minutes": 79
-    },
-    {
-      "name": "rise-c",
-      "what": "rise",
-      "soft": 0.35,
-      "seed": 1110,
-      "minutes": 79
-    },
-    {
-      "name": "rise-d",
-      "what": "rise",
-      "soft": 0.35,
-      "seed": 1111,
-      "minutes": 79
-    },
-    {
-      "name": "firm-g",
+      "name": "whole-a",
       "what": "folk",
-      "soft": 0.6,
-      "seed": 1120,
+      "soft": 1,
+      "seed": 1200,
       "minutes": 79
     },
     {
-      "name": "firm-h",
+      "name": "whole-b",
       "what": "folk",
-      "soft": 0.6,
-      "seed": 1123,
+      "soft": 0.7,
+      "seed": 1210,
       "minutes": 79
     },
     {
-      "name": "firm-i",
+      "name": "whole-c",
       "what": "folk",
-      "soft": 0.4,
-      "seed": 1124,
+      "soft": 1,
+      "seed": 1201,
+      "minutes": 79
+    },
+    {
+      "name": "whole-d",
+      "what": "folk",
+      "soft": 0.7,
+      "seed": 1211,
+      "minutes": 79
+    },
+    {
+      "name": "whole-e",
+      "what": "folk",
+      "soft": 1,
+      "seed": 1203,
+      "minutes": 79
+    },
+    {
+      "name": "whole-f",
+      "what": "folk",
+      "soft": 0.7,
+      "seed": 1202,
+      "minutes": 79
+    },
+    {
+      "name": "whole-g",
+      "what": "folk",
+      "soft": 0.5,
+      "seed": 1220,
       "minutes": 79
     }
   ]
