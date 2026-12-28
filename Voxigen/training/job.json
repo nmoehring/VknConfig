@@ -1,54 +1,61 @@
 {
-  "about": "Whole steps, in a body whose joints push back.",
+  "about": "The first lessons for the whole body: each on a machine of its own, and one that takes them all.",
   "tasks": [
     {
-      "name": "whole-a",
-      "what": "folk",
+      "name": "floor",
+      "what": "whole-floor",
       "soft": 1,
-      "seed": 1200,
-      "minutes": 79
+      "seed": 1,
+      "minutes": 78
     },
     {
-      "name": "whole-b",
-      "what": "folk",
-      "soft": 0.7,
-      "seed": 1210,
-      "minutes": 79
-    },
-    {
-      "name": "whole-c",
-      "what": "folk",
+      "name": "falls",
+      "what": "whole-falls",
       "soft": 1,
-      "seed": 1201,
-      "minutes": 79
+      "seed": 2,
+      "minutes": 78
     },
     {
-      "name": "whole-d",
-      "what": "folk",
-      "soft": 0.7,
-      "seed": 1211,
-      "minutes": 79
-    },
-    {
-      "name": "whole-e",
-      "what": "folk",
+      "name": "crawl",
+      "what": "whole-crawl",
       "soft": 1,
-      "seed": 1203,
-      "minutes": 79
+      "seed": 3,
+      "minutes": 78
     },
     {
-      "name": "whole-f",
-      "what": "folk",
-      "soft": 0.7,
-      "seed": 1202,
-      "minutes": 79
+      "name": "up",
+      "what": "whole-up",
+      "soft": 1,
+      "seed": 4,
+      "minutes": 78
     },
     {
-      "name": "whole-g",
-      "what": "folk",
-      "soft": 0.5,
-      "seed": 1220,
-      "minutes": 79
+      "name": "stand",
+      "what": "whole-stand",
+      "soft": 1,
+      "seed": 5,
+      "minutes": 78
+    },
+    {
+      "name": "walk",
+      "what": "whole-walk",
+      "soft": 1,
+      "seed": 6,
+      "minutes": 78
+    },
+    {
+      "name": "stumble",
+      "what": "whole-stumble",
+      "soft": 1,
+      "seed": 7,
+      "minutes": 78
+    },
+    {
+      "name": "all",
+      "what": "whole-all",
+      "soft": 1,
+      "seed": 8,
+      "minutes": 78
     }
   ]
 }

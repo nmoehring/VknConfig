@@ -242,6 +242,10 @@ namespace voxigen
         void join(double dt);
         void grasp(Grasp &g, double dt);
         std::vector<Pair> m_self;
+    public:
+        /// These parts needn't look out for each other, as their joints keep them apart: a back
+        void trusts(const std::vector<char> &which) { std::erase_if(m_self, [&](const Pair &p) { return which[static_cast<size_t>(p.a)] && which[static_cast<size_t>(p.b)]; }); }
+    private:
         std::vector<std::pair<int, Vec3>> m_near; // Points that may touch a wall in this frame
         static bool press(Rig *a, const Flesh &f, Vec3 p, Rig *b, const Flesh *g, Vec3 q, Vec3 moved, double wide, double dt);
         std::vector<std::pair<Vec3, Vec3>> m_lines; // Where the flesh is now

@@ -1,8 +1,10 @@
 #include "include/VoxWhole.hpp"
+#include "include/VoxShell.hpp"
 #include "include/VoxTurns.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace voxigen
 {
@@ -61,6 +63,58 @@ namespace voxigen
             }
         }
         for (double &s : m_size) s /= all;
+        for (size_t p = 0; p < m_parts; ++p)
+        {
+            const std::string &name = puppet.names()[static_cast<size_t>(m_as.m_pieceOf[p])], plain = name.substr(0, name.find('.'));
+            m_limb.push_back(!limb(name) && plain != "foot" && plain != "toes" && plain != "hand" ? 0 : (plain == "upperarm" || plain == "forearm" || plain == "hand" ? 3 : 1) + (name.ends_with(".r") ? 1 : 0));
+            m_strong.push_back(rig.joints[p].strong), m_stiff.push_back(rig.joints[p].stiff);
+        }
+        // Someone who lies lies on their back or their side, and not on the one hand that a recording has below the floor
+        if (motion.flies && !m_as.m_loops)
+        {
+            const Quat home = back(m_as.m_facing);
+            std::vector<double> lifts;
+            for (const Follower::Moment &m : m_as.m_moments)
+            {
+                double y = 1e9;
+                for (size_t p = 0; p < m_parts; ++p)
+                {
+                    const std::string &name = puppet.names()[static_cast<size_t>(m_as.m_pieceOf[p])];
+                    const double may = !limb(name) || name.starts_with("thigh") ? 0 : 3 * m.low;
+                    if (rig.shells[p]) for (const Vec3 &c : rig.shells[p]->points) y = std::min(y, (m.at[p] + turned(m.turns[p], turned(home, c - rig.parts[p].center))).y - rig.shells[p]->round + may);
+                }
+                lifts.push_back(m.low * -y);
+            }
+            const int many = static_cast<int>(lifts.size()), wide = 6;
+            for (int k = 0; k < many; ++k)
+            {
+                double y = 0;
+                for (int d = -wide; d <= wide; ++d) y += lifts[static_cast<size_t>(std::clamp(k + d, 0, many - 1))] / (2 * wide + 1);
+                Follower::Moment &m = m_as.m_moments[static_cast<size_t>(k)];
+                for (Vec3 &v : m.at) v.y += y;
+                m.middle.y += y, m.hips += y;
+            }
+        }
+        std::vector<char> trunk(m_parts, 1);
+        for (size_t p = 0; p < m_parts; ++p) trunk[p] = !limb(puppet.names()[static_cast<size_t>(m_as.m_pieceOf[p])]);
+        rig.trusts(trunk);
+    }
+    void Whole::goesOnFrom(const Whole &other)
+    {
+        for (size_t p = 0; p < m_parts; ++p)
+        {
+            const Rig::Part &o = other.rig().parts[p];
+            Rig::Part &mine = m_as.m_rig.parts[p];
+            mine.at = o.at, mine.turn = o.turn, mine.speed = o.speed, mine.spin = o.spin;
+            m_as.m_rig.joints[p].aim = other.rig().joints[p].aim;
+        }
+        this->strong(other.m_how);
+        m_pain = m_effort = 0;
+    }
+    void Whole::strong(const std::array<double, LIMBS> &how)
+    {
+        m_how = how;
+        for (size_t p = 1; p < m_parts; ++p) m_as.m_rig.joints[p].strong = m_strong[p] * how[static_cast<size_t>(m_limb[p])], m_as.m_rig.joints[p].stiff = m_stiff[p] * std::sqrt(how[static_cast<size_t>(m_limb[p])]);
     }
     Vec3 Whole::placed(double t) const
     {
@@ -110,6 +164,7 @@ namespace voxigen
         const auto put = [&](Vec3 v, double k) { out.push_back(static_cast<float>(v.x * k)), out.push_back(static_cast<float>(v.y * k)), out.push_back(static_cast<float>(v.z * k)); };
         put(turned(home, Vec3{0, 1, 0}), 1), put(turned(home, hips.speed), 0.06), put(turned(home, hips.spin), 0.2);
         out.push_back(static_cast<float>((hips.at.y - r.ground(hips.at.x, hips.at.z)) / Follower::TALL));
+        for (double h : m_how) out.push_back(static_cast<float>(h));
         std::vector<double> press(m_parts, 0);
         for (const auto *corners : {&r.feet, &r.rest})
             for (const Rig::Corner &c : *corners) press[static_cast<size_t>(c.part)] += c.press;
@@ -128,15 +183,16 @@ namespace voxigen
         }
         for (const double later : {TICK, 0.3})
         {
-            const double t = m_as.m_loops ? m_time + later : std::min(m_time + later, m_as.m_seconds);
+            const double t = m_waits ? m_time : m_as.m_loops ? m_time + later : std::min(m_time + later, m_as.m_seconds);
             for (size_t p = 1; p < m_parts; ++p) put(asVector(straight(back(this->bend(p)) * this->bent(p, t))), 1);
             const Want w = this->wants(0, t);
             put(asVector(straight(home * w.turn)), 1), put(turned(home, w.at - hips.at), 0.2);
             out.push_back(static_cast<float>(later));
         }
     }
-    void Whole::act(const float *muscles, bool waits)
+    void Whole::act(const float *muscles)
     {
+        const bool waits = m_waits;
         Rig &r = m_as.m_rig;
         const Quat home = m_as.m_facing, away = back(home);
         const double t = m_as.m_loops ? m_time + TICK : std::min(m_time + TICK, m_as.m_seconds);
@@ -167,6 +223,16 @@ namespace voxigen
         double sum = 0;
         for (size_t p = 0; p < m_parts; ++p) sum += m_size[p] * length(this->wants(p, m_time).at - m_as.m_rig.parts[p].at);
         return sum;
+    }
+    std::string Whole::why() const
+    {
+        const Rig::Part &h = m_as.m_rig.parts[0];
+        const Want w = this->wants(0, m_time);
+        double a = 0;
+        for (size_t p = 1; p < m_parts; ++p) a += m_size[p] * apart(this->bend(p), this->bent(p, m_time));
+        char out[160];
+        std::snprintf(out, sizeof out, "%.1f off: %.1f along the ground, %.1f too high, turned %.0f, bends %.0f", this->off(), std::hypot(h.at.x - w.at.x, h.at.z - w.at.z), h.at.y - w.at.y, apart(straight(h.turn * m_as.m_facing), w.turn) * 57.3, a * 57.3);
+        return out;
     }
     double Whole::well() const
     {

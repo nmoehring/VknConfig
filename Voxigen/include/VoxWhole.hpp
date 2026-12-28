@@ -27,17 +27,21 @@ namespace voxigen
     public:
         static constexpr int FRAMES = 2; ///< Of the body, for each thought
         static constexpr double TICK = FRAMES * Follower::FRAME;
-        /// names: of the puppet's pieces
+        static constexpr int LIMBS = 5; ///< Back and neck, left leg, right leg, left arm, right arm
         Whole(const Puppet &puppet, const Motion &motion, std::function<double(double, double)> ground = {});
-        int senses() const { return 10 + 8 * static_cast<int>(m_parts - 1) + 2 * static_cast<int>(m_parts) + 2 * (3 * static_cast<int>(m_parts - 1) + 7); }
+        int senses() const { return 10 + LIMBS + 8 * static_cast<int>(m_parts - 1) + 2 * static_cast<int>(m_parts) + 2 * (3 * static_cast<int>(m_parts - 1) + 7); }
         int muscles() const { return 3 * static_cast<int>(m_parts - 1); }
 
         void place(double x, double z, double way, double when); ///< As it is at that moment of the motion, moving
         void begins(double when = 0);                             ///< The motion begins there, wherever the body is and whichever way it lies
+        void goesOnFrom(const Whole &other);                      ///< The same body, as another motion had it
+        void strong(const std::array<double, LIMBS> &how);        ///< Next to what anybody has, which is 1. They feel it.
+        void waits(bool yes) { m_waits = yes; }                   ///< The motion doesn't go on
         void feel(std::vector<float> &out) const;
-        void act(const float *muscles, bool waits = false); ///< waits: the motion doesn't go on
+        void act(const float *muscles);
         double well() const;    ///< How much it is like it should be, from 0 to 1
         double off() const;     ///< How far it is from that, on average: every part, in lengths of the world
+        std::string why() const; ///< What is off, in words
         double pain() const { return m_pain; }
         double effort() const { return m_effort; }
         bool ended() const { return m_time >= m_as.m_seconds - 1e-6; }
@@ -55,7 +59,10 @@ namespace voxigen
         Follower m_as;
         size_t m_parts;
         std::vector<Quat> m_rest;
-        std::vector<double> m_size;
+        std::vector<double> m_size, m_strong, m_stiff;
+        std::vector<int> m_limb;
+        std::array<double, LIMBS> m_how{1, 1, 1, 1, 1};
+        bool m_waits{false};
         double m_time{0}, m_way{0}, m_yaw{0}, m_pain{0}, m_effort{0};
         Vec3 m_from; ///< Where the way it should go is by now
     };

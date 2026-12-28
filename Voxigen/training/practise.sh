@@ -66,7 +66,29 @@ then
     echo "LEARNED follow"; gzip -9c /tmp/letters | base64 -w 0; echo; echo "END"
     exit
 fi
-case $1 in person) OWN=VoxPersonNetwork.hpp;; rise) OWN=VoxRisePlan.hpp;; tight) OWN=VoxTightPlan.hpp; TIGHT=1; export TIGHT; shift; set -- rise "$@";; landing) OWN=VoxLandingNetwork.hpp;; *) echo "unknown: $1"; exit 1;; esac
+case $1 in whole-*) # The whole body's nerves, with some of the recordings that the app has: whole-<which>
+    case $1 in
+        whole-floor) IDS="111_21 111_12 114_11 82_05 140_03 77_16 141_17";;
+        whole-falls) IDS="90_16 90_17 90_18 85_15 113_08 77_18 127_23";;
+        whole-crawl) IDS="111_03 133_01 133_02 140_01 139_16";;
+        whole-up) IDS="111_06 111_07 111_08 139_16 139_17 139_18 140_01 140_02 140_03 140_04 140_08 140_09 114_02 77_17";;
+        whole-stand) IDS="111_28 113_21 77_02 69_18 69_19 22_14 23_14 13_29";;
+        whole-walk) IDS="103_07 104_19 105_29 07_01 08_01 35_01 69_01 136_09 82_08";;
+        whole-stumble) IDS="104_13 91_09 105_09 137_16 77_19 91_59 105_59 22_12 23_12 91_16";;
+        *) IDS="111_21 111_12 114_11 140_03 90_16 90_17 90_18 111_03 133_01 111_06 111_08 139_17 140_01 140_08 111_28 113_21 69_18 103_07 105_29 07_01 104_13 91_09 137_16";;
+    esac
+    git clone -q --depth 1 -b android-voxel https://github.com/nmoehring/VknConfig_AndroidTester /tmp/app
+    mkdir -p /tmp/bvh /tmp/o
+    for i in $IDS; do if node unpack.mjs /tmp/app/web /tmp/bvh "$i"; then echo "/tmp/bvh/$i.bvh" >> /tmp/list; fi; done
+    cd ..
+    for f in *.cpp; do [ $f = VoxRenderer.cpp ] || echo "$f"; done | xargs -P4 -I{} sh -c 'g++ -std=c++20 -O3 -march=native -Iinclude -include algorithm -include cstdint -w -c {} -o /tmp/o/{}.o'
+    g++ -std=c++20 -Ofast -march=native -Iinclude -include algorithm -w training/train_whole.cpp /tmp/o/*.o -pthread -o /tmp/teacher
+    echo "before:"; EXAM=1 /tmp/teacher /tmp/list none
+    MINUTES=$2 /tmp/teacher /tmp/list /tmp/brain | awk 'NR % 10 == 1 || /LESSON/'
+    echo "after:"; EXAM=1 /tmp/teacher /tmp/list /tmp/brain
+    echo "LEARNED $1"; gzip -9c /tmp/brain | base64 -w 4000; echo "END"
+    exit;;
+person) OWN=VoxPersonNetwork.hpp;; rise) OWN=VoxRisePlan.hpp;; tight) OWN=VoxTightPlan.hpp; TIGHT=1; export TIGHT; shift; set -- rise "$@";; landing) OWN=VoxLandingNetwork.hpp;; *) echo "unknown: $1"; exit 1;; esac
 ALL="../VoxPerson.cpp ../VoxRig.cpp ../VoxJoints.cpp ../VoxShell.cpp ../VoxDag.cpp"
 FLAGS="-std=c++20 -Ofast -march=native -I../include -DPERSON_SOFT=$3 -DPERSON_CALM=${CALM:-1} -pthread"
 g++ $FLAGS exam_person.cpp $ALL -o /tmp/exam
