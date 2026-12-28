@@ -570,7 +570,7 @@ namespace voxigen
         }
         for (size_t i = 1; i < parts.size(); ++i) // Where bone meets bone
         {
-            if ((!joints[i].stops && joints[i].firm <= 0) || joints[i].broken)
+            if ((!joints[i].stops && joints[i].firm <= 0 && joints[i].tone <= 0) || joints[i].broken)
                 continue;
             Part &a = parts[joints[i].above], &b = parts[i];
             const auto way = [](Quat q) // The axis, as long as the angle
@@ -581,6 +581,18 @@ namespace voxigen
             };
             const auto &m = joints[i].most;
             const Vec3 bent = turned(back(joints[i].home), way(back(a.turn) * b.turn)), can{std::clamp(bent.x, m[2], m[3]), std::clamp(bent.y, m[4], m[5]), std::clamp(bent.z, m[0], m[1])};
+            if (joints[i].tone > 0) // A body at rest is a little curled up
+            {
+                const double to = length(joints[i].rest);
+                const Vec3 off = way(a.turn * (to < 1e-9 ? Quat{} : about(turned(joints[i].home, joints[i].rest) * (1 / to), to)) * back(b.turn));
+                if (const double angle = length(off); angle > 1e-6)
+                {
+                    const Vec3 axis = off * (1 / angle);
+                    const double k = std::min(joints[i].tone * std::min(1.0, angle) * dt * dt, 0.5 * angle / (dot(axis, ease(a, axis)) + dot(axis, ease(b, axis))));
+                    spinBy(b.turn, ease(b, axis * k));
+                    spinBy(a.turn, ease(a, axis * -k));
+                }
+            }
             if (joints[i].firm > 0) // Flesh and sinews: harder the closer it is to the end
             {
                 const auto &s = joints[i].soft;

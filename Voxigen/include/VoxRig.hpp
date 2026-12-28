@@ -116,6 +116,8 @@ namespace voxigen
             double hold{0};   ///< The pull it can take before it breaks, or 0 for any
             bool stops{false}; ///< Bone meets bone where it can't go on, whatever pulls
             std::array<double, 6> most{}; ///< And that is there: least and most about its own z, x and y, in radians, from how it is at rest
+            Vec3 rest;        ///< How it is bent when nothing pulls on it, as an axis as long as the angle
+            double tone{0};   ///< How hard it goes back there by itself, a radian away from it
             Quat home{};                  ///< Which way the body looks, where that is not along x
             std::array<double, 6> soft{}; ///< Up to there it goes by itself. Beyond, flesh and sinews push back,
             double firm{0};   ///< with this at the very end, and little at first
