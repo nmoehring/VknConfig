@@ -481,6 +481,7 @@ namespace voxigen
         if (deep <= 0)
         {
             c.holds = c.holds && deep > -0.06, c.slides = c.slides && c.holds; // Rests are full of tiny hops
+            c.out = now, c.was = true;
             return;
         }
         const auto shove = [&](Vec3 n, double most, double far)
@@ -492,8 +493,28 @@ namespace voxigen
             spinBy(p.turn, ease(p, cross(r, by)));
             return k;
         };
+        // An edge has a side. What comes at it from below its top is stopped there, and not lifted onto it,
+        // but for the last bit, where a round toe slides up and over.
+        constexpr double ROUND = 0.6;
+        if (c.was && deep > ROUND && c.out.y < now.y + deep - ROUND)
+        {
+            const double top = now.y + deep - ROUND;
+            const Vec3 to = c.out - now;
+            // The side it went through: along x, along z, or at a corner of the edge, where it came from
+            const bool x = ground(c.out.x, now.z) < top, z = ground(now.x, c.out.z) < top;
+            const Vec3 back = x && (!z || std::abs(to.x) < std::abs(to.z)) ? Vec3{to.x, 0, 0} : z ? Vec3{0, 0, to.z} : Vec3{to.x, 0, to.z};
+            if (const double far = length(back); far > 1e-9 && far < 3)
+            {
+                double in = 0, clear = 1; // Just out of it, and not all the way back
+                for (int i = 0; i < 5; ++i) { const double half = (in + clear) / 2; (ground(now.x + back.x * half, now.z + back.z * half) < top ? clear : in) = half; }
+                shove(back * (1 / far), 1e30, std::min(far * clear + 0.01, 40 * dt));
+                c.holds = false;
+                return;
+            }
+        }
         const double held = shove({0, 1, 0}, 1e30, std::min(deep, 40 * dt));
         c.press += held / (dt * dt);
+        c.out = {now.x, now.y + deep, now.z};
         if (calm && held > 0) m_met.push_back({c.part, -1, corner - p.center, {}, {0, 1, 0}, held, 0});
         // It holds on to the place where it touched down, and not only to where it was a moment ago,
         // or it would creep. Pulled harder than friction can hold, it slides, and holds on again there.

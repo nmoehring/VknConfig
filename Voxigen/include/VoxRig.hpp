@@ -117,6 +117,8 @@ namespace voxigen
             double press{0}; ///< How hard it is pressed to the ground, as an average over a frame
             double pressed{0}; ///< And over the frame before
             Vec3 hold;         ///< The place on the ground it holds on to
+            Vec3 out;          ///< Where it last was outside of the ground
+            bool was{false};   ///< Whether it has been outside at all
             bool holds{false};
             double skin{1};     ///< How well this holds, next to a sole
             bool slides{false}; ///< It is not held now, but rubs
