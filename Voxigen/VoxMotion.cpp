@@ -487,6 +487,15 @@ namespace voxigen
                 p.most = p.most > p.gravity ? std::min(p.most, 300) : 0;
             }
             else if (w[0] == "learned") { if (w.size() != 2 || w[1].size() < 100 || w[1].size() > 4000) fail("What was learned is one long word, and some of it is missing."); m.learned = w[1]; }
+            else if (w[0] == "bend")
+            {
+                std::string one, wrong;
+                for (const std::string &part : w) one += (one.empty() ? "" : " ") + part;
+                Joints::read(one, &wrong);
+                if (!wrong.empty()) fail(wrong.substr(wrong.find(": ") + 2) + ".");
+                if (m.bends.size() > 6000) fail("That is more bends than anybody has.");
+                m.bends += one + '\n';
+            }
             else if (w[0] == "in") { if (w.size() != 2 || w[1].size() > 40) fail("in needs the name of one world."); m.place = w[1]; }
             else if (w[0] == "like") fail("The recording that this was learned from is not on this device.");
             else if (w[0] == "keys") // keys thigh.l and its signs, or keys path
@@ -561,6 +570,7 @@ namespace voxigen
             return s == "-0" ? "0" : s;
         };
         std::string out = "motion " + name + "\nseconds " + shown(seconds, m_keys.empty() ? 2 : 4) + (loops ? "\nloop\n" : "\nonce\n");
+        out += bends;
         if (std::abs(go) >= 0.5) out += "go " + shown(go, 0) + "\n";
         if (std::abs(side) >= 0.5) out += "side " + shown(side, 0) + "\n";
         if (std::abs(turns) >= 0.5) out += "turn " + shown(turns, 0) + "\n";

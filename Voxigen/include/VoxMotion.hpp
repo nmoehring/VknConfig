@@ -108,6 +108,7 @@ namespace voxigen
         } practice;
         static const std::vector<std::string> &grounds();
         std::string place; ///< The world it is practised in, or nothing
+        std::string bends; ///< How far the joints of whoever does it go, where that is not as people's do. See VoxJoints.hpp
         double side{0}, turns{0}; ///< How far it goes sideways, as go, and how far it turns, in degrees a second
         std::vector<std::string> skills; ///< Networks on top of the first, one after the other (see Skill in VoxFollow.hpp)
         std::string learned; ///< What a body has learned about doing it, as letters (see VoxFollow.hpp), or nothing

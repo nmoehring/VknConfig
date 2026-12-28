@@ -9,7 +9,7 @@ then
     cd ..
     try() {
         D=/tmp/c$1; shift; mkdir -p "$D"
-        for f in VoxFollow VoxField VoxMotion VoxPosing VoxRig VoxShell VoxPerson VoxWorkshop VoxDag VoxGrowth VoxSculpt VoxBuild VoxRecipe VoxRuin VoxGrove VoxAlgebra VoxMesh VoxLand VoxMind VoxWalker; do echo $f; done | xargs -P4 -I{} "$@" -std=c++20 -Iinclude -include algorithm -include cstdint -w -c {}.cpp -o "$D/{}.o"
+        for f in VoxFollow VoxField VoxMotion VoxPosing VoxRig VoxJoints VoxShell VoxPerson VoxWorkshop VoxDag VoxGrowth VoxSculpt VoxBuild VoxRecipe VoxRuin VoxGrove VoxAlgebra VoxMesh VoxLand VoxMind VoxWalker; do echo $f; done | xargs -P4 -I{} "$@" -std=c++20 -Iinclude -include algorithm -include cstdint -w -c {}.cpp -o "$D/{}.o"
         "$@" -std=c++20 -Iinclude -include algorithm -w training/exam_follow.cpp "$D"/*.o -pthread -o "$D/exam"
         echo "RESULT built with $*"; (cd recipes; "$D/exam" | grep "breathe\|walk")
     }
@@ -22,7 +22,7 @@ then
 fi
 if [ "$1" = joints ] # All that people know but how to walk well, one after the other, with joints that stop. The third is how soft they are
 then
-    ALL="../VoxPerson.cpp ../VoxRig.cpp ../VoxShell.cpp ../VoxDag.cpp"
+    ALL="../VoxPerson.cpp ../VoxRig.cpp ../VoxJoints.cpp ../VoxShell.cpp ../VoxDag.cpp"
     FLAGS="-std=c++20 -Ofast -march=native -I../include -DPERSON_SOFT=$3 -DPERSON_STOPS=1 -pthread"
     g++ $FLAGS exam_person.cpp $ALL -o /tmp/exam; echo "before: $(/tmp/exam)"
     one() { # what, minutes, header
@@ -54,7 +54,7 @@ fi
 if [ "$1" = beasts ]; then LEGS=4; export LEGS; set -- follow "$2" "$3"; fi
 if [ "$1" = follow ] # What every body starts from, as letters
 then
-    ALL="../VoxFollow.cpp ../VoxField.cpp ../VoxMotion.cpp ../VoxPosing.cpp ../VoxRig.cpp ../VoxShell.cpp ../VoxPerson.cpp ../VoxWorkshop.cpp ../VoxDag.cpp ../VoxGrowth.cpp ../VoxSculpt.cpp ../VoxBuild.cpp ../VoxRecipe.cpp ../VoxRuin.cpp ../VoxGrove.cpp ../VoxAlgebra.cpp ../VoxMesh.cpp ../VoxLand.cpp ../VoxMind.cpp ../VoxWalker.cpp"
+    ALL="../VoxFollow.cpp ../VoxField.cpp ../VoxMotion.cpp ../VoxPosing.cpp ../VoxRig.cpp ../VoxJoints.cpp ../VoxShell.cpp ../VoxPerson.cpp ../VoxWorkshop.cpp ../VoxDag.cpp ../VoxGrowth.cpp ../VoxSculpt.cpp ../VoxBuild.cpp ../VoxRecipe.cpp ../VoxRuin.cpp ../VoxGrove.cpp ../VoxAlgebra.cpp ../VoxMesh.cpp ../VoxLand.cpp ../VoxMind.cpp ../VoxWalker.cpp"
     mkdir -p /tmp/o; for f in $ALL; do echo "$f"; done | xargs -P4 -I{} sh -c 'g++ -std=c++20 -Ofast -march=native -I../include -include algorithm -include cstdint -c {} -o /tmp/o/$(basename {}).o'
     for w in exam_follow train_follow_all; do g++ -std=c++20 -Ofast -march=native -I../include -include algorithm $w.cpp /tmp/o/*.o -pthread -o /tmp/$w; done
     cd ../recipes
@@ -67,7 +67,7 @@ then
     exit
 fi
 case $1 in person) OWN=VoxPersonNetwork.hpp;; rise) OWN=VoxRisePlan.hpp;; tight) OWN=VoxTightPlan.hpp; TIGHT=1; export TIGHT; shift; set -- rise "$@";; landing) OWN=VoxLandingNetwork.hpp;; *) echo "unknown: $1"; exit 1;; esac
-ALL="../VoxPerson.cpp ../VoxRig.cpp ../VoxShell.cpp ../VoxDag.cpp"
+ALL="../VoxPerson.cpp ../VoxRig.cpp ../VoxJoints.cpp ../VoxShell.cpp ../VoxDag.cpp"
 FLAGS="-std=c++20 -Ofast -march=native -I../include -DPERSON_SOFT=$3 -DPERSON_CALM=${CALM:-1} -pthread"
 g++ $FLAGS exam_person.cpp $ALL -o /tmp/exam
 echo "before: $(/tmp/exam)"
@@ -76,6 +76,6 @@ if [ "$1" = rise ]; then /tmp/train "$2" /tmp/learned.hpp ../include/$OWN 1 | aw
 [ -s /tmp/learned.hpp ] || { echo 'Nothing was learned in that time.'; exit 1; }
 rm -rf /tmp/new; mkdir -p /tmp/new && cp -r ../include /tmp/new/ && cp ../*.cpp /tmp/new/ && cp /tmp/learned.hpp /tmp/new/include/$OWN && cp exam_person.cpp /tmp/new/
 cd /tmp/new
-g++ $(echo "$FLAGS" | sed 's|-I../include|-Iinclude|') exam_person.cpp VoxPerson.cpp VoxRig.cpp VoxShell.cpp VoxDag.cpp -o /tmp/exam2
+g++ $(echo "$FLAGS" | sed 's|-I../include|-Iinclude|') exam_person.cpp VoxPerson.cpp VoxRig.cpp VoxJoints.cpp VoxShell.cpp VoxDag.cpp -o /tmp/exam2
 echo "after: $(/tmp/exam2)"
 echo "LEARNED $OWN"; gzip -9c /tmp/learned.hpp | base64 -w 0; echo; echo "END"

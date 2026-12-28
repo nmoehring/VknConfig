@@ -213,6 +213,19 @@ namespace voxigen
         shove(a, f.part, b, g ? g->part : 0, p, q, moved, gap * (1 / far), wide - far, dt);
         return true;
     }
+    void Rig::Joint::reaches(const Reach &how, double side, double firm_)
+    {
+        constexpr double DEGREE = 3.14159265358979 / 180;
+        const auto turned_ = [&](const std::array<double, 6> &v)
+        {
+            const auto way = [&](size_t least, double sign) { return sign > 0 ? std::pair{v[least], v[least + 1]} : std::pair{-v[least + 1], -v[least]}; };
+            const auto lean = way(2, -side), twist = way(4, side); // Leaning away is -x on the right
+            return std::array<double, 6>{v[0] * DEGREE, v[1] * DEGREE, lean.first * DEGREE, lean.second * DEGREE, twist.first * DEGREE, twist.second * DEGREE};
+        };
+        soft = turned_(how.easy), can = turned_(how.can), most = turned_(how.most);
+        rest = Vec3{-side * how.rest[1], side * how.rest[2], how.rest[0]} * DEGREE;
+        stops = true, firm = firm_ * strong;
+    }
     // p on part i of a is that deep in q on part j of b, or in something that moved that much and gives way to nobody. n is the way out for a.
     double Rig::shove(Rig *a, int i, Rig *b, int j, Vec3 p, Vec3 q, Vec3 moved, Vec3 n, double deep, double dt, double rubs)
     {
@@ -599,8 +612,21 @@ namespace voxigen
             {
                 const auto &s = joints[i].soft;
                 const Vec3 eased{std::clamp(bent.x, s[2], s[3]), std::clamp(bent.y, s[4], s[5]), std::clamp(bent.z, s[0], s[1])};
-                const auto past = [](double is, double low, double high, double least, double most) { return is > high ? (is - high) / std::max(0.05, most - high) : is < low ? (low - is) / std::max(0.05, low - least) : 0.0; };
-                const double much = std::min(1.2, std::max({past(bent.x, s[2], s[3], m[2], m[3]), past(bent.y, s[4], s[5], m[4], m[5]), past(bent.z, s[0], s[1], m[0], m[1])}));
+                const auto &c = joints[i].can;
+                // From 0 where it goes freely to HOLDS at what muscles can do, and to 1 at the end
+                constexpr double HOLD = 0.35, SHORT = 0.12; // What ends within so little would only kick: a straight knee rests there
+                double hurts = 0;
+                const auto past = [&](double is, size_t e)
+                {
+                    const double sign = e & 1 ? 1 : -1, over = sign * (is - s[e]), all = sign * (m[e] - s[e]), own = std::clamp(sign * (c[e] - s[e]), 0.0, all);
+                    if (over <= 0 || all < SHORT) return 0.0;
+                    if (over <= own) return HOLD * over * over / std::max(1e-6, own * own);
+                    const double u = (over - own) / std::max(0.03, all - own);
+                    hurts = std::max(hurts, std::min(1.0, u));
+                    return std::min(1.2, HOLD + (1 - HOLD) * u);
+                };
+                const double much = std::max({past(bent.x, 2), past(bent.x, 3), past(bent.y, 4), past(bent.y, 5), past(bent.z, 0), past(bent.z, 1)});
+                joints[i].strained = hurts;
                 if (much > 0)
                 {
                     const double to = length(eased);
@@ -608,7 +634,9 @@ namespace voxigen
                     if (const double angle = length(off); angle > 1e-6)
                     {
                         const Vec3 axis = off * (1 / angle);
-                        const double k = std::min(joints[i].firm * much * much * dt * dt, 0.5 * angle / (dot(axis, ease(a, axis)) + dot(axis, ease(b, axis))));
+                        // It resists like a door closer, and is no spring: whatever is on its way back already isn't pushed any more
+                        const double gently = std::clamp(1.5 - dot(b.spin - a.spin, axis) / 2, 0.0, 1.0);
+                        const double k = std::min(joints[i].firm * much * gently * dt * dt, 0.5 * angle / (dot(axis, ease(a, axis)) + dot(axis, ease(b, axis))));
                         spinBy(b.turn, ease(b, axis * k));
                         spinBy(a.turn, ease(a, axis * -k));
                     }

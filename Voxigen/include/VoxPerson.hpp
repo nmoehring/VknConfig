@@ -114,6 +114,7 @@ namespace voxigen
         /// From the moment they fall until they stand on their own feet again
         bool down() const { return m_down >= 0; }
         double downFor() const { return m_down; }
+        void reaches(const Joints &how); ///< How far its joints go, and how they rest
         int failed() const { return m_failed; } ///< And how often they tried in vain
         int lying() const { return m_lies; } ///< While down: 1 once they are on their front
         /// The part of all their weight that is on a foot, 0 left and 1 right

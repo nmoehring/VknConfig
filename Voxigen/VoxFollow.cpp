@@ -36,14 +36,6 @@ namespace voxigen
             return at == LIKE.end() ? nullptr : &*at;
         }
 
-        // Which way joints like ours go, in degrees: swing from and to, lean outwards from and to, twist from and to
-        struct Bends { const char *name; std::array<double, 6> easy, most; };
-        constexpr std::array<Bends, 9> BENDS{{{"belly", {-25, 8, -12, 12, -15, 15}, {-50, 20, -30, 30, -35, 35}}, {"chest", {-25, 8, -12, 12, -20, 20}, {-50, 20, -30, 30, -40, 40}},
-                                              {"head", {-30, 25, -20, 20, -45, 45}, {-55, 50, -40, 40, -80, 80}},
-                                              {"thigh", {-22, 60, -10, 24, -20, 25}, {-35, 125, -28, 48, -40, 45}}, {"shin", {-85, 2, -5, 5, -8, 8}, {-150, 6, -12, 12, -25, 25}},
-                                              {"foot", {-32, 20, -12, 12, -12, 12}, {-55, 35, -28, 28, -30, 30}}, {"toes", {-10, 40, -10, 10, -10, 10}, {-35, 75, -20, 20, -20, 20}},
-                                              {"upperarm", {-45, 100, -15, 90, -50, 50}, {-65, 185, -45, 180, -95, 95}}, {"forearm", {-4, 130, -20, 20, -80, 80}, {-10, 155, -35, 35, -100, 100}}}};
-
         struct Habit { double first, wide; };
         constexpr std::array<Habit, 4> UNSTEADY{{
             {0.7, 0.5},     // How far the arms go out when it is unsteady
@@ -279,6 +271,7 @@ namespace voxigen
             below[p] += 1 / m_rig.parts[p].lighter;
             if (p) below[static_cast<size_t>(m_partOf[static_cast<size_t>(puppet.m_above[static_cast<size_t>(m_pieceOf[p])])])] += below[p];
         }
+        const Joints joints = Joints::read(motion.bends); // Of whoever this is
         m_matters.assign(many, 0.4), m_ranges.assign(many, {}), m_sides.assign(many, 1);
         for (size_t p = 0; p < many; ++p)
         {
@@ -291,10 +284,12 @@ namespace voxigen
             else if (limb(names[piece]) || p == 0) m_matters[p] = 1;
             if (p == 0) continue;
             m_sides[p] = names[piece].size() > 2 && names[piece].ends_with(".l") ? -1 : 1;
-            if (ours && !fours)
-                for (const Bends &b : BENDS)
-                    if (plain(names[piece]) == b.name)
-                        for (size_t a = 0; a < 6; ++a) m_ranges[p].easy[a] = b.easy[a] * DEGREE, m_ranges[p].most[a] = b.most[a] * DEGREE, m_ranges[p].known = true;
+            if ((ours && !fours) || !motion.bends.empty())
+                if (const Reach *b = joints.of(plain(names[piece])))
+                {
+                    for (size_t a = 0; a < 6; ++a) m_ranges[p].easy[a] = b->easy[a] * DEGREE, m_ranges[p].can[a] = b->can[a] * DEGREE, m_ranges[p].most[a] = b->most[a] * DEGREE;
+                    m_ranges[p].known = true;
+                }
             const double heavy = below[p] / m_rig.mass();
             const Like *l = like(as(names[piece]));
             Rig::Joint &j = m_rig.joints[p];
@@ -1434,11 +1429,11 @@ namespace voxigen
                 const double low = std::min(r.easy[2 * a], shown[a]), high = std::max(r.easy[2 * a + 1], shown[a]); // As far as it is shown is fine
                 const double over = is[a] > high ? (is[a] - high) / std::max(0.05, r.most[2 * a + 1] - high) : is[a] < low ? (low - is[a]) / std::max(0.05, low - r.most[2 * a]) : 0;
                 most = std::max(most, std::min(over, 1.5));
-                // Flesh and sinews push back a little later than it gets uncomfortable
-                const double least = std::min(r.most[2 * a], low - 0.05), end = std::max(r.most[2 * a + 1], high + 0.05), from = std::min(low, least * (-least < PERSON_SHORT ? 2 : PERSON_EASY)), till = std::max(high, end * (end < PERSON_SHORT ? 2 : PERSON_EASY));
+                const double from = low, till = high, had = std::min(r.can[2 * a], low), has = std::max(r.can[2 * a + 1], high), least = std::min(r.most[2 * a], had - 0.05), end = std::max(r.most[2 * a + 1], has + 0.05);
                 const size_t at = a == 0 ? 0 : a == 1 ? 2 : 4; // Swing about z, leaning about x, twist about y
                 const bool turns = (a == 1 && side > 0) || (a == 2 && side < 0);
                 j.most[at] = turns ? -end : least, j.most[at + 1] = turns ? -least : end;
+                j.can[at] = turns ? -has : had, j.can[at + 1] = turns ? -had : has;
                 j.soft[at] = turns ? -till : from, j.soft[at + 1] = turns ? -from : till;
                 // Aims beyond that are taken back by half, and by more the more it hurts already
                 const double keeps = 0.5 * (1 - std::min(1.0, over)), v = to[a] > high ? high + (to[a] - high) * keeps : to[a] < low ? low - (low - to[a]) * keeps : to[a];

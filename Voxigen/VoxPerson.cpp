@@ -143,20 +143,7 @@ namespace voxigen
             m_rig.rest.push_back({arm + 1, joint(arm + 1) - corner(arm + 1)});
             m_rig.rest.push_back({arm + 1, {size(arm + 1).x / 2, 0, size(arm + 1).z / 2}});
         }
-        if (PERSON_STOPS) // As far as people's joints go, in degrees: ahead, away from the middle and round, as in VoxFollow.cpp
-            for (const auto &[part, sided, most] : {std::tuple{Chest, false, std::array<double, 6>{-50, 20, -30, 30, -40, 40}}, {Head, false, {-55, 50, -40, 40, -80, 80}},
-                                                    {LeftThigh, true, {-35, 125, -28, 48, -40, 45}}, {LeftShin, true, {-150, 6, -12, 12, -25, 25}}, {LeftFoot, true, {-55, 35, -28, 28, -30, 30}}, {LeftToes, true, {-35, 75, -20, 20, -20, 20}},
-                                                    {LeftArm, true, {-65, 185, -45, 180, -95, 95}}, {LeftHand, true, {-10, 155, -35, 35, -100, 100}}})
-                for (int l = 0; l < (sided ? 2 : 1); ++l)
-                {
-                    Rig::Joint &j = m_rig.joints[static_cast<size_t>(part + l * (part >= LeftArm ? 2 : LEG))];
-                    const double d = 3.14159265358979 / 180;
-                    j.stops = true;
-                    j.most = {most[0] * d, most[1] * d, -most[3] * d, -most[2] * d, most[4] * d, most[5] * d}; // Leaning away is -x on the right
-                    if (sided && !l) j.most = {most[0] * d, most[1] * d, most[2] * d, most[3] * d, -most[5] * d, -most[4] * d};
-                    for (size_t i = 0; i < 6; ++i) j.soft[i] = j.most[i] * (std::abs(j.most[i]) < PERSON_SHORT ? 2 : PERSON_EASY);
-                    j.firm = PERSON_FIRM * j.strong;
-                }
+        if (PERSON_STOPS) this->reaches(Joints::people());
         for (int part : {Pelvis, Chest, Head})
             for (int c = 0; c < 8; ++c)
                 m_rig.rest.push_back({part, {c & 1 ? size(part).x : 0.0, c & 4 ? size(part).y : 0.0, c & 2 ? size(part).z : 0.0}});
@@ -191,6 +178,14 @@ namespace voxigen
         m_rig.calm = PERSON_CALM;
     }
 
+    void Person::reaches(const Joints &how)
+    {
+        // Two bones of the back are one part here, so what they do adds up
+        for (const auto &[part, name, sided] : {std::tuple{Chest, "chest", false}, {Head, "head", false}, {LeftThigh, "thigh", true}, {LeftShin, "shin", true}, {LeftFoot, "foot", true}, {LeftToes, "toes", true}, {LeftArm, "upperarm", true}, {LeftHand, "forearm", true}})
+            for (int l = 0; l < (sided ? 2 : 1); ++l)
+                if (const Reach *r = how.of(name))
+                    m_rig.joints[static_cast<size_t>(part + l * (part >= LeftArm ? 2 : LEG))].reaches(*r, sided && !l ? -1 : 1, PERSON_FIRM);
+    }
     void Person::stand(double way)
     {
         for (Rig::Corner &c : m_rig.rest) c.skin = 1;

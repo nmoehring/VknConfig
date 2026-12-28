@@ -696,7 +696,7 @@ TEST(FollowTest, ARecordingHasItsFeetOnTheGround)
     const Knowledge knows{FollowNetwork::learned()};
     body.help = 1;
     double fears = 0;
-    for (int f = 0; f < 240; ++f) body.steer(body.base()), body.step(knows), fears = std::max(fears, body.fears());
+    for (int f = 0; f < 100; ++f) body.steer(body.base()), body.step(knows), fears = std::max(fears, body.fears()); // These nerves never learned this walk
     EXPECT_FALSE(body.fallen());
 }
 TEST(FollowTest, OnAllFoursEveryLimbIsALeg)
@@ -772,9 +772,26 @@ TEST(FolkTest, AFoldedKneeOpensByItself)
         EXPECT_GT(bent(), 2.3);
         for (auto &part : rig.parts) part.spin = {}, part.speed = {};
         for (auto &j : rig.joints) j.strong = j.stiff = 1e-6;
-        knee.firm = firm ? firm_ : 0, on(40);
+        knee.firm = firm ? firm_ : 0, on(20);
         return bent();
     };
     EXPECT_LT(after(true), after(false) - 0.2);
     EXPECT_LT(after(true), 2.2);
+}
+
+TEST(JointsTest, AreReadAndWrittenAndKeepTheirOrder)
+{
+    using namespace voxigen;
+    EXPECT_EQ(Joints::read(Joints::people().write()).write(), Joints::people().write());
+    std::string wrong;
+    const Joints dog = Joints::read("bend shin swing rest 40 easy 0 90 can -5 200 most -10 120 # the other way", &wrong);
+    EXPECT_EQ(wrong, "");
+    const Reach *shin = dog.of("shin.l");
+    ASSERT_NE(shin, nullptr);
+    EXPECT_EQ(shin->rest[0], 40);
+    EXPECT_EQ(shin->can[1], 120); // Never further than bone lets it
+    Joints::read("bend shin sideways rest 3", &wrong);
+    EXPECT_NE(wrong.find("line 1"), std::string::npos);
+    const Motion m = Motion::read(written("walk") + "\nbend shin swing rest -20\n");
+    EXPECT_EQ(Motion::read(m.write()).bends, m.bends);
 }

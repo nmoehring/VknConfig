@@ -265,7 +265,7 @@ namespace voxigen
         std::array<double, 4> m_waves{};
         bool m_catches{false};
         // How far a joint bends: swing, lean away from the middle, and twist, in radians. Comfortable first, then possible.
-        struct Range { std::array<double, 6> easy, most; bool known{false}; };
+        struct Range { std::array<double, 6> easy, can, most; bool known{false}; };
         std::vector<Range> m_ranges;
         std::vector<double> m_sides;
         std::vector<int> m_arms;

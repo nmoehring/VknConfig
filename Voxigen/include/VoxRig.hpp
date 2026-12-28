@@ -15,17 +15,12 @@
 #include <memory>
 #include <vector>
 
-#ifndef PERSON_EASY // How much of the way a joint goes by itself, before flesh and sinews push back
-#define PERSON_EASY 0.75
-#endif
-#ifndef PERSON_SHORT // But not where that is so soon, in radians, that they would only kick: a straight knee rests there
-#define PERSON_SHORT 0.3
-#endif
 #ifndef PERSON_FIRM // And how hard they do at the end of what it can do, next to its muscles
 #define PERSON_FIRM 2
 #endif
 
 #include "VoxDag.hpp"
+#include "VoxJoints.hpp"
 
 namespace voxigen
 {
@@ -119,11 +114,14 @@ namespace voxigen
             Vec3 rest;        ///< How it is bent when nothing pulls on it, as an axis as long as the angle
             double tone{0};   ///< How hard it goes back there by itself, a radian away from it
             Quat home{};                  ///< Which way the body looks, where that is not along x
-            std::array<double, 6> soft{}; ///< Up to there it goes by itself. Beyond, flesh and sinews push back,
+            std::array<double, 6> soft{}; ///< Up to there it goes by itself. Beyond, flesh and sinews push back, a little at first,
+            std::array<double, 6> can{};  ///< and up to there muscles can hold it. Further only something from outside gets it.
             double firm{0};   ///< with this at the very end, and little at first
+            double strained{0}; ///< How far beyond that it is, from 0 to 1 at the very end. That hurts.
             double snaps{0};  ///< And how far it can be bent from its aim, in radians
             double pulled{0}; ///< The pull on it, as an average over a frame
             bool broken{false};
+            void reaches(const Reach &how, double side, double firm_); ///< side: -1 on the left, where leaning and twisting go the other way
         };
         struct Corner
         {
