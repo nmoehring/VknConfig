@@ -18,6 +18,9 @@
 #ifndef PERSON_EASY // How much of the way a joint goes by itself, before flesh and sinews push back
 #define PERSON_EASY 0.75
 #endif
+#ifndef PERSON_SHORT // But not where that is so soon, in radians, that they would only kick: a straight knee rests there
+#define PERSON_SHORT 0.3
+#endif
 #ifndef PERSON_FIRM // And how hard they do at the end of what it can do, next to its muscles
 #define PERSON_FIRM 2
 #endif

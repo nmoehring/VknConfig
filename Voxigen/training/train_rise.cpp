@@ -26,9 +26,10 @@ Person fallen(int how, uint32_t seed) // how: 0 on their front, 1 just landed
     std::mt19937 random{seed};
     const auto between = [&](double a, double b) { return a + (b - a) * (random() % 100001) / 100000.0; };
     const auto ground = std::make_shared<Place>();
-    if (random() % 3 == 0) ground->edge(between, 1); // Half on an edge, or below one
+    static const bool TIGHT = std::getenv("TIGHT"); // Only those who couldn't get up the usual way learn, there where they couldn't
+    if (random() % 3 == 0 || (TIGHT && random() % 2)) ground->edge(between, 1); // Half on an edge, or below one
     Person p{[ground](double x, double z) { return ground->height(x, z); }, static_cast<Person::Look>(random() % Person::Looks)};
-    if (random() % 5 < 3) // Beside something, more often than not
+    if (TIGHT || random() % 5 < 3) // Beside something, more often than not
     {
         auto place = std::make_shared<Place>();
         for (int i = 0, many = 1 + static_cast<int>(random() % 3); i < many; ++i)
@@ -40,13 +41,20 @@ Person fallen(int how, uint32_t seed) // how: 0 on their front, 1 just landed
         std::erase_if(place->boxes, [](const Place::Box &b) { return std::abs(b.x) < b.wide + 5 && std::abs(b.z) < b.deep + 5; });
         p.rig().solid = [place](Vec3 at) { return place->solid(at); }, p.rig().grain = 0.5, p.rig().walled = !place->boxes.empty();
     }
-    for (;;) // Until they land the right way
+    for (int thrown = 0;; ++thrown) // Until they land the right way
     {
+        if (TIGHT && thrown > 12) return fallen(how, seed + 7919); // Everyone gets up here
         p.place(0, 0, between(-3, 3));
         const double a = p.way() + between(-3.14, 3.14), fast = between(35, 70);
         p.push({fast * std::cos(a), 0, fast * std::sin(a)}, between(0, 6));
         for (int i = 0; i < 120 && !p.down(); ++i) p.step();
         while (p.down() && p.downFor() < Person::LANDS + 0.02) p.step();
+        if (TIGHT)
+        {
+            while (p.down() && p.downFor() < 14 && !(p.failed() == 1 && p.lying() == 1)) p.step();
+            if (p.down() && p.failed() == 1 && p.lying() == 1) return p;
+            continue;
+        }
         if (how && p.down() && p.lying() == 0) return p;
         while (p.down() && p.downFor() < 5 && p.lying() == 0) p.step();
         if (p.down() && p.lying() == 1 && !how) return p;
@@ -64,7 +72,7 @@ Life live(const RisePlan &plan, int how, uint32_t seed, double weighs)
         return out;
     }();
     Person p = LYING[how][seed % POOL];
-    p.riser = &plan;
+    p.riser = p.squeezes = &plan;
     Life out;
     if (how) // Only over onto the front, and soon
     {
@@ -108,7 +116,7 @@ int main(int count, char **args)
     {
         std::ifstream in{args[3]};
         std::string all{std::istreambuf_iterator<char>(in), {}};
-        const char *p = all.c_str() + all.find("LEARNED_RISE{") + 13;
+        const char *p = all.c_str() + all.find('{', all.find("LEARNED_")) + 1;
         for (float &m : mean.numbers) { char *e; m = std::strtof(p, &e); p = *e == 'f' ? e + 2 : e + 1; }
     }
     std::array<std::array<double, N>, 2> wide;
@@ -152,7 +160,7 @@ int main(int count, char **args)
                 std::printf("%5.1f min, step %d: weighs %.2f, up %.0f%%, best %.0f\n", passed(), step, weighs[how], up * 100, score[order[0]] / LIVES);
                 std::fflush(stdout);
                 std::ofstream out{file};
-                out << "// Written by training/train_rise.cpp\n#pragma once\n#include <array>\nnamespace voxigen\n{\n    constexpr std::array<float, " << RisePlan::SIZE << "> LEARNED_RISE{";
+                out << "// Written by training/train_rise.cpp\n#pragma once\n#include <array>\nnamespace voxigen\n{\n    constexpr std::array<float, " << RisePlan::SIZE << "> LEARNED_" << (std::getenv("TIGHT") ? "TIGHT{" : "RISE{");
                 for (int k = 0; k < RisePlan::SIZE; ++k) { char text[32]; std::snprintf(text, sizeof text, "%.4ff%s", mean.numbers[k], k + 1 < RisePlan::SIZE ? "," : ""); out << (k % 12 ? " " : "\n        ") << text; }
                 out << "};\n}\n";
             }

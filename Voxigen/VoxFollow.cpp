@@ -1435,7 +1435,7 @@ namespace voxigen
                 const double over = is[a] > high ? (is[a] - high) / std::max(0.05, r.most[2 * a + 1] - high) : is[a] < low ? (low - is[a]) / std::max(0.05, low - r.most[2 * a]) : 0;
                 most = std::max(most, std::min(over, 1.5));
                 // Flesh and sinews push back a little later than it gets uncomfortable
-                const double least = std::min(r.most[2 * a], low - 0.05), end = std::max(r.most[2 * a + 1], high + 0.05), from = std::min(low, least * PERSON_EASY), till = std::max(high, end * PERSON_EASY);
+                const double least = std::min(r.most[2 * a], low - 0.05), end = std::max(r.most[2 * a + 1], high + 0.05), from = std::min(low, least * (-least < PERSON_SHORT ? 2 : PERSON_EASY)), till = std::max(high, end * (end < PERSON_SHORT ? 2 : PERSON_EASY));
                 const size_t at = a == 0 ? 0 : a == 1 ? 2 : 4; // Swing about z, leaning about x, twist about y
                 const bool turns = (a == 1 && side > 0) || (a == 2 && side < 0);
                 j.most[at] = turns ? -end : least, j.most[at + 1] = turns ? -least : end;

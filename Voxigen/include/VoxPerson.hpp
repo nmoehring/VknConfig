@@ -45,6 +45,7 @@ namespace voxigen
         static constexpr int POSES = 6, BENDS = 8, ROLL = POSES * (BENDS + 1) + 6, SIZE = ROLL + 11;
         std::array<float, SIZE> numbers{}; ///< How far each is from its first guess
         static const RisePlan &learned();
+        static const RisePlan &tight(); ///< For beside walls and on edges, where that one fails
     };
 
     class Person
@@ -113,6 +114,7 @@ namespace voxigen
         /// From the moment they fall until they stand on their own feet again
         bool down() const { return m_down >= 0; }
         double downFor() const { return m_down; }
+        int failed() const { return m_failed; } ///< And how often they tried in vain
         int lying() const { return m_lies; } ///< While down: 1 once they are on their front
         /// The part of all their weight that is on a foot, 0 left and 1 right
         double weightOn(int leg) const { return m_press[leg]; }
@@ -124,7 +126,7 @@ namespace voxigen
         bool braces{true};
         bool rises{true}; ///< Or stays where they fell
         const LandingNetwork *lander{&LandingNetwork::learned()};
-        const RisePlan *riser{&RisePlan::learned()};
+        const RisePlan *riser{&RisePlan::learned()}, *squeezes{&RisePlan::tight()};
         static constexpr double LANDS = 0.7; ///< How long they are busy with landing
 
     private:
@@ -144,6 +146,8 @@ namespace voxigen
         std::array<double, 15> m_stiff{}, m_strong{}, m_drag{};
         std::array<std::array<double, 9>, 2> m_bends{};       // How far every joint is bent, while getting up
         double m_down{-1}, m_up{0}, m_tries{0}, m_settled{0};               // m_tries: how long this way of getting up has taken
+        double m_stretch{0}; // How much longer they stretch out before they try again
+        int m_failed{0};     // How often they tried in vain to get up
         int m_lies{0};                                        // 1 once they are on their front
         std::array<std::array<double, 9>, 2> m_were{};
         int m_pose{0}, m_rolls{1};

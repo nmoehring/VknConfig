@@ -66,7 +66,7 @@ then
     echo "LEARNED follow"; gzip -9c /tmp/letters | base64 -w 0; echo; echo "END"
     exit
 fi
-case $1 in person) OWN=VoxPersonNetwork.hpp;; rise) OWN=VoxRisePlan.hpp;; landing) OWN=VoxLandingNetwork.hpp;; *) echo "unknown: $1"; exit 1;; esac
+case $1 in person) OWN=VoxPersonNetwork.hpp;; rise) OWN=VoxRisePlan.hpp;; tight) OWN=VoxTightPlan.hpp; TIGHT=1; export TIGHT; shift; set -- rise "$@";; landing) OWN=VoxLandingNetwork.hpp;; *) echo "unknown: $1"; exit 1;; esac
 ALL="../VoxPerson.cpp ../VoxRig.cpp ../VoxShell.cpp ../VoxDag.cpp"
 FLAGS="-std=c++20 -Ofast -march=native -I../include -DPERSON_SOFT=$3 -DPERSON_CALM=${CALM:-1} -pthread"
 g++ $FLAGS exam_person.cpp $ALL -o /tmp/exam

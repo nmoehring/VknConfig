@@ -8,6 +8,7 @@
 #include "include/VoxPeople.hpp"
 #include "include/VoxPersonNetwork.hpp"
 #include "include/VoxRisePlan.hpp"
+#include "include/VoxTightPlan.hpp"
 
 namespace voxigen
 {
@@ -53,6 +54,11 @@ namespace voxigen
     const RisePlan &RisePlan::learned()
     {
         static const RisePlan plan{LEARNED_RISE};
+        return plan;
+    }
+    const RisePlan &RisePlan::tight()
+    {
+        static const RisePlan plan{LEARNED_TIGHT};
         return plan;
     }
 
@@ -148,7 +154,7 @@ namespace voxigen
                     j.stops = true;
                     j.most = {most[0] * d, most[1] * d, -most[3] * d, -most[2] * d, most[4] * d, most[5] * d}; // Leaning away is -x on the right
                     if (sided && !l) j.most = {most[0] * d, most[1] * d, most[2] * d, most[3] * d, -most[5] * d, -most[4] * d};
-                    for (size_t i = 0; i < 6; ++i) j.soft[i] = j.most[i] * PERSON_EASY;
+                    for (size_t i = 0; i < 6; ++i) j.soft[i] = j.most[i] * (std::abs(j.most[i]) < PERSON_SHORT ? 2 : PERSON_EASY);
                     j.firm = PERSON_FIRM * j.strong;
                 }
         for (int part : {Pelvis, Chest, Head})
@@ -187,6 +193,8 @@ namespace voxigen
 
     void Person::stand(double way)
     {
+        for (Rig::Corner &c : m_rig.rest) c.skin = 1;
+        for (Rig::Corner &c : m_rig.feet) c.skin = 1;
         m_facing = way;
         m_going = m_turning = m_shift = m_rested = m_arms = m_swing = m_sets = 0;
         m_swings = -1, m_since = 1;
@@ -476,6 +484,7 @@ namespace voxigen
             const Vec3 up = turned(about(Y, way()), turned(m_rig.parts[Chest].turn, Y));
             m_falls = Vec3{up.x, 0, up.z} * (1 / std::max(1e-6, std::hypot(up.x, up.z)));
             m_lies = 0, m_tries = m_settled = 0, m_pose = 0;
+            m_stretch = 0, m_failed = 0;
             strain();
         }
         const double ahead = std::max(0.0, m_falls.x), behind = std::max(0.0, -m_falls.x);
@@ -501,6 +510,23 @@ namespace voxigen
         if (before < LANDS)
             strain();
         const Rig::Part &pelvis = m_rig.parts[Pelvis], &chest = m_rig.parts[Chest];
+        static constexpr double STRETCH = 1.2;
+        const RisePlan &way_ = m_failed & 1 ? *squeezes : *riser; // Where that didn't do, the way for tight spots, and then in turns
+        // Lying folded up gets uncomfortable. Whoever couldn't get up stretches out first, arms and legs long and
+        // light enough to slide, which also pushes them off whatever they lie against. Then they try again.
+        const auto slides = [&](double much) { for (Rig::Corner &c : m_rig.rest) c.skin = much; for (Rig::Corner &c : m_rig.feet) c.skin = much; };
+        const auto stretches = [&] { ++m_failed, m_stretch = STRETCH, m_lies = 0, m_pose = 0, m_tries = m_settled = 0; };
+        if (m_stretch > 0)
+        {
+            m_stretch -= FRAME;
+            slides(m_stretch > 0 ? 0.25 : 1);
+            const bool over = m_failed & 1; // Arms over the head, or beside them
+            for (auto &b : to)
+                b = {0, 0.12, 0, 0, over ? 2.8 : 0.1, over ? 0.2 : 0.5, 0.1, 0, 0};
+            m_rig.joints[Head].aim = {};
+            bend(to, 0.12);
+            return;
+        }
         if (m_lies == 0)
         {
             const double face = turned(chest.turn, X).y, side = turned(chest.turn, Z).y;
@@ -515,10 +541,13 @@ namespace voxigen
                 static constexpr std::array<double, 11> ROLL{1.6, -0.7, 1.2, 1.5, -1.0, -0.2, 0.1, 2.8, 1.0, 0.3, 1.5};
                 std::array<double, 11> r;
                 for (size_t i = 0; i < r.size(); ++i)
-                    r[i] = ROLL[i] + 0.5 * riser->numbers[RisePlan::ROLL + i];
+                    r[i] = ROLL[i] + 0.5 * way_.numbers[RisePlan::ROLL + i];
                 const double rests = m_pose ? 0.5 : 0; // Flat on the ground again first
                 if (m_tries > std::clamp(r[10], 0.5, 2.5) + rests)
+                {
                     m_tries = 0, ++m_pose, m_rolls = -m_rolls; // Not that way, then
+                    if (m_pose == 3) return stretches();
+                }
                 const int top = m_rolls > 0;
                 m_rig.joints[Head].aim = about(Y, 0.6 * m_rolls);
                 if (m_tries < rests)
@@ -554,7 +583,7 @@ namespace voxigen
             {0.4, 2.0, 0.20, 2.2, 0.6, 1.2, 0.3, 0.3, 0.4},   // Weight over them
             {0.5, 1.0, 0.10, 1.2, 0.3, 0.6, 0.2, 0.3, 0.3},   // Up
             {0.6, 0.0, 0.05, 0.05, 0.0, 0.0, 0.1, 0.2, 0.0}};
-        const float *learned = riser->numbers.data();
+        const float *learned = way_.numbers.data();
         const auto &first = FIRST;
         const double lasts = std::clamp(first[m_pose][0] + 0.2 * learned[m_pose * (BENDS + 1)], 0.1, 1.5);
         m_tries += FRAME;
@@ -580,7 +609,7 @@ namespace voxigen
         {
             m_were = to, m_tries = 0;
             if (++m_pose == POSES) // Not up yet: have another look at how they lie, and try again
-                m_pose = 0, m_lies = 0, m_tries = 0;
+                return stretches();
         }
         // Up, with their weight on their feet: from here on they balance as they always do
         const bool stands = upright() > 0.88 && turned(pelvis.turn, Y).y > 0.8 && height() > 0.86 * tall() && m_press[0] + m_press[1] > 0.4;

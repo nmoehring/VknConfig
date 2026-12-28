@@ -1,68 +1,68 @@
 {
-  "about": "Bodies whose flesh and sinews push back before a joint is at its end: walking, landing and getting up.",
+  "about": "A second way to get up, for beside walls and on edges where the first one failed.",
   "tasks": [
     {
-      "name": "firm-a",
-      "what": "folk",
-      "soft": 1,
-      "seed": 800,
+      "name": "tight-a",
+      "what": "tight",
+      "soft": 0.35,
+      "seed": 1100,
       "minutes": 79
     },
     {
-      "name": "firm-b",
-      "what": "folk",
-      "soft": 0.7,
-      "seed": 810,
+      "name": "tight-b",
+      "what": "tight",
+      "soft": 0.35,
+      "seed": 1101,
       "minutes": 79
     },
     {
-      "name": "firm-c",
-      "what": "folk",
-      "soft": 1,
-      "seed": 801,
+      "name": "tight-c",
+      "what": "tight",
+      "soft": 0.35,
+      "seed": 1102,
       "minutes": 79
     },
     {
-      "name": "firm-d",
-      "what": "folk",
-      "soft": 0.7,
-      "seed": 811,
+      "name": "tight-d",
+      "what": "tight",
+      "soft": 0.35,
+      "seed": 1103,
       "minutes": 79
     },
     {
-      "name": "firm-e",
-      "what": "folk",
-      "soft": 1,
-      "seed": 803,
-      "minutes": 79
-    },
-    {
-      "name": "firm-f",
-      "what": "folk",
-      "soft": 0.5,
-      "seed": 820,
-      "minutes": 79
-    },
-    {
-      "name": "rise-a",
+      "name": "rise-c",
       "what": "rise",
       "soft": 0.35,
-      "seed": 900,
+      "seed": 1110,
       "minutes": 79
     },
     {
-      "name": "rise-b",
+      "name": "rise-d",
       "what": "rise",
       "soft": 0.35,
-      "seed": 901,
+      "seed": 1111,
       "minutes": 79
     },
     {
-      "name": "landing-a",
-      "what": "landing",
-      "soft": 0.35,
-      "seed": 950,
-      "minutes": 50
+      "name": "firm-g",
+      "what": "folk",
+      "soft": 0.6,
+      "seed": 1120,
+      "minutes": 79
+    },
+    {
+      "name": "firm-h",
+      "what": "folk",
+      "soft": 0.6,
+      "seed": 1123,
+      "minutes": 79
+    },
+    {
+      "name": "firm-i",
+      "what": "folk",
+      "soft": 0.4,
+      "seed": 1124,
+      "minutes": 79
     }
   ]
 }
