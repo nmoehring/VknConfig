@@ -193,6 +193,7 @@ namespace voxigen
         std::optional<Vec3> middle(int joint, Vec3 from, Vec3 way) const;
 
         static Puppet person(int look); ///< One of the people of the town, in pieces
+        static Puppet whole(int look);  ///< The same, with every joint that recordings of people have: a back of three, a neck of two, and hands
 
         const std::vector<VoxDag> &pieces() const { return m_pieces; }
         const std::vector<std::string> &names() const { return m_names; }

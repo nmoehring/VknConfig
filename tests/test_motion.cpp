@@ -72,7 +72,7 @@ namespace
 TEST(MotionTest, KnowsBonesByManyNames)
 {
     EXPECT_EQ(named({{"mixamorig:Hips", -1}, {"mixamorig:Spine", 0}, {"mixamorig:Spine1", 1}, {"mixamorig:Spine2", 2}, {"mixamorig:LeftShoulder", 3}, {"mixamorig:LeftArm", 4}, {"mixamorig:LeftForeArm", 5}, {"mixamorig:LeftHand", 6}, {"mixamorig:LeftUpLeg", 0}, {"mixamorig:LeftLeg", 8}, {"mixamorig:LeftFoot", 9}, {"mixamorig:LeftToeBase", 10}}),
-              (std::vector<std::string>{"hips", "belly", "spine1", "chest", "collar.l", "upperarm.l", "forearm.l", "hand.l", "thigh.l", "shin.l", "foot.l", "toes.l"}));
+              (std::vector<std::string>{"hips", "belly", "spine", "chest", "collar.l", "upperarm.l", "forearm.l", "hand.l", "thigh.l", "shin.l", "foot.l", "toes.l"}));
     EXPECT_EQ(named({{"hip", -1}, {"rThigh", 0}, {"rShin", 1}, {"rFoot", 2}, {"abdomen", 0}, {"chest", 4}, {"rCollar", 5}, {"rShldr", 6}, {"head", 5}})[1], "thigh.r");
     EXPECT_EQ(named({{"Pelvis", -1}, {"thigh.L", 0}, {"shin.L", 1}, {"foot.L", 2}, {"upper_arm.R", 0}, {"forearm.R", 4}, {"hand.R", 5}}), (std::vector<std::string>{"hips", "thigh.l", "shin.l", "foot.l", "upperarm.r", "forearm.r", "hand.r"}));
     EXPECT_EQ(named({{"Hips", -1}, {"LeftHip", 0}, {"LeftKnee", 1}, {"LeftAnkle", 2}, {"LeftShoulder", 0}, {"LeftElbow", 4}, {"LeftWrist", 5}}), (std::vector<std::string>{"hips", "thigh.l", "shin.l", "foot.l", "upperarm.l", "forearm.l", "hand.l"}));

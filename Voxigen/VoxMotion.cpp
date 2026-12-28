@@ -132,9 +132,9 @@ namespace voxigen
             else if (has({"arm", "arms"})) group[i] = 'a';
             else if (has({"leg", "legs"}) || (has({"hip"}) && side[i])) group[i] = 'l';
             else if (has({"hips", "hip", "pelvis"})) { if (!side[i]) give(i, "hips"); }
-            else if (has({"neck"})) { if (!side[i]) give(i, "neck"); }
+            else if (has({"neck"})) { if (!side[i]) give(i, taken("neck") ? "nape" : "neck"); }
             else if (has({"head"})) { if (!side[i]) give(i, "head"); }
-            else if (has({"spine", "chest", "torso", "abdomen", "belly", "waist", "body"})) group[i] = 's';
+            else if (has({"spine", "chest", "torso", "abdomen", "belly", "waist", "body", "back"})) group[i] = 's';
         }
         // Those that are only told apart by their order take what is left, from the body outwards
         const auto fill = [&](char kind, char at, std::vector<std::string> roles)
@@ -175,7 +175,9 @@ namespace voxigen
         if (!spine.empty())
             give(spine.back(), "chest"), spine.pop_back();
         if (!spine.empty())
-            give(spine[0], "belly");
+            give(spine[0], "belly"), spine.erase(spine.begin());
+        if (!spine.empty())
+            give(spine[0], "spine");
         if (!taken("hips")) // Whatever everything hangs on
             for (size_t i = 0; i < n; ++i)
                 if (out[i].empty() && bones[i].above < 0)
@@ -1614,6 +1616,59 @@ namespace voxigen
             pieces.push_back(std::move(tree)), names.emplace_back(NAMES[static_cast<size_t>(i)]);
             if (p.above >= 0)
                 joints.push_back({p.above, i, p.joint + Vec3{static_cast<double>(shift[0]), static_cast<double>(shift[1]), static_cast<double>(shift[2])}});
+        }
+        return {std::move(pieces), std::move(names), std::move(joints)};
+    }
+    Puppet Puppet::whole(int look)
+    {
+        const Puppet from = person(look);
+        std::vector<VoxDag> pieces;
+        std::vector<std::string> names;
+        std::vector<Joint> joints;
+        // What a piece is cut into, from where it hangs outwards: names, and how far along each begins. In parts of how long it is.
+        struct Cut { std::vector<std::pair<const char *, double>> into; };
+        const auto cuts = [](const std::string &name) -> Cut
+        {
+            if (name == "chest") return {{{"belly", 0}, {"spine", 0.3}, {"chest", 0.6}}};
+            if (name == "head") return {{{"neck", 0}, {"nape", 0.08}, {"head", 0.16}}};
+            if (name.starts_with("forearm")) return {{{"forearm", 0}, {"hand", 0.6}}};
+            return {{{"", 0}}};
+        };
+        std::vector<int> last(from.m_pieces.size());
+        const Vec3 neck = from.m_pivots[2];
+        for (const int o : from.m_order)
+        {
+            const auto p = static_cast<size_t>(o);
+            const std::string &own = from.m_names[p], side = own.ends_with(".l") ? ".l" : own.ends_with(".r") ? ".r" : "";
+            const Cut cut = cuts(own);
+            const Vec3 at = from.m_pivots[p];
+            double end = at.y;
+            if (own == "chest") end = neck.y;
+            else for (const Vec3 &c : from.m_corners[p]) end = own == "head" ? std::max(end, c.y) : std::min(end, c.y);
+            const auto grid = from.m_pieces[p].grid();
+            const auto n = static_cast<size_t>(from.m_pieces[p].size());
+            for (size_t k = 0; k < cut.into.size(); ++k)
+            {
+                const double low = k ? cut.into[k].second : -1e9, high = k + 1 < cut.into.size() ? cut.into[k + 1].second : 1e9;
+                if (cut.into.size() == 1) pieces.push_back(from.m_pieces[p]);
+                else
+                {
+                    VoxDag tree{from.m_pieces[p].levels()};
+                    tree.build([&](uint32_t x, uint32_t y, uint32_t z) -> Material
+                    {
+                        double along = (y + 0.5 - at.y) / (end - at.y);
+                        if (own == "head" && x + 0.5 > at.x + 3.5) along = 1; // A chin isn't cut
+                        return along >= low && along < high ? grid[(static_cast<size_t>(z) * n + y) * n + x] : 0;
+                    });
+                    pieces.push_back(std::move(tree));
+                }
+                const std::string name = cut.into.size() == 1 ? own : cut.into[k].first + side;
+                names.push_back(name);
+                const int now = static_cast<int>(pieces.size()) - 1;
+                if (k) joints.push_back({now - 1, now, at + Vec3{0, cut.into[k].second * (end - at.y), 0}});
+                else if (from.m_above[p] >= 0) joints.push_back({last[static_cast<size_t>(from.m_above[p])], now, at});
+                last[p] = now;
+            }
         }
         return {std::move(pieces), std::move(names), std::move(joints)};
     }

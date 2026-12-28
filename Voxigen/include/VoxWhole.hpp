@@ -1,0 +1,62 @@
+/**
+ * @file VoxWhole.hpp
+ * @brief One set of nerves for a whole body, that does what a motion shows from wherever it is.
+ *
+ * Thirty times a second they feel the body as it feels to itself: how every joint is bent and turns, which way is up, how it moves,
+ * how far each part is from the ground and what lies on it. They also feel the way from there to how it should be a moment from now, and
+ * a little later. What they say is how every joint should be bent. Nothing here knows of legs or steps.
+ */
+#pragma once
+#include "VoxFollow.hpp"
+
+namespace voxigen
+{
+    /// Layers of neurons, each linked to all of the one before
+    struct Brain
+    {
+        std::vector<int> sizes;     ///< Senses first, muscles last
+        std::vector<float> weights; ///< Layer after layer: for each neuron how much it takes of every one before, then all their own numbers
+        std::vector<float> mean, wide; ///< How the senses usually are
+        void think(const float *senses, float *muscles) const;
+        size_t size() const;
+        static float bends(float x) { return x > 0 ? x : std::exp(x) - 1; } ///< What a neuron makes of its sum
+    };
+
+    class Whole
+    {
+    public:
+        static constexpr int FRAMES = 2; ///< Of the body, for each thought
+        static constexpr double TICK = FRAMES * Follower::FRAME;
+        /// names: of the puppet's pieces
+        Whole(const Puppet &puppet, const Motion &motion, std::function<double(double, double)> ground = {});
+        int senses() const { return 10 + 8 * static_cast<int>(m_parts - 1) + 2 * static_cast<int>(m_parts) + 2 * (3 * static_cast<int>(m_parts - 1) + 7); }
+        int muscles() const { return 3 * static_cast<int>(m_parts - 1); }
+
+        void place(double x, double z, double way, double when); ///< As it is at that moment of the motion, moving
+        void begins(double when = 0);                             ///< The motion begins there, wherever the body is and whichever way it lies
+        void feel(std::vector<float> &out) const;
+        void act(const float *muscles, bool waits = false); ///< waits: the motion doesn't go on
+        double well() const;    ///< How much it is like it should be, from 0 to 1
+        double off() const;     ///< How far it is from that, on average: every part, in lengths of the world
+        double pain() const { return m_pain; }
+        double effort() const { return m_effort; }
+        bool ended() const { return m_time >= m_as.m_seconds - 1e-6; }
+        double seconds() const { return m_as.m_seconds; }
+        double time() const { return m_time; }
+        Rig &rig() { return m_as.m_rig; }
+        const Rig &rig() const { return m_as.m_rig; }
+
+    private:
+        struct Want { Quat turn; Vec3 at; };
+        Want wants(size_t part, double t) const; ///< In the world
+        Quat bend(size_t part) const;            ///< Of a joint now, as the body would feel it
+        Quat bent(size_t part, double t) const;  ///< And as it should be
+        Vec3 placed(double t) const;
+        Follower m_as;
+        size_t m_parts;
+        std::vector<Quat> m_rest;
+        std::vector<double> m_size;
+        double m_time{0}, m_way{0}, m_yaw{0}, m_pain{0}, m_effort{0};
+        Vec3 m_from; ///< Where the way it should go is by now
+    };
+}

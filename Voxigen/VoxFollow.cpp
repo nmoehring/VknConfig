@@ -26,7 +26,7 @@ namespace voxigen
 
         // What a part weighs, of all of it, and how strong the muscle above it is, for bodies like ours
         struct Like { const char *name; double share, strong, stiff, drag; };
-        constexpr std::array<Like, 13> LIKE{{{"hips", 0.145, 0, 0, 0}, {"belly", 0.12, 6, 40, 2.5}, {"chest", 0.25, 6, 40, 2.5}, {"neck", 0.02, 1.5, 9, 0.15}, {"head", 0.07, 1, 6, 0.12},
+        constexpr std::array<Like, 15> LIKE{{{"hips", 0.145, 0, 0, 0}, {"belly", 0.12, 6, 40, 2.5}, {"chest", 0.25, 6, 40, 2.5}, {"spine", 0.12, 6, 40, 2.5}, {"neck", 0.02, 1.5, 9, 0.15}, {"nape", 0.01, 1.3, 8, 0.14}, {"head", 0.07, 1, 6, 0.12},
                                              {"thigh", 0.12, 6.5, 42, 0.7}, {"shin", 0.048, 6, 42, 0.45}, {"foot", 0.013, 3, 26, 0.28}, {"toes", 0.005, 0.7, 3, 0.05},
                                              {"collar", 0.02, 1.5, 9, 0.15}, {"upperarm", 0.028, 1, 5, 0.06}, {"forearm", 0.018, 0.6, 3, 0.03}, {"hand", 0.007, 0.2, 1, 0.01}}};
         const Like *like(const std::string &name)

@@ -1,0 +1,357 @@
+// The school: one set of nerves for the whole body learns whatever is on a list of recordings, by finding out which way to change every link (PPO).
+//   ./train_whole <list: lines of "path [from to]" in seconds> <brain to write> [brain to go on from]
+// MINUTES, WIDE (neurons in a layer), LIVES (how many at a time), SEED. RESULT lines say how it goes: how long tries last of what they could, how well.
+#include "VoxWhole.hpp"
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <iterator>
+#include <memory>
+#include <mutex>
+#include <numeric>
+#include <random>
+#include <sstream>
+#include <thread>
+using namespace voxigen;
+
+struct Crew // The same threads for all of it
+{
+    std::vector<std::thread> all;
+    std::mutex lock;
+    std::condition_variable starts, ends;
+    std::function<void(int)> what;
+    std::atomic<int> next{0};
+    int many{0}, busy{0}, round{0};
+    bool over{false};
+    explicit Crew(int n) { for (int i = 0; i < n; ++i) all.emplace_back([this] { for (int seen = 0;;) { { std::unique_lock l{lock}; starts.wait(l, [&] { return over || round != seen; }); if (over) return; seen = round; } for (int k; (k = next++) < many;) what(k); { const std::lock_guard l{lock}; if (!--busy) ends.notify_one(); } } }); }
+    ~Crew() { { const std::lock_guard l{lock}; over = true; } starts.notify_all(); for (auto &t : all) t.join(); }
+    void each(int n, std::function<void(int)> f)
+    {
+        std::unique_lock l{lock};
+        what = std::move(f), many = n, next = 0, busy = static_cast<int>(all.size()), ++round;
+        starts.notify_all();
+        ends.wait(l, [&] { return !busy; });
+    }
+};
+
+// Many at once, and how each number has a part in what went wrong
+struct Net : Brain
+{
+    std::vector<float> m, v;
+    long steps{0};
+    void begin(std::vector<int> s, std::mt19937 &r, float last)
+    {
+        sizes = std::move(s), weights.clear();
+        std::normal_distribution<float> n;
+        for (size_t l = 1; l < sizes.size(); ++l)
+        {
+            const float k = (l + 1 == sizes.size() ? last : 1.2f) / std::sqrt(static_cast<float>(sizes[l - 1]));
+            for (int i = 0; i < sizes[l] * sizes[l - 1]; ++i) weights.push_back(n(r) * k);
+            weights.insert(weights.end(), static_cast<size_t>(sizes[l]), 0.0f);
+        }
+    }
+    using Layers = std::vector<std::vector<float>>;
+    // x: rows of senses, already as they usually are
+    void forward(const float *x, int rows, Layers &a) const
+    {
+        a.resize(sizes.size());
+        a[0].assign(x, x + static_cast<size_t>(rows) * static_cast<size_t>(sizes[0]));
+        const float *w = weights.data();
+        for (size_t l = 1; l < sizes.size(); ++l)
+        {
+            const int from = sizes[l - 1], to = sizes[l];
+            const float *own = w + from * to;
+            a[l].resize(static_cast<size_t>(rows) * static_cast<size_t>(to));
+            for (int r = 0; r < rows; ++r)
+            {
+                const float *__restrict in = &a[l - 1][static_cast<size_t>(r) * static_cast<size_t>(from)];
+                float *__restrict out = &a[l][static_cast<size_t>(r) * static_cast<size_t>(to)];
+                for (int o = 0; o < to; ++o)
+                {
+                    const float *__restrict row = w + o * from;
+                    float sum = own[o];
+                    for (int i = 0; i < from; ++i) sum += row[i] * in[i];
+                    out[o] = l + 1 < sizes.size() ? bends(sum) : sum;
+                }
+            }
+            w = own + to;
+        }
+    }
+    // d: how the end should have been different, for each row. Adds to g.
+    void backward(const Layers &a, std::vector<float> d, int rows, std::vector<float> &g) const
+    {
+        size_t at = weights.size();
+        for (size_t l = sizes.size() - 1; l >= 1; --l)
+        {
+            const int from = sizes[l - 1], to = sizes[l];
+            at -= static_cast<size_t>(to) * static_cast<size_t>(from + 1);
+            const float *w = weights.data() + at;
+            float *gw = g.data() + at, *go = gw + from * to;
+            std::vector<float> before(static_cast<size_t>(rows) * static_cast<size_t>(from), 0.0f);
+            for (int r = 0; r < rows; ++r)
+            {
+                const float *__restrict in = &a[l - 1][static_cast<size_t>(r) * static_cast<size_t>(from)];
+                float *__restrict b = &before[static_cast<size_t>(r) * static_cast<size_t>(from)];
+                for (int o = 0; o < to; ++o)
+                {
+                    float e = d[static_cast<size_t>(r * to + o)];
+                    if (l + 1 < sizes.size()) { const float y = a[l][static_cast<size_t>(r * to + o)]; e *= y > 0 ? 1 : y + 1; }
+                    if (e == 0) continue;
+                    const float *__restrict row = w + o * from;
+                    float *__restrict grow = gw + o * from;
+                    for (int i = 0; i < from; ++i) grow[i] += e * in[i], b[i] += e * row[i];
+                    go[o] += e;
+                }
+            }
+            d.swap(before);
+            if (l == 1) break;
+        }
+    }
+    void change(const std::vector<float> &g, float rate)
+    {
+        if (m.size() != weights.size()) m.assign(weights.size(), 0), v.assign(weights.size(), 0);
+        ++steps;
+        double all = 0;
+        for (float x : g) all += static_cast<double>(x) * x;
+        const float clip = std::min(1.0f, 1.0f / static_cast<float>(std::sqrt(all) + 1e-6)), a = 1 - std::pow(0.9f, static_cast<float>(steps)), b = 1 - std::pow(0.999f, static_cast<float>(steps));
+        for (size_t i = 0; i < weights.size(); ++i)
+        {
+            const float x = g[i] * clip;
+            m[i] = 0.9f * m[i] + 0.1f * x, v[i] = 0.999f * v[i] + 0.001f * x * x;
+            weights[i] -= rate * (m[i] / a) / (std::sqrt(v[i] / b) + 1e-6f);
+        }
+    }
+};
+
+void write(const Brain &b, const std::string &file)
+{
+    std::ofstream out{file, std::ios::binary};
+    const auto n = static_cast<int32_t>(b.sizes.size());
+    out.write("VOXW", 4), out.write(reinterpret_cast<const char *>(&n), 4), out.write(reinterpret_cast<const char *>(b.sizes.data()), 4 * n);
+    for (const auto *v : {&b.mean, &b.wide, &b.weights}) out.write(reinterpret_cast<const char *>(v->data()), static_cast<std::streamsize>(4 * v->size()));
+}
+bool read(Brain &b, const std::string &file)
+{
+    std::ifstream in{file, std::ios::binary};
+    char head[4];
+    int32_t n = 0;
+    if (!in.read(head, 4) || std::memcmp(head, "VOXW", 4) || !in.read(reinterpret_cast<char *>(&n), 4) || n < 2 || n > 9) return false;
+    b.sizes.resize(static_cast<size_t>(n));
+    in.read(reinterpret_cast<char *>(b.sizes.data()), 4 * n);
+    b.mean.resize(static_cast<size_t>(b.sizes[0])), b.wide = b.mean, b.weights.resize(b.size());
+    for (auto *v : {&b.mean, &b.wide, &b.weights}) in.read(reinterpret_cast<char *>(v->data()), static_cast<std::streamsize>(4 * v->size()));
+    return static_cast<bool>(in);
+}
+
+struct Lesson { std::string name; Motion motion; double goes{0.5}; int tries{0}; };
+
+int main(int count, char **args)
+{
+    const auto env = [](const char *n, double other) { const char *v = std::getenv(n); return v ? std::atof(v) : other; };
+    const auto text = [](const std::string &f) { std::ifstream in{f}; return std::string{std::istreambuf_iterator<char>(in), {}}; };
+    std::mt19937 random{static_cast<uint32_t>(env("SEED", 1))};
+    std::vector<Lesson> lessons;
+    {
+        std::ifstream in{args[1]};
+        for (std::string l; std::getline(in, l);)
+        {
+            std::istringstream w{l};
+            std::string path;
+            double from = 0, to = 1e9;
+            if (!(w >> path)) continue;
+            w >> from >> to;
+            const std::string name = path.substr(path.rfind('/') + 1);
+            if (path.ends_with(".txt")) { lessons.push_back({name, Motion::read(text(path))}); continue; }
+            const Take take = Take::fromBvh(text(path));
+            Motion::Fit how{};
+            const int last = static_cast<int>(take.frames.size()) - 1;
+            how.loop = Motion::Fit::Once, how.from = std::clamp(static_cast<int>(from * take.rate), 0, last - 2), how.to = std::clamp(static_cast<int>(std::min(1e6, to) * take.rate), how.from + 2, last), how.close = 0.5, how.exact = true;
+            double off = 0;
+            lessons.push_back({name, Motion::from(take, how, &off)});
+        }
+    }
+    const int LIVES = static_cast<int>(env("LIVES", 64)), LONG = static_cast<int>(env("LONG", 64)), hands = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
+    Crew crew{hands};
+    const Puppet who = Puppet::person(3);
+    struct Life { std::unique_ptr<Whole> body; size_t lesson{0}; int lasts{0}, could{1}; double well{0}; std::mt19937 random; std::vector<float> senses; };
+    std::vector<std::vector<std::unique_ptr<Whole>>> bodies(static_cast<size_t>(LIVES)); // Every life has a body for each lesson, once it needs it
+    for (auto &b : bodies) b.resize(lessons.size());
+    std::vector<Life> lives(static_cast<size_t>(LIVES));
+    const Whole sample{who, lessons[0].motion};
+    const int S = sample.senses(), M = sample.muscles(), wide = static_cast<int>(env("WIDE", 192));
+    Net acts, hopes;
+    acts.begin({S, wide, wide, M}, random, 0.01f), hopes.begin({S, wide, wide, 1}, random, 0.1f);
+    double seen = 1e-3;
+    std::vector<double> mean(static_cast<size_t>(S), 0), square(static_cast<size_t>(S), 1e-3);
+    if (Brain old; count > 3 && read(old, args[3]) && old.sizes == acts.sizes)
+    {
+        acts.weights = old.weights, seen = 2e5;
+        for (int i = 0; i < S; ++i) mean[static_cast<size_t>(i)] = old.mean[static_cast<size_t>(i)], square[static_cast<size_t>(i)] = seen * old.wide[static_cast<size_t>(i)] * old.wide[static_cast<size_t>(i)];
+    }
+    std::mutex counts;
+    const auto starts = [&](Life &l, size_t k)
+    {
+        // Mostly what goes partly: that is what they are curious about
+        {
+            const std::lock_guard lock{counts};
+            double all = 0;
+            for (const Lesson &x : lessons) all += 0.15 + 4 * x.goes * (1 - x.goes);
+            double at = std::uniform_real_distribution<double>{0, all}(l.random);
+            for (l.lesson = 0; l.lesson + 1 < lessons.size() && (at -= 0.15 + 4 * lessons[l.lesson].goes * (1 - lessons[l.lesson].goes)) > 0;) ++l.lesson;
+        }
+        auto &body = bodies[k][l.lesson];
+        if (!body) body = std::make_unique<Whole>(who, lessons[l.lesson].motion);
+        const auto u = [&](double a, double b) { return std::uniform_real_distribution<double>{a, b}(l.random); };
+        const double when = u(0, 1) < 0.25 ? 0 : u(0, std::max(0.0, body->seconds() - 0.5));
+        body->place(0, 0, u(-3, 3), when);
+        for (Rig::Part &p : body->rig().parts) p.speed = p.speed + Vec3{u(-2, 2), 0, u(-2, 2)}, p.spin = p.spin + Vec3{u(-0.5, 0.5), u(-0.5, 0.5), u(-0.5, 0.5)};
+        l.lasts = 0, l.well = 0, l.could = std::min(static_cast<int>(8 / Whole::TICK), static_cast<int>((body->seconds() - when + 1) / Whole::TICK));
+    };
+    for (size_t k = 0; k < lives.size(); ++k) lives[k].random.seed(static_cast<uint32_t>(random())), starts(lives[k], k);
+
+    const size_t ALL = static_cast<size_t>(LIVES * LONG);
+    std::vector<float> xs(ALL * static_cast<size_t>(S)), as(ALL * static_cast<size_t>(M)), before(ALL), gets(ALL), hoped(ALL + static_cast<size_t>(LIVES)), gain(ALL), target(ALL);
+    std::vector<char> over(ALL);
+    float shake = static_cast<float>(env("SHAKE", 0.35)), rate = 3e-4f;
+    const auto began = std::chrono::steady_clock::now();
+    const auto passed = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count() / 60; };
+    double lasted = 0, went = 0, tries = 0, good = 0, frames = 0, hurt = 0;
+    long thoughts = 0;
+    std::vector<Brain> now(static_cast<size_t>(LIVES));
+    for (int round = 1; passed() < env("MINUTES", 5); ++round)
+    {
+        acts.mean.resize(static_cast<size_t>(S)), acts.wide.resize(static_cast<size_t>(S));
+        for (size_t i = 0; i < mean.size(); ++i) acts.mean[i] = static_cast<float>(mean[i]), acts.wide[i] = static_cast<float>(std::max(0.02, std::sqrt(square[i] / seen)));
+        const auto usual = [&](const std::vector<float> &from, float *to) { for (int i = 0; i < S; ++i) to[i] = std::clamp((from[static_cast<size_t>(i)] - acts.mean[static_cast<size_t>(i)]) / acts.wide[static_cast<size_t>(i)], -5.0f, 5.0f); };
+        std::vector<std::vector<double>> sums(static_cast<size_t>(LIVES), std::vector<double>(static_cast<size_t>(2 * S), 0));
+        crew.each(LIVES, [&](int k)
+        {
+            Life &l = lives[static_cast<size_t>(k)];
+            std::normal_distribution<float> n;
+            Net::Layers a;
+            std::vector<float> x(static_cast<size_t>(S));
+            double lasted_ = 0, went_ = 0, tries_ = 0, good_ = 0, hurt_ = 0;
+            for (int t = 0; t < LONG; ++t)
+            {
+                const size_t i = static_cast<size_t>(k * LONG + t);
+                Whole &b = *bodies[static_cast<size_t>(k)][l.lesson];
+                b.feel(l.senses);
+                for (int s = 0; s < S; ++s) sums[static_cast<size_t>(k)][static_cast<size_t>(s)] += l.senses[static_cast<size_t>(s)], sums[static_cast<size_t>(k)][static_cast<size_t>(S + s)] += static_cast<double>(l.senses[static_cast<size_t>(s)]) * l.senses[static_cast<size_t>(s)];
+                usual(l.senses, x.data());
+                std::copy(x.begin(), x.end(), xs.begin() + static_cast<std::ptrdiff_t>(i) * S);
+                hopes.forward(x.data(), 1, a), hoped[i] = a.back()[0];
+                acts.forward(x.data(), 1, a);
+                float p = 0;
+                std::vector<float> does(static_cast<size_t>(M));
+                for (int m = 0; m < M; ++m) { const float e = n(l.random); does[static_cast<size_t>(m)] = a.back()[static_cast<size_t>(m)] + shake * e, p -= 0.5f * e * e; }
+                std::copy(does.begin(), does.end(), as.begin() + static_cast<std::ptrdiff_t>(i) * M);
+                before[i] = p;
+                b.act(does.data(), b.ended());
+                float big = 0;
+                for (float d : does) big += d * d / static_cast<float>(M);
+                const double well = b.well(), off = b.off();
+                gets[i] = static_cast<float>(well - 0.02 * std::min(1.0, b.pain()) - 0.01 * std::min(3.0, b.effort()) - 0.004 * std::min(9.0f, big));
+                ++l.lasts, l.well += well, good_ += well, hurt_ += b.pain();
+                const bool lost = off > 7 || !std::isfinite(off), done = l.lasts >= l.could;
+                over[i] = lost ? 2 : done ? 1 : 0;
+                if (done && !lost) // Nothing went wrong there. It would have gone on like that.
+                {
+                    b.feel(l.senses), usual(l.senses, x.data()), hopes.forward(x.data(), 1, a);
+                    gets[i] += 0.97f * a.back()[0];
+                }
+                if (lost || done)
+                {
+                    const double share = static_cast<double>(l.lasts) / l.could;
+                    lasted_ += share, went_ += l.well / l.could, ++tries_;
+                    { const std::lock_guard lock{counts}; Lesson &x_ = lessons[l.lesson]; x_.goes += 0.02 * (l.well / l.could - x_.goes), ++x_.tries; }
+                    starts(l, static_cast<size_t>(k));
+                }
+            }
+            Whole &b = *bodies[static_cast<size_t>(k)][l.lesson];
+            b.feel(l.senses), usual(l.senses, x.data()), hopes.forward(x.data(), 1, a), hoped[ALL + static_cast<size_t>(k)] = a.back()[0];
+            for (int t = LONG - 1; t >= 0; --t)
+            {
+                const size_t i = static_cast<size_t>(k * LONG + t);
+                const float next = over[i] ? 0 : t + 1 < LONG ? hoped[i + 1] : hoped[ALL + static_cast<size_t>(k)], later = over[i] || t + 1 == LONG ? 0 : gain[i + 1];
+                gain[i] = gets[i] + 0.97f * next - hoped[i] + 0.97f * 0.95f * later;
+                target[i] = gain[i] + hoped[i];
+            }
+            const std::lock_guard lock{counts};
+            lasted += lasted_, went += went_, tries += tries_, good += good_, hurt += hurt_, frames += LONG;
+        });
+        thoughts += static_cast<long>(ALL);
+        for (const auto &s : sums) // How their senses usually are
+            for (size_t i = 0; i < mean.size(); ++i)
+            {
+                const double n = LONG, m = s[i] / n, d = m - mean[i], all = seen + n;
+                square[i] += std::max(0.0, s[i + static_cast<size_t>(S)] - n * m * m) + d * d * seen * n / all, mean[i] += d * n / all;
+                if (i + 1 == mean.size()) seen = all;
+            }
+        if (seen > 3e6) { const double k = 3e6 / seen; for (double &s : square) s *= k; seen *= k; }
+        double m = 0, d = 0;
+        for (float g : gain) m += g / static_cast<double>(ALL);
+        for (float g : gain) d += (g - m) * (g - m) / static_cast<double>(ALL);
+        for (float &g : gain) g = static_cast<float>((g - m) / (std::sqrt(d) + 1e-6));
+        if (round > 2) // The first rounds are only for getting used to the senses
+        {
+            std::vector<int> order(ALL);
+            std::iota(order.begin(), order.end(), 0);
+            constexpr int BATCH = 1024, PART = 64;
+            double moved = 0;
+            int parts = 0;
+            for (int pass = 0; pass < 4; ++pass)
+            {
+                std::shuffle(order.begin(), order.end(), random);
+                for (size_t at = 0; at + BATCH <= ALL; at += BATCH)
+                {
+                    std::vector<std::vector<float>> ga(BATCH / PART), gh(BATCH / PART);
+                    std::vector<double> kl(BATCH / PART, 0);
+                    crew.each(BATCH / PART, [&](int c)
+                    {
+                        std::vector<float> x(static_cast<size_t>(PART * S)), da(static_cast<size_t>(PART * M)), dh(PART);
+                        for (int r = 0; r < PART; ++r) std::copy_n(xs.begin() + static_cast<std::ptrdiff_t>(order[at + static_cast<size_t>(c * PART + r)]) * S, S, x.begin() + static_cast<std::ptrdiff_t>(r) * S);
+                        Net::Layers a, h;
+                        acts.forward(x.data(), PART, a), hopes.forward(x.data(), PART, h);
+                        for (int r = 0; r < PART; ++r)
+                        {
+                            const auto i = static_cast<size_t>(order[at + static_cast<size_t>(c * PART + r)]);
+                            float p = 0;
+                            for (int k = 0; k < M; ++k) { const float e = (as[i * static_cast<size_t>(M) + static_cast<size_t>(k)] - a.back()[static_cast<size_t>(r * M + k)]) / shake; p -= 0.5f * e * e; }
+                            const float ratio = std::exp(std::clamp(p - before[i], -8.0f, 8.0f)), g = gain[i];
+                            kl[static_cast<size_t>(c)] += (ratio - 1) - (p - before[i]);
+                            const bool stays = (g > 0 && ratio > 1.2f) || (g < 0 && ratio < 0.8f);
+                            for (int k = 0; k < M; ++k)
+                            {
+                                const float mean_ = a.back()[static_cast<size_t>(r * M + k)], e = as[i * static_cast<size_t>(M) + static_cast<size_t>(k)] - mean_;
+                                da[static_cast<size_t>(r * M + k)] = ((stays ? 0 : -ratio * g * e / (shake * shake)) + 0.002f * mean_) / BATCH;
+                            }
+                            dh[static_cast<size_t>(r)] = std::clamp(h.back()[static_cast<size_t>(r)] - target[i], -5.0f, 5.0f) / BATCH;
+                        }
+                        ga[static_cast<size_t>(c)].assign(acts.weights.size(), 0), gh[static_cast<size_t>(c)].assign(hopes.weights.size(), 0);
+                        acts.backward(a, std::move(da), PART, ga[static_cast<size_t>(c)]), hopes.backward(h, std::move(dh), PART, gh[static_cast<size_t>(c)]);
+                    });
+                    for (size_t c = 1; c < ga.size(); ++c) { for (size_t i = 0; i < ga[0].size(); ++i) ga[0][i] += ga[c][i]; for (size_t i = 0; i < gh[0].size(); ++i) gh[0][i] += gh[c][i]; }
+                    for (double k : kl) moved += k / BATCH;
+                    ++parts;
+                    acts.change(ga[0], rate), hopes.change(gh[0], 1e-3f);
+                }
+            }
+            const double kl = moved / std::max(1, parts);
+            rate = std::clamp(kl > 0.02 ? rate * 0.7f : kl < 0.007 ? rate * 1.3f : rate, 2e-5f, 1e-3f);
+        }
+        shake = std::max(0.12f, shake * 0.9997f);
+        if (round % 10 == 0)
+        {
+            std::printf("RESULT %.1f min, %ld thoughts: lasts %.3f, well %.3f of all, %.3f while it lasts, pain %.2f, rate %.5f shakes %.2f\n", passed(), thoughts, lasted / std::max(1.0, tries), went / std::max(1.0, tries), good / frames, hurt / frames, rate, shake);
+            std::fflush(stdout), lasted = went = tries = good = frames = hurt = 0;
+            write(acts, args[2]);
+        }
+    }
+    write(acts, args[2]);
+    for (const Lesson &l : lessons) std::printf("LESSON %s %.1f s goes %.3f in %d tries\n", l.name.c_str(), l.motion.seconds, l.goes, l.tries);
+}

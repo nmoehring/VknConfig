@@ -179,6 +179,7 @@ namespace voxigen
         const Rig &rig() const { return m_rig; }
 
     private:
+        friend class Whole; // Moves all of the body itself, and only wants to know what it should look like
         void fresh(double way, double time);
         void willing();
         struct Leg
