@@ -417,8 +417,9 @@ namespace voxigen
             const bool stepping = !steps.empty() && steps[static_cast<size_t>(i)];
             Vec3 at = p.at + turned(p.turn, c - p.center);
             const auto along = [](Vec3 a, Vec3 w) { return dot(a, w); };
-            if (solid(at)) // Out by the nearest side that has nothing behind it
+            if (solid(at)) // Out by the nearest side that has nothing behind it, and towards the rest of the body, or a hand would leave a thin wall on the other side
             {
+                const Vec3 home = parts[i ? 0 : std::min<size_t>(1, parts.size() - 1)].at - at;
                 double least = 1e9;
                 Vec3 out;
                 for (const Vec3 &way : SIDES)
@@ -426,9 +427,10 @@ namespace voxigen
                     if (stepping && way.y != 0) continue;
                     const double v = along(at, way) / grain, edge = (std::floor(v) + 1 - v) * grain; // To the side of this voxel
                     for (int more = 0; more < 4; ++more)
-                        if (const double far = edge + more * grain; far >= least) break;
-                        else if (!solid(at + way * (far + grain * 0.5))) { least = far, out = way; break; }
+                        if (const double far = edge + more * grain + (dot(way, home) < 0 ? 3 : 0); far >= least) break;
+                        else if (!solid(at + way * (edge + (more + 0.5) * grain))) { least = far, out = way; break; }
                 }
+                if (least < 1e9 && dot(out, home) < 0) least -= 3;
                 if (least < 1e9) hits[static_cast<size_t>(i)] += shove(this, i, nullptr, 0, at, at, {}, out, least + round, dt);
                 continue;
             }
