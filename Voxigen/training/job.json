@@ -1,61 +1,61 @@
 {
-  "about": "The first lessons for the whole body: each on a machine of its own, and one that takes them all. With a back that bends as far as a back does, and muscles that can go soft.",
+  "about": "A search finds how a body can do each recording, and nerves learn to hold on to it when they are shoved.",
   "tasks": [
     {
-      "name": "floor",
-      "what": "whole-floor",
-      "soft": 1,
+      "name": "walk",
+      "what": "lesson-walk",
+      "soft": 0.05,
       "seed": 1,
-      "minutes": 78
+      "minutes": 76
+    },
+    {
+      "name": "stroll",
+      "what": "lesson-stroll",
+      "soft": 0.05,
+      "seed": 2,
+      "minutes": 76
     },
     {
       "name": "falls",
-      "what": "whole-falls",
-      "soft": 1,
-      "seed": 2,
-      "minutes": 78
+      "what": "lesson-falls",
+      "soft": 0.05,
+      "seed": 3,
+      "minutes": 76
+    },
+    {
+      "name": "floor",
+      "what": "lesson-floor",
+      "soft": 0.05,
+      "seed": 4,
+      "minutes": 76
     },
     {
       "name": "crawl",
-      "what": "whole-crawl",
-      "soft": 1,
-      "seed": 3,
-      "minutes": 78
+      "what": "lesson-crawl",
+      "soft": 0.05,
+      "seed": 5,
+      "minutes": 76
     },
     {
       "name": "up",
-      "what": "whole-up",
-      "soft": 1,
-      "seed": 4,
-      "minutes": 78
-    },
-    {
-      "name": "stand",
-      "what": "whole-stand",
-      "soft": 1,
-      "seed": 5,
-      "minutes": 78
-    },
-    {
-      "name": "walk",
-      "what": "whole-walk",
-      "soft": 1,
+      "what": "lesson-up",
+      "soft": 0.05,
       "seed": 6,
-      "minutes": 78
+      "minutes": 76
+    },
+    {
+      "name": "rise",
+      "what": "lesson-rise",
+      "soft": 0.05,
+      "seed": 7,
+      "minutes": 76
     },
     {
       "name": "stumble",
-      "what": "whole-stumble",
-      "soft": 1,
-      "seed": 7,
-      "minutes": 78
-    },
-    {
-      "name": "all",
-      "what": "whole-all",
-      "soft": 1,
+      "what": "lesson-stumble",
+      "soft": 0.05,
       "seed": 8,
-      "minutes": 78
+      "minutes": 76
     }
   ]
 }

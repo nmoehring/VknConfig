@@ -111,6 +111,38 @@ namespace voxigen
         this->strong(other.m_how);
         m_pain = m_effort = 0;
     }
+    std::vector<float> Whole::state() const
+    {
+        std::vector<float> out;
+        for (const Rig::Part &p : m_as.m_rig.parts)
+            for (double v : {p.at.x, p.at.y, p.at.z, p.turn.x, p.turn.y, p.turn.z, p.turn.w, p.speed.x, p.speed.y, p.speed.z, p.spin.x, p.spin.y, p.spin.z}) out.push_back(static_cast<float>(v));
+        for (double v : {m_from.x, m_from.y, m_from.z}) out.push_back(static_cast<float>(v));
+        return out;
+    }
+    std::vector<double> Whole::differs(const std::vector<float> &s) const
+    {
+        std::vector<double> out;
+        const auto put = [&](Vec3 v, double k) { out.push_back(v.x * k), out.push_back(v.y * k), out.push_back(v.z * k); };
+        const auto &parts = m_as.m_rig.parts;
+        const auto was = [&](size_t p) { const float *v = &s[13 * p]; Rig::Part o = parts[p]; o.at = {v[0], v[1], v[2]}, o.turn = straight({v[6], v[3], v[4], v[5]}), o.speed = {v[7], v[8], v[9]}, o.spin = {v[10], v[11], v[12]}; return o; };
+        const Rig::Part h = was(0);
+        put(parts[0].at - h.at, 0.3), put(asVector(straight(parts[0].turn * back(h.turn))), 1), put(parts[0].speed - h.speed, 0.05), put(parts[0].spin - h.spin, 0.1);
+        for (size_t p = 1; p < m_parts; ++p)
+        {
+            const auto a = static_cast<size_t>(m_as.m_rig.joints[p].above);
+            const Rig::Part mine = was(p), above = was(a);
+            const Quat now = straight(back(parts[a].turn) * parts[p].turn), then = straight(back(above.turn) * mine.turn);
+            put(asVector(straight(now * back(then))), 1), put(turned(back(parts[a].turn), parts[p].spin - parts[a].spin) - turned(back(above.turn), mine.spin - above.spin), 0.1);
+        }
+        return out;
+    }
+    void Whole::place(const std::vector<float> &s, double when)
+    {
+        this->place(0, 0, 0, 0); // Whatever else there is
+        const float *v = s.data();
+        for (Rig::Part &p : m_as.m_rig.parts) p.at = {v[0], v[1], v[2]}, p.turn = straight({v[6], v[3], v[4], v[5]}), p.speed = {v[7], v[8], v[9]}, p.spin = {v[10], v[11], v[12]}, v += 13;
+        m_from = {v[0], v[1], v[2]}, m_time = when;
+    }
     void Whole::strong(const std::array<double, LIMBS> &how)
     {
         m_how = how;
@@ -193,6 +225,13 @@ namespace voxigen
     void Whole::act(const float *muscles)
     {
         const bool waits = m_waits;
+        std::vector<float> all(muscles, muscles + this->muscles());
+        if (m_plan && !m_plan->does.empty())
+        {
+            const auto &d = m_plan->does[std::min(m_plan->does.size() - 1, static_cast<size_t>(m_time / TICK / m_plan->window + 0.01))];
+            for (size_t i = 0; i < all.size(); ++i) all[i] += d[i];
+        }
+        muscles = all.data();
         Rig &r = m_as.m_rig;
         const Quat home = m_as.m_facing, away = back(home);
         const double t = m_as.m_loops ? m_time + TICK : std::min(m_time + TICK, m_as.m_seconds);

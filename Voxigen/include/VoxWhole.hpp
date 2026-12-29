@@ -8,6 +8,7 @@
  */
 #pragma once
 #include "VoxFollow.hpp"
+#include <memory>
 
 namespace voxigen
 {
@@ -35,6 +36,16 @@ namespace voxigen
         void place(double x, double z, double way, double when); ///< As it is at that moment of the motion, moving
         void begins(double when = 0);                             ///< The motion begins there, wherever the body is and whichever way it lies
         void goesOnFrom(const Whole &other);                      ///< The same body, as another motion had it
+        struct Kept { Rig rig; double time, way, yaw; Vec3 from; };
+        Kept keep() const { return {m_as.m_rig, m_time, m_way, m_yaw, m_from}; }              ///< All there is to say of this moment
+        void returns(const Kept &k) { m_as.m_rig = k.rig, m_time = k.time, m_way = k.way, m_yaw = k.yaw, m_from = k.from; } ///< And to go on from it
+        /// How a body did it once, found by trying: what the muscles were told in each tenth of a second, and how it lay then. Nerves only add to that.
+        struct Plan { int window{3}; std::vector<std::vector<float>> does, states; };
+        void follows(std::shared_ptr<const Plan> plan) { m_plan = std::move(plan); }
+        std::vector<float> state() const;
+        void place(const std::vector<float> &state, double when); ///< As it was then
+        /// How far it is from how it lay in that moment of a plan, in numbers that are 0 when it is the same: hips, how they go, every joint and how it turns
+        std::vector<double> differs(const std::vector<float> &state) const;
         void strong(const std::array<double, LIMBS> &how);        ///< Next to what anybody has, which is 1. They feel it.
         void waits(bool yes) { m_waits = yes; }                   ///< The motion doesn't go on
         void feel(std::vector<float> &out) const;
@@ -64,6 +75,7 @@ namespace voxigen
         std::vector<int> m_limb;
         std::array<double, LIMBS> m_how{1, 1, 1, 1, 1};
         bool m_waits{false};
+        std::shared_ptr<const Plan> m_plan;
         double m_time{0}, m_way{0}, m_yaw{0}, m_pain{0}, m_effort{0}, m_tense{1};
         Vec3 m_from; ///< Where the way it should go is by now
     };
