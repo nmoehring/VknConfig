@@ -7,13 +7,14 @@ As of December 2026. *Being built* means that parts of it are in the code, and t
 - Graphs of formulas, with brackets, powers, fractions, derivatives and integrals, drawn in voxels.
 - Programs written as text: pictures that grow, sliders, keys that do something, things that happen when touched or as time goes by.
 - Ones that come with it: Cake, Crystal, 1D rule, Life, Sand. Each can be opened, changed and restored.
-- Voxels as cubes, truncated octahedra or rhombic dodecahedra, solid or see-through.
+- Voxels as cubes, truncated octahedra, rhombic dodecahedra, spheres or without a shape, solid or like jelly, as each program says.
 
 ## Worlds (menu: worlds, develop)
 
 - Up to 1024 voxels wide and 384 high, with voxels of half the size where wanted. Air costs nothing.
 - Growing: noise that settles, one-dimensional automata, automata in space, ground plans for rooms, plants that compete for light.
 - Sun and moon, day and night, fog, clouds, shadows, wind, swaying, slippery ground, gravity from 5 to 300 percent.
+- How a place looks is part of its text: fog, light, pixels, how people move.
 - Buildings carry their own weight. What is hit breaks, falls, and becomes part of the place again.
 - Up to 8 people who walk around things, remember what they found where, bump into each other, fall and get up.
 - *Develop* makes and changes worlds by looking and tapping, and writes the text for you.
@@ -44,7 +45,8 @@ As of December 2026. *Being built* means that parts of it are in the code, and t
 ## Not there yet
 
 Hands that take hold of things, hunger and tiredness, sleep, Kindred (characters that go on learning for as long as you keep them),
-importing old games, sharing between people, and AR beyond seeing a place around you.
+importing old games, sharing between people, and AR and VR. For those only the light is ready: darkness is a
+colour and never black, because glasses that you see through can't show black.
 
 ## Limits worth knowing
 

@@ -6,6 +6,8 @@ slider bottom 170 0:255   # 下段 / Bottom
 slider eaten 1 0:4        # 食べた / Eaten
 slider seed_ 0 0:99       # 種 / Seed
 value layer 0
+value clear 0             # Whether you can see into it: the flip key
+look see clear
 
 # Each layer is a rule that starts from a row of cells: a scrambled one, a spaced one and a striped one
 rule mess 30 wide 64 after 63+seed_*7%512 if x==32
@@ -109,7 +111,10 @@ key draw
   if typed>=0 & typed<256
     put choose 0 0 0 typed
   end
-  if typed>255
+  if typed==1729
+    say 1³+12³ = 9³+10³. ろうそくは何本? / 1³+12³ = 9³+10³. That many candles?
+  end
+  if typed>255 & typed!=1729
     say ルールは 255 までです。 / Rules go up to 255.
   end
 end
@@ -118,4 +123,14 @@ key next
 end
 key prev
   put choose 0 0 0 (pick(layer,top,middle,bottom)+255)%256
+end
+key flip see-through
+  set clear 1-clear
+  if clear
+    say 中が見えます。 / Now you can see into it.
+  end
+  if !clear
+    say 見えなくなりました。 / Solid again.
+  end
+  again
 end

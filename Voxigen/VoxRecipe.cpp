@@ -144,9 +144,16 @@ namespace voxigen
             return out;
         }
 
-        const std::vector<std::string> VERBS{"kind", "map", "sprout", "live", "become", "rooms", "here", "step", "world", "turn", "let", "grow", "rule", "origin", "box", "ball", "tube", "carve", "repeat", "make", "put", "write", "end", "person", "stand", "walk", "grill", "spot", "slider", "gravity", "hour", "day", "model", "wind", "sway", "grip", "start"};
+        const std::vector<std::string> VERBS{"kind", "map", "sprout", "live", "become", "rooms", "here", "step", "world", "turn", "let", "grow", "rule", "origin", "box", "ball", "tube", "carve", "repeat", "make", "put", "write", "end", "person", "stand", "walk", "grill", "spot", "slider", "gravity", "hour", "day", "model", "wind", "sway", "grip", "start", "look"};
     }
 
+    const std::vector<std::pair<std::string, std::vector<std::string>>> &Recipe::LOOKS()
+    {
+        static const std::vector<std::pair<std::string, std::vector<std::string>>> all{
+            {"shape", {"cubes", "octahedra", "dodecahedra", "spheres", "none"}}, {"see", {"solid", "through"}}, {"fog", {"far", "near", "mist", "clear"}}, {"light", {"day", "dusk", "purple", "blue", "plain"}},
+            {"motion", {"glide", "held", "smooth"}}, {"detail", {"natural", "blocky"}}, {"pixels", {"off", "on"}}};
+        return all;
+    }
     const std::vector<std::string> &Recipe::materials()
     {
         static const std::vector<std::string> names{
@@ -972,7 +979,7 @@ namespace voxigen
                     r.m_line = static_cast<int>(i) + 1;
                     continue;
                 }
-                if (m_out && (verb == "world" || verb == "person" || verb == "walk" || verb == "stand" || verb == "spot" || verb == "grill" || verb == "gravity" || verb == "wind" || verb == "sway" || verb == "grip" || verb == "start" || verb == "hour" || verb == "day" || verb == "slider" || verb == "value"))
+                if (m_out && (verb == "world" || verb == "person" || verb == "walk" || verb == "stand" || verb == "spot" || verb == "grill" || verb == "gravity" || verb == "wind" || verb == "sway" || verb == "grip" || verb == "start" || verb == "hour" || verb == "day" || verb == "look" || verb == "slider" || verb == "value"))
                     fail("It is too late for " + verb + " once it has grown. That belongs outside of key and when.");
                 if (verb == "set" || verb == "say" || verb == "buzz" || verb == "go" || verb == "again" || verb == "open")
                     does(verb, scope);
@@ -1306,6 +1313,18 @@ namespace voxigen
                 m_changeable[name] = {true, least, most};
                 r.m_sliders.push_back(name);
                 scope.names[name] = r.m_state[name] = value;
+            }
+            else if (verb == "look") // look fog mist, or look shape 1, which counts from 0
+            {
+                const auto listed = [](const auto &all, const auto &name) { std::string out; for (const auto &one : all) out += (out.empty() ? "" : ", ") + name(one); return out; };
+                const std::string kinds = listed(Recipe::LOOKS(), [](const auto &l) { return l.first; }), what = word("what to look at: " + kinds);
+                const auto kind = std::find_if(Recipe::LOOKS().begin(), Recipe::LOOKS().end(), [&](const auto &l) { return l.first == what; });
+                if (kind == Recipe::LOOKS().end()) fail("There is no look " + what + ". There are " + kinds + ".");
+                const Token &t = (*m_line)[m_at];
+                const auto which = std::find(kind->second.begin(), kind->second.end(), t.text);
+                if (t.kind == 'w' && which != kind->second.end()) ++m_at, r.m_look[what] = *which;
+                else if (t.kind == 'e' || (t.kind == 'w' && !scope.names.count(t.text))) fail("look " + what + " is one of " + listed(kind->second, [](const auto &w) { return w; }) + ", or a number that counts them from 0.");
+                else r.m_look[what] = kind->second[static_cast<size_t>(rest(number(), static_cast<int>(kind->second.size())))];
             }
             else if (verb == "jelly") // jelly cream 5
             {

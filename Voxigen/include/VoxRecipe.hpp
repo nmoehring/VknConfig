@@ -115,6 +115,9 @@ namespace voxigen
         std::optional<Touched> look(std::array<double, 3> from, std::array<double, 3> way, double most) const;
         const std::vector<std::string> &sliders() const { return m_sliders; }
         const std::map<int, int> &jelly() const { return m_jelly; } ///< Materials that can be seen through, and how dense they are, in percent
+        /// How it is seen, where it says so: what, and which of its LOOKS. Everything else is up to whoever shows it.
+        const std::map<std::string, std::string> &seen() const { return m_look; }
+        static const std::vector<std::pair<std::string, std::vector<std::string>>> &LOOKS();
         bool lively() const; ///< Whether anything can happen in it at all
         const State &state() const { return m_state; }
         struct Happened
@@ -324,6 +327,7 @@ namespace voxigen
         std::vector<Key> m_keys;
         std::vector<std::string> m_sliders;
         std::map<int, int> m_jelly;
+        std::map<std::string, std::string> m_look;
         State m_state;
         bool m_started{false};
         std::array<int, 2> m_you{}; // Where you were last, as the program counts

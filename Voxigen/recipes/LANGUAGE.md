@@ -133,6 +133,17 @@ Air with nothing around it stays air, so start from something: a line of wood on
     hour 14 30                what time it is when you arrive, 0 to 23, and minutes. This is what decides the light.
     day 120                   how many seconds a whole day takes, from 10. Without it, or with 0, time stands still.
 
+How it looks belongs to it as well. Whoever is there can still change light and pixels while they are, but not for the next one:
+
+    look fog mist             far, near, mist or clear
+    look light dusk           day, dusk, purple, blue or plain. With day, the hour decides.
+    look motion held          glide, held (like drawings, 8 a second) or smooth: how people and animals move
+    look detail blocky        natural, or blocky: what is far away gets coarse sooner
+    look pixels on            off, or on, for an old screen
+    look shape octahedra      on the calculator: cubes, octahedra, dodecahedra, spheres or none
+    look see through          and there: solid, or through, where jelly says how much
+    look shape form           a number, counted from 0, works for all of them. So a key can change it, with again.
+
 You and they can step up 3 voxels. Leave 31 voxels of room above any floor. There can be
 floors over floors, up to three, with stairs between them.
 

@@ -47,7 +47,8 @@ that it is done, from two sides and from inside. That a text is `good` only mean
 
 ## What has no words yet
 
-The settings of the app, the tools in Create, and what to press for practising can only be reached on the screen. The plan is one line for
+The two settings of the app (small ticks, and keeping still), the tools in Create, and what to press for practising can only be reached on the
+screen. The plan is one line for
 each of them, that can be shown, copied and pasted next to the setting itself, so that whatever a person can choose can be written down too.
 
 ## In the code

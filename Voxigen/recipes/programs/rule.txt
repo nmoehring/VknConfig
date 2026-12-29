@@ -43,7 +43,10 @@ key draw
   if typed>=0 & typed<256
     put choose 0 0 0 typed
   end
-  if typed>255
+  if typed==2002
+    say 新しい種類の年でした。 / That was a new kind of year.
+  end
+  if typed>255 & typed!=2002
     say ルールは 255 までです。 / Rules go up to 255.
   end
 end

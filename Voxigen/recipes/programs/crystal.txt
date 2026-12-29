@@ -1,6 +1,8 @@
 name 結晶 / けっしょう / Crystal
 world 128
 slider code 686 0:1023    # 規則 / Rule
+value form 1              # The shape of its cells: the flip key goes on to the next
+look shape form
 
 # One cell, on top. Every layer below it comes from the one above: how many of a cell's four
 # sides were full, and whether it was full itself, choose one of the ten bits of the code.
@@ -54,4 +56,23 @@ key next
 end
 key prev
   put choose 0 0 0 (code+1023)%1024
+end
+key flip shape
+  set form (form+1)%5
+  if form==0
+    say 立方体 / Cubes
+  end
+  if form==1
+    say 切頂八面体 / Truncated octahedra
+  end
+  if form==2
+    say 菱形十二面体 / Rhombic dodecahedra
+  end
+  if form==3
+    say 球 / Spheres
+  end
+  if form==4
+    say 形なし / No shape
+  end
+  again
 end

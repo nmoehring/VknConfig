@@ -376,6 +376,12 @@ repeat i 0:24
   sprout 10+any(1000,i,5) 0 pick(any(2,i,6), 130, 850)+any(60,i,7) scrub life 12+any(9,i)
 end
 
+tube 978 0:2 982 12 plate
+tube 978 2:9 982 9 cream
+tube 978 7:10 982 10 icing
+tube 978 10:14 982 1 white
+box 978 14:16 982 butter
+
 # --- who is here
 walk 60 512
 person cowboy 190 490  110:900 424:600
