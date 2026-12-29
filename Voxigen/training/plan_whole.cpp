@@ -88,7 +88,7 @@ int main(int, char **args)
             if (tries.empty())
             {
                 if (w > worst) worst = w, again = 0;
-                if (++again > AGAIN || w < 2 || std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > LIMIT) break;
+                if (++again > AGAIN || w < 4 || std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > LIMIT) break;
                 const int back = std::min({w - 1, 3 + 3 * again, 14}); // What led here was wrong already some time before
                 all.resize(static_cast<size_t>(w - back)), last = all.back(), w -= back + 1;
                 continue;

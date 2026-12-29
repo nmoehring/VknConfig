@@ -71,7 +71,7 @@ namespace voxigen
             m_strong.push_back(rig.joints[p].strong), m_stiff.push_back(rig.joints[p].stiff);
         }
         this->makeSoles(puppet);
-        if (motion.flies && !m_as.m_loops) this->fitFeet(puppet);
+        if (motion.flies) this->fitFeet(puppet);
         // Someone who lies lies on their back or their side, and not on the one hand that a recording has below the floor
         if (motion.flies && !m_as.m_loops)
         {
@@ -283,7 +283,7 @@ namespace voxigen
     void Whole::place(double x, double z, double way, double when)
     {
         m_as.place(x, z, way, std::clamp(when / m_as.m_seconds, 0.0, 1.0));
-        m_time = when, m_way = way, m_yaw = m_as.yawAt(when), m_pain = m_effort = 0;
+        m_time = when, m_way = way, m_yaw = m_as.yawAt(when), m_pain = m_effort = 0, m_surprised = 0, m_calm = 0, m_caught = false;
         m_from = Vec3{x, 0, z} - this->placed(when);
     }
     void Whole::begins(double when)
@@ -333,9 +333,30 @@ namespace voxigen
             out.push_back(static_cast<float>(later));
         }
     }
+    bool Whole::up() const { const Rig::Part &h = m_as.m_rig.parts[0]; return h.at.y - m_as.m_rig.ground(h.at.x, h.at.z) > 9; }
+    // Surprise is weight that goes somewhere else than expected, whatever the reason is. It comes at once and goes slowly.
+    void Whole::startles()
+    {
+        const bool low = m_as.moment(m_time).low > 0.4; // Who lies or falls anyway, on purpose, has nothing to catch
+        const double tips = low ? 0 : this->tips();
+        if (tips > 3.2) m_caught = true, m_calm = 0;
+        else if (m_caught && tips < 1.4 && ++m_calm > 6) m_caught = false;
+        else if (tips >= 1.4) m_calm = 0;
+        m_surprised = std::clamp(m_surprised + (m_caught ? 0.5 : -0.12), 0.0, 1.0);
+        if (m_caught) this->begins(m_time); // It goes on from wherever this ends
+    }
     void Whole::act(const float *muscles)
     {
-        const bool waits = m_waits;
+        std::vector<float> reflex;
+        if (m_born && !m_alone) this->startles();
+        if (m_born && m_surprised > 0)
+        {
+            std::vector<float> senses;
+            const bool was = m_alone;
+            m_alone = true, this->feel(senses), m_alone = was;
+            reflex.resize(static_cast<size_t>(this->muscles())), m_born->think(senses.data(), reflex.data());
+        }
+        const bool waits = m_waits || m_caught;
         std::vector<float> all(muscles, muscles + this->muscles());
         if (m_plan && !m_plan->does.empty())
         {
@@ -349,14 +370,25 @@ namespace voxigen
         const double to = waits ? m_time : t;
         std::array<double, LIMBS> tense; // A muscle that has nothing to do is soft, and then a back lies on whatever is under it
         m_tense = 0;
-        for (size_t l = 0; l < tense.size(); ++l) tense[l] = 0.1 + 0.9 / (1 + std::exp(-2 - 2 * muscles[3 * (m_parts - 1) + l])), m_tense += tense[l] / LIMBS;
+        for (size_t l = 0; l < tense.size(); ++l)
+        {
+            const auto how = [&](const float *m) { return 0.1 + 0.9 / (1 + std::exp(-2 - 2 * m[3 * (m_parts - 1) + l])); };
+            tense[l] = reflex.empty() ? how(muscles) : how(muscles) * (1 - m_surprised) + how(reflex.data()) * m_surprised, m_tense += tense[l] / LIMBS;
+        }
         for (size_t p = 1; p < m_parts; ++p)
         {
             const float *m = muscles + 3 * (p - 1);
             const auto much = [](float v) { return 1.2 * std::tanh(v * 0.5); };
             const auto l = static_cast<size_t>(m_limb[p]);
             r.joints[p].strong = m_strong[p] * m_how[l] * tense[l], r.joints[p].stiff = m_stiff[p] * std::sqrt(m_how[l]) * tense[l];
-            r.joints[p].aim = straight(home * (m_alone ? Quat{} : this->bent(p, to)) * fromVector({much(m[0]), much(m[1]), much(m[2])}) * away);
+            Quat does = straight((m_alone ? Quat{} : this->bent(p, to)) * fromVector({much(m[0]), much(m[1]), much(m[2])}));
+            if (!reflex.empty())
+            {
+                const float *q = &reflex[3 * (p - 1)];
+                const Quat own = fromVector({much(q[0]), much(q[1]), much(q[2])});
+                does = straight(does * fromVector(asVector(straight(back(does) * own)) * m_surprised));
+            }
+            r.joints[p].aim = straight(home * does * away);
         }
         if (!waits)
         {

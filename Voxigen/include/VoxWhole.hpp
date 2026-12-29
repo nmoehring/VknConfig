@@ -51,6 +51,10 @@ namespace voxigen
         const std::vector<double> &hits() const { return m_hits; } ///< How fast each part came down on something in the last thought
         double harm() const;                                       ///< And how bad that is: heads are not for landing on, hands are
         const std::string &name(size_t part) const { return m_names[part]; }
+        /// What they were born with, underneath everything they learn. It moves them for as long as they are surprised, and whatever they were doing waits.
+        void born(std::shared_ptr<const Brain> reflexes) { m_born = std::move(reflexes); }
+        double surprised() const { return m_surprised; } ///< From 0, as expected, to 1, when only the reflexes are left
+        bool up() const;                                 ///< On their feet
         void waits(bool yes) { m_waits = yes; }                   ///< The motion doesn't go on
         void feel(std::vector<float> &out) const;
         void act(const float *muscles);
@@ -61,8 +65,8 @@ namespace voxigen
         double pain() const { return m_pain; }
         double tense() const { return m_tense; } ///< From 0, limp, to 1
         double effort() const { return m_effort; }
-        bool ended() const { return m_time >= m_as.m_seconds - 1e-6; }
-        double seconds() const { return m_as.m_seconds; }
+        bool ended() const { return !m_as.m_loops && m_time >= m_as.m_seconds - 1e-6; }
+        double seconds() const { return m_as.m_loops ? 12 : m_as.m_seconds; } ///< What goes round is practised for so long
         double time() const { return m_time; }
         double scale() const { return m_as.m_scale; }                                    ///< Of a piece's voxels
         size_t piece(size_t part) const { return static_cast<size_t>(m_as.m_pieceOf[part]); } ///< Which of the puppet's a part is
@@ -84,6 +88,11 @@ namespace voxigen
         std::vector<int> m_limb;
         std::array<double, LIMBS> m_how{1, 1, 1, 1, 1};
         bool m_waits{false}, m_alone{false};
+        std::shared_ptr<const Brain> m_born;
+        double m_surprised{0};
+        int m_calm{0};
+        bool m_caught{false}; ///< The reflexes have them
+        void startles();
         std::vector<double> m_hits;
         std::vector<std::string> m_names;
         std::shared_ptr<const Plan> m_plan;

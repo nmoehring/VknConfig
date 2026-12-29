@@ -1,47 +1,89 @@
 {
-  "about": "Reflexes go on from what they know, in four different bodies. Walking and standing are tried out more boldly.",
+  "about": "The reflexes are underneath now, and a surprise lets what they were doing wait. A walk that goes round and round.",
   "tasks": [
     {
-      "name": "reflex",
-      "what": "lesson-reflex",
-      "soft": 0.15,
-      "seed": 21,
-      "minutes": 76
-    },
-    {
-      "name": "reflex-again",
-      "what": "lesson-reflex-b",
-      "soft": 0.1,
-      "seed": 22,
-      "minutes": 76
-    },
-    {
       "name": "walk",
-      "what": "lesson-walk",
+      "what": "lesson-born-walk",
       "soft": 0.08,
-      "seed": 23,
-      "minutes": 70
-    },
-    {
-      "name": "walk-calm",
-      "what": "lesson-walk",
-      "soft": 0.05,
-      "seed": 24,
-      "minutes": 70
-    },
-    {
-      "name": "stand",
-      "what": "lesson-stand",
-      "soft": 0.08,
-      "seed": 25,
+      "seed": 31,
       "minutes": 68
     },
     {
-      "name": "rise",
-      "what": "lesson-rise",
-      "soft": 0.05,
-      "seed": 26,
+      "name": "walk-many",
+      "what": "lesson-born-walk-many",
+      "soft": 0.08,
+      "seed": 32,
       "minutes": 68
+    },
+    {
+      "name": "loop",
+      "what": "lesson-born-loop",
+      "soft": 0.08,
+      "seed": 33,
+      "minutes": 68
+    },
+    {
+      "name": "loop-many",
+      "what": "lesson-born-loop-many",
+      "soft": 0.08,
+      "seed": 34,
+      "minutes": 68
+    },
+    {
+      "name": "stand-many",
+      "what": "lesson-born-stand-many",
+      "soft": 0.08,
+      "seed": 35,
+      "minutes": 68
+    },
+    {
+      "name": "turn-many",
+      "what": "lesson-born-turn-many",
+      "soft": 0.08,
+      "seed": 36,
+      "minutes": 68
+    },
+    {
+      "name": "up",
+      "what": "lesson-born-up",
+      "soft": 0.05,
+      "seed": 37,
+      "minutes": 68
+    },
+    {
+      "name": "stumble-many",
+      "what": "lesson-born-stumble-many",
+      "soft": 0.08,
+      "seed": 38,
+      "minutes": 68
+    },
+    {
+      "name": "all-many",
+      "what": "lesson-born-all-many",
+      "soft": 0.07,
+      "seed": 39,
+      "minutes": 68
+    },
+    {
+      "name": "map-0",
+      "what": "lesson-map-0",
+      "soft": 0.1,
+      "seed": 50,
+      "minutes": 66
+    },
+    {
+      "name": "map-1",
+      "what": "lesson-map-1",
+      "soft": 0.1,
+      "seed": 51,
+      "minutes": 66
+    },
+    {
+      "name": "map-2",
+      "what": "lesson-map-2",
+      "soft": 0.1,
+      "seed": 52,
+      "minutes": 66
     }
   ]
 }

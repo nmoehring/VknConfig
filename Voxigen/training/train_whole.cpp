@@ -9,6 +9,8 @@ int main(int count, char **args)
     const auto env = [](const char *n, double other) { const char *v = std::getenv(n); return v ? std::atof(v) : other; };
     std::mt19937 random{static_cast<uint32_t>(env("SEED", 1))};
     std::vector<Lesson> lessons = lessonsOf(args[1]);
+    std::shared_ptr<Brain> born; // What everybody is born with
+    if (const char *at = std::getenv("BORN")) { born = std::make_shared<Brain>(); if (!read(*born, at)) born = nullptr; }
     const int LIVES = static_cast<int>(env("LIVES", 64)), LONG = static_cast<int>(env("LONG", 64)), hands = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
     Crew crew{hands};
     const std::array<Puppet, 4> LOOKS{Puppet::whole(0), Puppet::whole(1), Puppet::whole(2), Puppet::whole(3)}; // Reflexes are for all bodies
@@ -23,10 +25,11 @@ int main(int count, char **args)
     Net acts, hopes;
     acts.begin({S, wide, wide, M}, random, 0.01f), hopes.begin({S, wide, wide, 1}, random, 0.1f);
     double seen = 1e-3;
+    int settles = 0;
     std::vector<double> mean(static_cast<size_t>(S), 0), square(static_cast<size_t>(S), 1e-3);
     if (Brain old; count > 3 && read(old, args[3]) && old.sizes == acts.sizes)
     {
-        acts.weights = old.weights, seen = 2e5;
+        acts.weights = old.weights, seen = 2e5, settles = static_cast<int>(1e5 / (LIVES * LONG)) + 2;
         for (int i = 0; i < S; ++i) mean[static_cast<size_t>(i)] = old.mean[static_cast<size_t>(i)], square[static_cast<size_t>(i)] = seen * old.wide[static_cast<size_t>(i)] * old.wide[static_cast<size_t>(i)];
     }
     std::mutex counts;
@@ -72,11 +75,11 @@ int main(int count, char **args)
         {
             const std::lock_guard lock{counts};
             double all = 0;
-            for (const Lesson &x : lessons) all += 0.15 + 4 * x.goes * (1 - x.goes);
+            for (const Lesson &x : lessons) all += x.tempts();
             double at = std::uniform_real_distribution<double>{0, all}(l.random);
-            for (l.lesson = 0; l.lesson + 1 < lessons.size() && (at -= 0.15 + 4 * lessons[l.lesson].goes * (1 - lessons[l.lesson].goes)) > 0;) ++l.lesson;
+            for (l.lesson = 0; l.lesson + 1 < lessons.size() && (at -= lessons[l.lesson].tempts()) > 0;) ++l.lesson;
         };
-        const auto makes = [&](size_t which) -> Whole & { auto &b = bodies[k][which]; if (!b) b = std::make_unique<Whole>(who, lessons[which].motion), b->follows(lessons[which].plan); return *b; };
+        const auto makes = [&](size_t which) -> Whole & { auto &b = bodies[k][which]; if (!b) b = std::make_unique<Whole>(who, lessons[which].motion), b->follows(lessons[which].plan), b->born(REFLEX ? nullptr : born); return *b; };
         l.lasts = l.waited = 0, l.well = 0, l.waits = false;
         if (was && u(0, 1) < ON && std::isfinite(was->off()))
         {
@@ -159,6 +162,48 @@ int main(int count, char **args)
         std::printf("REFLEX: the head hits the ground at %.1f on average, and hard in %d of %d falls. Back and hips %.1f, limbs %.1f, harm %.2f. Still up %.2f\n", all[0], hard, many, all[1], all[2], all[3], all[4]);
         return 0;
     }
+    if (std::getenv("UP")) // Shoved to all sides in every half second: who is still on their feet three seconds later, and who has gone on to the end?
+    {
+        Brain b;
+        const bool has = read(b, args[2]) && b.sizes == acts.sizes;
+        const bool reflexes = born && !std::getenv("NOREFLEX");
+        for (const double hard : {0.0, 2.0, 4.0, 8.0, 14.0, 22.0})
+        {
+            std::atomic<int> up{0}, ended{0}, all{0}, calm{0};
+            std::mutex lock;
+            double most = 0;
+            for (const Lesson &l : lessons)
+            {
+                const double ends = std::min(l.motion.loops ? 12.0 : l.motion.seconds, l.ends);
+                const int many = std::max(1, static_cast<int>(ends * 2)) * (hard > 0 ? 4 : 1);
+                crew.each(many, [&](int i)
+                {
+                    Whole w{who, l.motion};
+                    w.follows(l.plan);
+                    const int dirs = hard > 0 ? 4 : 1;
+                    const auto k = std::min(l.plan->does.size() - 1, static_cast<size_t>(i / dirs * 0.5 / Whole::TICK / l.plan->window));
+                    w.place(l.plan->states[k], static_cast<double>(k) * l.plan->window * Whole::TICK);
+                    if (reflexes) w.born(born);
+                    const double way = (i % dirs) * 1.5708 + 0.4;
+                    for (Rig::Part &p : w.rig().parts) p.speed = p.speed + Vec3{std::cos(way) * hard, 0, std::sin(way) * hard} * (0.6 + 0.4 * p.at.y / 13);
+                    std::vector<float> x, y(static_cast<size_t>(M), 0);
+                    double tips = 0, startled = 0;
+                    for (int t = 0; t < 90 + (hard > 0 ? 60 : 0); ++t)
+                    {
+                        w.waits(w.time() >= ends - 1e-6), w.feel(x);
+                        if (has) b.think(x.data(), y.data());
+                        w.act(y.data()), tips = std::max(tips, w.time() < ends ? w.tips() : 0), startled = std::max(startled, w.surprised());
+                        if (!w.up()) break;
+                    }
+                    ++all, up += w.up(), ended += w.up() && w.time() >= ends - 1e-6, calm += startled == 0;
+                    const std::lock_guard g{lock};
+                    most += tips;
+                });
+            }
+            std::printf("UP shoved %.0f: %d of %d on their feet, %d of them done, %d never surprised. Tipped %.1f at most, on average\n", hard, up.load(), all.load(), ended.load(), calm.load(), most / all), std::fflush(stdout);
+        }
+        return 0;
+    }
     if (std::getenv("EXAM")) // Without any shaking, from every second of each: how long it lasts and what goes wrong then
     {
         Brain b;
@@ -212,6 +257,12 @@ int main(int count, char **args)
                 std::copy(does.begin(), does.end(), as.begin() + static_cast<std::ptrdiff_t>(i) * M);
                 before[i] = p;
                 if (!l.waits && !REFLEX) b.waits(b.ended());
+                if (born && !REFLEX && l.random() % 75 == 0) // Something shoves them, now and then
+                {
+                    std::uniform_real_distribution<double> u{0, 1};
+                    const double way = u(l.random) * 6.283, hard = 12 * u(l.random) * u(l.random);
+                    for (Rig::Part &p : b.rig().parts) p.speed = p.speed + Vec3{std::cos(way) * hard, 0, std::sin(way) * hard} * (0.6 + 0.4 * p.at.y / 13);
+                }
                 b.act(does.data());
                 float big = 0;
                 for (float d : does) big += d * d / static_cast<float>(M);
@@ -228,6 +279,7 @@ int main(int count, char **args)
                     well = 0.25 * std::clamp(hips.y / 13, 0.0, 1.0) - 0.4 * b.harm() - 0.15 * std::max(0.0, 2.5 - head.at.y) - 0.1 * flails - 0.004 * std::max(0.0, -head.speed.y) * std::clamp((12 - head.at.y) / 8, 0.0, 1.0);
                 }
                 gets[i] = static_cast<float>(well - 0.02 * std::min(1.0, b.pain()) - 0.01 * std::min(3.0, b.effort()) - 0.004 * std::min(9.0f, big) - 0.03 * b.tense());
+                if (born && !REFLEX) well = b.surprised() > 0.5 ? 0.3 * b.up() : well + 0.1 * std::exp(-0.3 * b.tips()), gets[i] += static_cast<float>(0.5 * (well - b.well()));
                 good_ += well, hurt_ += b.pain();
                 bool lost = !std::isfinite(off), done = false;
                 if (l.waits)
@@ -246,7 +298,7 @@ int main(int count, char **args)
                 {
                     const double share = static_cast<double>(l.lasts) / l.could;
                     lasted_ += share, went_ += l.well / l.could, ++tries_;
-                    { const std::lock_guard lock{counts}; Lesson &x_ = lessons[l.lesson]; x_.goes += 0.02 * (l.well / l.could - x_.goes), ++x_.tries; }
+                    { const std::lock_guard lock{counts}; Lesson &x_ = lessons[l.lesson]; x_.goes += 0.02 * (l.well / l.could - x_.goes), x_.usual += 0.002 * (x_.goes - x_.usual), ++x_.tries; }
                     starts(l, static_cast<size_t>(k));
                 }
             }
@@ -280,16 +332,18 @@ int main(int count, char **args)
         {
             std::vector<int> order(ALL);
             std::iota(order.begin(), order.end(), 0);
-            constexpr int BATCH = 1024, PART = 64;
+            const int BATCH = std::max(1024, static_cast<int>(ALL / 4)) / 64 * 64;
+            constexpr int PART = 64;
             double moved = 0;
             int parts = 0;
             for (int pass = 0; pass < 4; ++pass)
             {
                 std::shuffle(order.begin(), order.end(), random);
-                for (size_t at = 0; at + BATCH <= ALL; at += BATCH)
+                for (size_t at = 0; at + static_cast<size_t>(BATCH) <= ALL; at += static_cast<size_t>(BATCH))
                 {
-                    std::vector<std::vector<float>> ga(BATCH / PART), gh(BATCH / PART);
-                    std::vector<double> kl(BATCH / PART, 0);
+                    const auto pieces = static_cast<size_t>(BATCH / PART);
+                    std::vector<std::vector<float>> ga(pieces), gh(pieces);
+                    std::vector<double> kl(pieces, 0);
                     crew.each(BATCH / PART, [&](int c)
                     {
                         std::vector<float> x(static_cast<size_t>(PART * S)), da(static_cast<size_t>(PART * M)), dh(PART);
@@ -317,7 +371,10 @@ int main(int count, char **args)
                     for (size_t c = 1; c < ga.size(); ++c) { for (size_t i = 0; i < ga[0].size(); ++i) ga[0][i] += ga[c][i]; for (size_t i = 0; i < gh[0].size(); ++i) gh[0][i] += gh[c][i]; }
                     for (double k : kl) moved += k / BATCH;
                     ++parts;
-                    acts.change(ga[0], rate), hopes.change(gh[0], 1e-3f);
+                    double far = 0;
+                    for (double k : kl) far += k / BATCH;
+                    if (round > settles && far < 0.06) acts.change(ga[0], rate); // What to hope for is learned first, and nothing is changed too much at once
+                    hopes.change(gh[0], 1e-3f);
                 }
             }
             const double kl = moved / std::max(1, parts);

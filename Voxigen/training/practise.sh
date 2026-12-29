@@ -68,6 +68,18 @@ then
 fi
 case $1 in lesson-*) # The whole body's nerves: first a search finds how a body can do each recording, then nerves learn to hold on to that when things go wrong
     case $1 in
+        *-born*) BORN=training/brains/reflex.brain; export BORN;; # With the reflexes underneath, and shoves now and then
+    esac
+    case $1 in *-many*) LIVES=256; export LIVES;; esac
+    case $1 in
+        lesson-map-*) IDS=$(awk -v n="${1#lesson-map-}" 'NR % 3 == n' tries.txt);;
+        lesson-born-walk*) IDS="stroll.txt 35_01 104_19 07_01"; FROM=training/brains/walk.brain;;
+        lesson-born-loop*) IDS="stroll.txt";;
+        lesson-born-stand*) IDS="77_02 69_18 69_19"; FROM=training/brains/stand.brain;;
+        lesson-born-turn*) IDS="69_18 69_19 77_02 stroll.txt 104_19"; FROM=training/brains/walk.brain;;
+        lesson-born-up*) IDS="140_01 139_16 139_18 111_07 77_17"; FROM=training/brains/up.brain;;
+        lesson-born-stumble*) IDS="91_59 91_09 104_13";;
+        lesson-born-all*) IDS="stroll.txt 104_19 69_18 69_19 140_01 139_16 139_18"; FROM=training/brains/walk.brain;;
         lesson-walk) IDS="07_01 08_01 35_01 104_19";;
         lesson-stroll) IDS="82_08 105_29";;
         lesson-stand) IDS="77_02 69_18 69_19 111_28";;
@@ -81,7 +93,7 @@ case $1 in lesson-*) # The whole body's nerves: first a search finds how a body 
     esac
     git clone -q --depth 1 -b android-voxel https://github.com/nmoehring/VknConfig_AndroidTester /tmp/app
     mkdir -p /tmp/bvh /tmp/o /tmp/plans
-    for i in $IDS; do if node unpack.mjs /tmp/app/web /tmp/bvh "$i"; then
+    for i in $IDS; do case $i in *.txt) echo "$(cd .. && pwd)/recipes/motions/$i" >> /tmp/list; continue;; esac; if node unpack.mjs /tmp/app/web /tmp/bvh "$i"; then
         # Only the longest stretch without a jump in it
         echo "/tmp/bvh/$i.bvh $(awk -v i="$i" '$1 == i { for (k = 2; k <= NF; ++k) { split($k, a, "-"); if (a[2] - a[1] > most) { most = a[2] - a[1]; best = a[1] " " a[2] } } print best }' /tmp/app/web/cmu/clean.txt)" >> /tmp/list; fi; done
     cat /tmp/list
@@ -97,9 +109,25 @@ case $1 in lesson-*) # The whole body's nerves: first a search finds how a body 
         echo "LEARNED $1"; gzip -9c /tmp/all.tar | base64 -w 4000; echo "END"
         exit
     fi
+    case $1 in lesson-map-*) # How far a body gets with each of many recordings, to know what to be curious about next
+        awk '{ if (NF > 2 && $3 - $2 > 4) $3 = $2 + 4; else if (NF < 3) $0 = $1 " 0 4"; print }' /tmp/list > /tmp/short
+        TIPS=0 TRIES=700 KEEP=70 AGAIN=1 LIMIT=20 timeout "$(($2 * 60))" /tmp/teach_plan /tmp/short /tmp/plans
+        : > /tmp/brain; tar cf /tmp/all.tar -C /tmp brain plans
+        echo "LEARNED $1"; gzip -9c /tmp/all.tar | base64 -w 4000; echo "END"
+        exit;;
+    esac
     BEGAN=$(date +%s)
-    TIPS=0 TRIES=3000 KEEP=250 /tmp/teach_plan /tmp/list /tmp/plans
+    TIPS=0 TRIES=2400 KEEP=220 /tmp/teach_plan /tmp/list /tmp/plans
     PLANS=/tmp/plans; export PLANS
+    if [ -n "$BORN" ]
+    then
+        TEACH=/tmp/teach_train; echo "before:"; UP=1 $TEACH /tmp/list "${FROM:-none}"
+        MINUTES=$(($2 - ($(date +%s) - BEGAN) / 60)) ON=0.2 SHAKE=$3 LEAST=$3 $TEACH /tmp/list /tmp/brain $FROM | awk 'NR % 10 == 1 || /LESSON/'
+        echo "after:"; UP=1 $TEACH /tmp/list /tmp/brain
+        tar cf /tmp/all.tar -C /tmp brain plans
+        echo "LEARNED $1"; gzip -9c /tmp/all.tar | base64 -w 4000; echo "END"
+        exit
+    fi
     exams() { for s in 0 2 4; do echo "shoved $s"; SHOVE=$s EXAM=1 /tmp/teach_train /tmp/list "$1"; done; }
     echo "before:"; exams none
     MINUTES=$(($2 - ($(date +%s) - BEGAN) / 60)) ON=0.1 SHAKE=$3 LEAST=$3 /tmp/teach_train /tmp/list /tmp/brain | awk 'NR % 10 == 1 || /LESSON/'
