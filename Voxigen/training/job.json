@@ -1,82 +1,47 @@
 {
-  "about": "With feet that roll over a round heel and push off with their toes, on recordings fitted to those feet and only where they don't jump. And reflexes.",
+  "about": "Reflexes go on from what they know, in four different bodies. Walking and standing are tried out more boldly.",
   "tasks": [
+    {
+      "name": "reflex",
+      "what": "lesson-reflex",
+      "soft": 0.15,
+      "seed": 21,
+      "minutes": 76
+    },
+    {
+      "name": "reflex-again",
+      "what": "lesson-reflex-b",
+      "soft": 0.1,
+      "seed": 22,
+      "minutes": 76
+    },
     {
       "name": "walk",
       "what": "lesson-walk",
-      "soft": 0.05,
-      "seed": 1,
-      "minutes": 74
+      "soft": 0.08,
+      "seed": 23,
+      "minutes": 70
     },
     {
-      "name": "stroll",
-      "what": "lesson-stroll",
+      "name": "walk-calm",
+      "what": "lesson-walk",
       "soft": 0.05,
-      "seed": 2,
-      "minutes": 74
+      "seed": 24,
+      "minutes": 70
     },
     {
       "name": "stand",
       "what": "lesson-stand",
-      "soft": 0.05,
-      "seed": 3,
-      "minutes": 74
-    },
-    {
-      "name": "falls",
-      "what": "lesson-falls",
-      "soft": 0.05,
-      "seed": 4,
-      "minutes": 74
-    },
-    {
-      "name": "floor",
-      "what": "lesson-floor",
-      "soft": 0.05,
-      "seed": 5,
-      "minutes": 74
-    },
-    {
-      "name": "crawl",
-      "what": "lesson-crawl",
-      "soft": 0.05,
-      "seed": 6,
-      "minutes": 74
-    },
-    {
-      "name": "up",
-      "what": "lesson-up",
-      "soft": 0.05,
-      "seed": 7,
-      "minutes": 74
+      "soft": 0.08,
+      "seed": 25,
+      "minutes": 68
     },
     {
       "name": "rise",
       "what": "lesson-rise",
       "soft": 0.05,
-      "seed": 8,
-      "minutes": 74
-    },
-    {
-      "name": "stumble",
-      "what": "lesson-stumble",
-      "soft": 0.05,
-      "seed": 9,
-      "minutes": 74
-    },
-    {
-      "name": "reflex",
-      "what": "lesson-reflex",
-      "soft": 0.3,
-      "seed": 9,
-      "minutes": 76
-    },
-    {
-      "name": "reflex-calm",
-      "what": "lesson-reflex-calm",
-      "soft": 0.2,
-      "seed": 10,
-      "minutes": 76
+      "seed": 26,
+      "minutes": 68
     }
   ]
 }

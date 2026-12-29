@@ -64,6 +64,8 @@ namespace voxigen
         bool ended() const { return m_time >= m_as.m_seconds - 1e-6; }
         double seconds() const { return m_as.m_seconds; }
         double time() const { return m_time; }
+        double scale() const { return m_as.m_scale; }                                    ///< Of a piece's voxels
+        size_t piece(size_t part) const { return static_cast<size_t>(m_as.m_pieceOf[part]); } ///< Which of the puppet's a part is
         Rig &rig() { return m_as.m_rig; }
         const Rig &rig() const { return m_as.m_rig; }
 

@@ -91,7 +91,7 @@ case $1 in lesson-*) # The whole body's nerves: first a search finds how a body 
     if [ -n "$REFLEX" ] # Reflexes copy nothing: they are only to protect whoever has them
     then
         for t in 1 -3; do echo "without any, as tense as $t:"; TENSE=$t EXAM=1 /tmp/teach_train /tmp/list none; done
-        MINUTES=$2 SHAKE=$3 LEAST=0.08 /tmp/teach_train /tmp/list /tmp/brain | awk 'NR % 10 == 1'
+        MINUTES=$2 SHAKE=$3 LEAST=0.06 /tmp/teach_train /tmp/list /tmp/brain training/brains/reflex.brain | awk 'NR % 10 == 1'
         echo "after:"; EXAM=1 /tmp/teach_train /tmp/list /tmp/brain
         mkdir -p /tmp/plans; tar cf /tmp/all.tar -C /tmp brain plans
         echo "LEARNED $1"; gzip -9c /tmp/all.tar | base64 -w 4000; echo "END"
@@ -102,7 +102,7 @@ case $1 in lesson-*) # The whole body's nerves: first a search finds how a body 
     PLANS=/tmp/plans; export PLANS
     exams() { for s in 0 2 4; do echo "shoved $s"; SHOVE=$s EXAM=1 /tmp/teach_train /tmp/list "$1"; done; }
     echo "before:"; exams none
-    MINUTES=$(($2 - ($(date +%s) - BEGAN) / 60)) ON=0.1 SHAKE=$3 LEAST=0.03 /tmp/teach_train /tmp/list /tmp/brain | awk 'NR % 10 == 1 || /LESSON/'
+    MINUTES=$(($2 - ($(date +%s) - BEGAN) / 60)) ON=0.1 SHAKE=$3 LEAST=$3 /tmp/teach_train /tmp/list /tmp/brain | awk 'NR % 10 == 1 || /LESSON/'
     echo "after:"; exams /tmp/brain
     tar cf /tmp/all.tar -C /tmp brain plans
     echo "LEARNED $1"; gzip -9c /tmp/all.tar | base64 -w 4000; echo "END"

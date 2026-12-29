@@ -11,7 +11,8 @@ int main(int count, char **args)
     std::vector<Lesson> lessons = lessonsOf(args[1]);
     const int LIVES = static_cast<int>(env("LIVES", 64)), LONG = static_cast<int>(env("LONG", 64)), hands = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
     Crew crew{hands};
-    const Puppet who = Puppet::whole(3);
+    const std::array<Puppet, 4> LOOKS{Puppet::whole(0), Puppet::whole(1), Puppet::whole(2), Puppet::whole(3)}; // Reflexes are for all bodies
+    const Puppet &who = LOOKS[3];
     struct Life { std::unique_ptr<Whole> body; size_t lesson{0}; int lasts{0}, could{1}, waited{0};
         bool waits{false}; double well{0}; std::mt19937 random; std::vector<float> senses; };
     std::vector<std::vector<std::unique_ptr<Whole>>> bodies(static_cast<size_t>(LIVES)); // Every life has a body for each lesson, once it needs it
@@ -57,7 +58,7 @@ int main(int count, char **args)
         {
             l.lesson = l.random() % lessons.size(), l.lasts = 0, l.well = 0, l.waits = false, l.could = static_cast<int>(2.2 / Whole::TICK);
             auto &b = bodies[k][l.lesson];
-            if (!b) b = std::make_unique<Whole>(who, lessons[l.lesson].motion);
+            if (!b) b = std::make_unique<Whole>(LOOKS[k % 4], lessons[l.lesson].motion);
             b->place(0, 0, 0, std::uniform_real_distribution<double>{0, b->seconds()}(l.random));
             std::array<double, Whole::LIMBS> how;
             for (double &h : how) h = std::exp(std::uniform_real_distribution<double>{-0.4, 0.4}(l.random));
@@ -138,7 +139,7 @@ int main(int count, char **args)
         crew.each(many, [&](int i)
         {
             std::mt19937 r{static_cast<uint32_t>(i + 5000)};
-            Whole w{who, lessons[static_cast<size_t>(i) % lessons.size()].motion};
+            Whole w{LOOKS[static_cast<size_t>(i / 7) % 4], lessons[static_cast<size_t>(i) % lessons.size()].motion};
             w.place(0, 0, 0, std::uniform_real_distribution<double>{0, w.seconds()}(r)), falls(w, r);
             std::vector<float> x, y(static_cast<size_t>(M), 0);
             if (!has) for (size_t k = static_cast<size_t>(M) - Whole::LIMBS; k < y.size(); ++k) y[k] = static_cast<float>(env("TENSE", 0));
