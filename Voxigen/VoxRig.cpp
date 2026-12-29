@@ -492,7 +492,7 @@ namespace voxigen
         const Vec3 &corner = c.at;
         Vec3 r = turned(p.turn, corner - p.center);
         const Vec3 now = p.at + r;
-        const double deep = ground(now.x, now.z) - now.y;
+        const double deep = ground(now.x, now.z) + c.ball - now.y;
         if (deep <= 0)
         {
             c.holds = c.holds && deep > -0.06, c.slides = c.slides && c.holds; // Rests are full of tiny hops

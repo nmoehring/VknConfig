@@ -1,60 +1,81 @@
 {
-  "about": "A search finds how a body can do each recording, and nerves learn to hold on to it when they are shoved.",
+  "about": "With feet that roll over a round heel and push off with their toes, on recordings fitted to those feet and only where they don't jump. And reflexes.",
   "tasks": [
     {
       "name": "walk",
       "what": "lesson-walk",
       "soft": 0.05,
       "seed": 1,
-      "minutes": 76
+      "minutes": 74
     },
     {
       "name": "stroll",
       "what": "lesson-stroll",
       "soft": 0.05,
       "seed": 2,
-      "minutes": 76
+      "minutes": 74
+    },
+    {
+      "name": "stand",
+      "what": "lesson-stand",
+      "soft": 0.05,
+      "seed": 3,
+      "minutes": 74
     },
     {
       "name": "falls",
       "what": "lesson-falls",
       "soft": 0.05,
-      "seed": 3,
-      "minutes": 76
+      "seed": 4,
+      "minutes": 74
     },
     {
       "name": "floor",
       "what": "lesson-floor",
       "soft": 0.05,
-      "seed": 4,
-      "minutes": 76
+      "seed": 5,
+      "minutes": 74
     },
     {
       "name": "crawl",
       "what": "lesson-crawl",
       "soft": 0.05,
-      "seed": 5,
-      "minutes": 76
+      "seed": 6,
+      "minutes": 74
     },
     {
       "name": "up",
       "what": "lesson-up",
       "soft": 0.05,
-      "seed": 6,
-      "minutes": 76
+      "seed": 7,
+      "minutes": 74
     },
     {
       "name": "rise",
       "what": "lesson-rise",
       "soft": 0.05,
-      "seed": 7,
-      "minutes": 76
+      "seed": 8,
+      "minutes": 74
     },
     {
       "name": "stumble",
       "what": "lesson-stumble",
       "soft": 0.05,
-      "seed": 8,
+      "seed": 9,
+      "minutes": 74
+    },
+    {
+      "name": "reflex",
+      "what": "lesson-reflex",
+      "soft": 0.3,
+      "seed": 9,
+      "minutes": 76
+    },
+    {
+      "name": "reflex-calm",
+      "what": "lesson-reflex-calm",
+      "soft": 0.2,
+      "seed": 10,
       "minutes": 76
     }
   ]

@@ -135,6 +135,7 @@ namespace voxigen
             bool holds{false};
             double skin{1};     ///< How well this holds, next to a sole
             bool slides{false}; ///< It is not held now, but rubs
+            double ball{0};     ///< How round it is: at is the middle of a ball that wide from there. It rolls over the ground, and only holds against sliding.
             double rubbed{0};   ///< What that took in the last frame: how hard it was held back, times how far it went
         };
         /// A part's flesh, for touching others: everything within wide of the line from one end to the

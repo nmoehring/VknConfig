@@ -2,6 +2,7 @@
 //   ./train_whole <list: lines of "path [from to]" in seconds> <brain to write> [brain to go on from]
 // MINUTES, WIDE (neurons in a layer), LIVES (how many at a time), SEED. RESULT lines say how it goes: how long tries last of what they could, how well.
 #include "net.hpp"
+#include "VoxTurns.hpp"
 
 int main(int count, char **args)
 {
@@ -28,10 +29,41 @@ int main(int count, char **args)
         for (int i = 0; i < S; ++i) mean[static_cast<size_t>(i)] = old.mean[static_cast<size_t>(i)], square[static_cast<size_t>(i)] = seen * old.wide[static_cast<size_t>(i)] * old.wide[static_cast<size_t>(i)];
     }
     std::mutex counts;
+    const bool REFLEX = env("REFLEX", 0) > 0; // Only to protect themselves, from whatever is done to them
+    const auto falls = [](Whole &b, std::mt19937 &r)
+    {
+        const auto u = [&](double a, double c) { return std::uniform_real_distribution<double>{a, c}(r); };
+        b.alone(true), b.waits(true);
+        const Vec3 mid = b.rig().parts[0].at;
+        const double way = u(0, 6.283), hard = u(0, 1) < 0.3 ? u(3, 12) : u(12, 45), lever = u(0, 1);
+        const bool tumbles = u(0, 1) < 0.2;
+        const double high = tumbles ? u(0, 14) : 0, angle = tumbles ? u(-3, 3) : 0;
+        const Vec3 axis = turns::unit(Vec3{u(-1, 1), u(-1, 1), u(-1, 1)} + Vec3{0.01, 0, 0});
+        const Quat q = about(axis, angle);
+        double low = 1e9;
+        for (Rig::Part &p : b.rig().parts) p.at = mid + turned(q, p.at - mid), p.turn = turns::straight(q * p.turn), low = std::min(low, p.at.y);
+        for (Rig::Part &p : b.rig().parts)
+        {
+            if (tumbles) p.at.y += high + std::max(0.0, 3 - low);
+            const double much = 1 + lever * (p.at.y - mid.y) / 13;
+            p.speed = p.speed + Vec3{std::cos(way) * hard * much, u(-1, 1), std::sin(way) * hard * much};
+        }
+    };
     const bool ALL_STRENGTHS = env("STRENGTHS", 0) > 0;
     const double ON = env("ON", 0.25); // How often they go on from wherever they are, instead of from somewhere in the motion
     const auto starts = [&](Life &l, size_t k, bool first = false)
     {
+        if (REFLEX)
+        {
+            l.lesson = l.random() % lessons.size(), l.lasts = 0, l.well = 0, l.waits = false, l.could = static_cast<int>(2.2 / Whole::TICK);
+            auto &b = bodies[k][l.lesson];
+            if (!b) b = std::make_unique<Whole>(who, lessons[l.lesson].motion);
+            b->place(0, 0, 0, std::uniform_real_distribution<double>{0, b->seconds()}(l.random));
+            std::array<double, Whole::LIMBS> how;
+            for (double &h : how) h = std::exp(std::uniform_real_distribution<double>{-0.4, 0.4}(l.random));
+            b->strong(how), falls(*b, l.random);
+            return;
+        }
         const Whole *was = first ? nullptr : bodies[k][l.lesson].get();
         const auto u = [&](double a, double b) { return std::uniform_real_distribution<double>{a, b}(l.random); };
         const auto pick = [&]
@@ -97,6 +129,35 @@ int main(int count, char **args)
     double lasted = 0, went = 0, tries = 0, good = 0, frames = 0, hurt = 0, came = 0, left = 0;
     long thoughts = 0;
     std::vector<Brain> now(static_cast<size_t>(LIVES));
+    if (std::getenv("EXAM") && REFLEX) // The same falls for everybody
+    {
+        Brain b;
+        const bool has = read(b, args[2]) && b.sizes == acts.sizes;
+        const int many = 300;
+        std::vector<std::array<double, 5>> got(many);
+        crew.each(many, [&](int i)
+        {
+            std::mt19937 r{static_cast<uint32_t>(i + 5000)};
+            Whole w{who, lessons[static_cast<size_t>(i) % lessons.size()].motion};
+            w.place(0, 0, 0, std::uniform_real_distribution<double>{0, w.seconds()}(r)), falls(w, r);
+            std::vector<float> x, y(static_cast<size_t>(M), 0);
+            if (!has) for (size_t k = static_cast<size_t>(M) - Whole::LIMBS; k < y.size(); ++k) y[k] = static_cast<float>(env("TENSE", 0));
+            double head = 0, trunk = 0, hands_ = 0, harm = 0;
+            for (int t = 0; t < 75; ++t)
+            {
+                w.feel(x);
+                if (has) b.think(x.data(), y.data());
+                w.act(y.data()), harm += w.harm();
+                for (size_t p = 0; p < w.hits().size(); ++p) { const std::string &n = w.name(p); double &to = n == "head" || n == "neck" || n == "nape" ? head : n == "hips" || n == "belly" || n == "spine" || n == "chest" ? trunk : hands_; to = std::max(to, w.hits()[p]); }
+            }
+            got[static_cast<size_t>(i)] = {head, trunk, hands_, harm, w.rig().parts[0].at.y > 9 ? 1.0 : 0.0};
+        });
+        std::array<double, 5> all{};
+        int hard = 0;
+        for (const auto &g : got) { for (size_t k = 0; k < 5; ++k) all[k] += g[k] / many; hard += g[0] > 15; }
+        std::printf("REFLEX: the head hits the ground at %.1f on average, and hard in %d of %d falls. Back and hips %.1f, limbs %.1f, harm %.2f. Still up %.2f\n", all[0], hard, many, all[1], all[2], all[3], all[4]);
+        return 0;
+    }
     if (std::getenv("EXAM")) // Without any shaking, from every second of each: how long it lasts and what goes wrong then
     {
         Brain b;
@@ -149,11 +210,22 @@ int main(int count, char **args)
                 for (int m = 0; m < M; ++m) { const float e = n(l.random); does[static_cast<size_t>(m)] = a.back()[static_cast<size_t>(m)] + shake * e, p -= 0.5f * e * e; }
                 std::copy(does.begin(), does.end(), as.begin() + static_cast<std::ptrdiff_t>(i) * M);
                 before[i] = p;
-                if (!l.waits) b.waits(b.ended());
+                if (!l.waits && !REFLEX) b.waits(b.ended());
                 b.act(does.data());
                 float big = 0;
                 for (float d : does) big += d * d / static_cast<float>(M);
-                const double well = b.well(), off = b.off();
+                double well = b.well();
+                const double off = REFLEX ? 0 : b.off();
+                if (REFLEX)
+                {
+                    const Vec3 hips = b.rig().parts[0].at;
+                    size_t h = 0;
+                    while (b.name(h) != "head") ++h;
+                    double flails = 0;
+                    for (const Rig::Part &p : b.rig().parts) flails += std::min(30.0, length(p.spin)) / 30 / static_cast<double>(b.rig().parts.size());
+                    const Rig::Part &head = b.rig().parts[h];
+                    well = 0.25 * std::clamp(hips.y / 13, 0.0, 1.0) - 0.4 * b.harm() - 0.15 * std::max(0.0, 2.5 - head.at.y) - 0.1 * flails - 0.004 * std::max(0.0, -head.speed.y) * std::clamp((12 - head.at.y) / 8, 0.0, 1.0);
+                }
                 gets[i] = static_cast<float>(well - 0.02 * std::min(1.0, b.pain()) - 0.01 * std::min(3.0, b.effort()) - 0.004 * std::min(9.0f, big) - 0.03 * b.tense());
                 good_ += well, hurt_ += b.pain();
                 bool lost = !std::isfinite(off), done = false;

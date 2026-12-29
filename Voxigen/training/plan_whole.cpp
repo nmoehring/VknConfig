@@ -16,8 +16,10 @@ int main(int, char **args)
 {
     const auto env = [](const char *n, double other) { const char *v = std::getenv(n); return v ? std::atof(v) : other; };
     const Puppet who = Puppet::whole(3);
-    const int TRIES = static_cast<int>(env("TRIES", 600)), KEEP = static_cast<int>(env("KEEP", 60)), hands = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
+    const int MANY = static_cast<int>(env("TRIES", 600)), KEEP = static_cast<int>(env("KEEP", 60)), hands = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
     constexpr int WINDOW = 3;
+    const double TIPS = env("TIPS", 0.06);
+    const int AGAIN = static_cast<int>(env("AGAIN", 4));
     const double WIDE = env("WIDE", 0.3);
     for (const Lesson &l : lessonsOf(args[1]))
     {
@@ -32,10 +34,10 @@ int main(int, char **args)
         std::vector<Try> last(1);
         last[0].to = start, last[0].does.assign(M, 0);
         const int windows = std::max(1, static_cast<int>(bodies[0]->seconds() / Whole::TICK / WINDOW));
-        double sum = 0;
-        int w = 0;
+        int w = 0, again = 0, worst = 0;
         for (; w < windows; ++w)
         {
+            const int TRIES = MANY * (w <= worst ? 1 + again : 1); // More of them where it went wrong before
             std::vector<Try> tries(static_cast<size_t>(TRIES));
             std::atomic<int> next{0};
             std::vector<std::thread> crew;
@@ -45,7 +47,7 @@ int main(int, char **args)
                     Whole &b = *bodies[static_cast<size_t>(h)];
                     for (int i; (i = next++) < TRIES;)
                     {
-                        std::mt19937 r{static_cast<uint32_t>(w * 100003 + i)};
+                        std::mt19937 r{static_cast<uint32_t>((w + again * 1009) * 100003 + i)};
                         std::normal_distribution<float> n;
                         Try &t = tries[static_cast<size_t>(i)];
                         t.parent = i % static_cast<int>(last.size());
@@ -53,12 +55,26 @@ int main(int, char **args)
                         t.does.assign(M, 0);
                         const float goes = i % 3 == 0 ? 0.0f : i % 3 == 1 ? 0.6f : 0.9f, wide = static_cast<float>(WIDE) * (i % 2 ? 1.0f : 0.5f);
                         for (size_t m = 0; m < M; ++m) t.does[m] = goes * p.does[m] + (i < static_cast<int>(last.size()) ? 0 : wide * n(r));
+                        if (i % 4 == 3 && i >= static_cast<int>(last.size())) // Balance is both legs, or the whole back, doing the same
+                        {
+                            for (size_t m = 0; m < M; ++m) t.does[m] = 0.9f * p.does[m] + 0.05f * n(r);
+                            for (const char *kind : {"foot", "thigh", "shin", "back"})
+                            {
+                                const float a[3]{0.5f * n(r), 0.5f * n(r), 0.2f * n(r)};
+                                for (size_t q = 1; q < M / 3; ++q)
+                                {
+                                    const std::string &name = b.name(q);
+                                    const bool back = name == "belly" || name == "spine" || name == "chest";
+                                    if (name.starts_with(kind) || (kind[0] == 'b' && back)) for (size_t k = 0; k < 3; ++k) t.does[3 * (q - 1) + k] += a[k];
+                                }
+                            }
+                        }
                         for (size_t m = M - Whole::LIMBS; m < M; ++m) t.does[m] = 1.5f;
                         b.returns(*p.to);
                         for (int k = 0; k < WINDOW; ++k)
                         {
                             b.act(t.does.data());
-                            t.now += b.well() / WINDOW - 0.01 * std::min(3.0, b.effort()) / WINDOW - 0.01 * std::min(3.0, b.pain()) / WINDOW;
+                            t.now += (b.well() - TIPS * std::min(8.0, b.tips())) / WINDOW - 0.01 * std::min(3.0, b.effort()) / WINDOW - 0.01 * std::min(3.0, b.pain()) / WINDOW;
                         }
                         t.off = b.off(), t.lost = !std::isfinite(t.off) || t.off > 7;
                         t.score = 0.7 * p.score + t.now;
@@ -68,19 +84,25 @@ int main(int, char **args)
                 });
             for (auto &c : crew) c.join();
             std::erase_if(tries, [](const Try &t) { return t.lost; });
-            if (tries.empty()) break;
+            if (tries.empty())
+            {
+                if (w > worst) worst = w, again = 0;
+                if (++again > AGAIN || w < 2) break;
+                const int back = std::min({w - 1, 3 + 3 * again, 14}); // What led here was wrong already some time before
+                all.resize(static_cast<size_t>(w - back)), last = all.back(), w -= back + 1;
+                continue;
+            }
             std::sort(tries.begin(), tries.end(), [](const Try &a, const Try &b) { return a.score > b.score; });
             // The best, and some of the others that are still good
             std::vector<Try> kept;
             const size_t pool = std::min(tries.size(), static_cast<size_t>(TRIES * 2 / 5));
             for (size_t i = 0; i < static_cast<size_t>(KEEP) && i < tries.size(); ++i) kept.push_back(i < static_cast<size_t>(KEEP) / 2 ? tries[i] : tries[i * (pool - 1) / static_cast<size_t>(KEEP)]);
-            sum += tries[0].now;
-            if (w) for (Try &t : all.back()) t.to = nullptr; // No longer needed
+            if (all.size() > 16) for (Try &t : all[all.size() - 16]) t.to = nullptr; // No longer needed
             all.push_back(kept), last = std::move(kept);
-            if (std::getenv("SAY") && w % 5 == 0) std::printf("  %.1f s: now %.2f, off %.1f\n", (w + 1) * WINDOW * Whole::TICK, last[0].now, last[0].off);
+            if (std::getenv("SAY") && w % 2 == 0) bodies[0]->returns(*last[0].to), std::printf("  %.1f s: now %.2f, %s\n", (w + 1) * WINDOW * Whole::TICK, last[0].now, bodies[0]->why().c_str());
         }
         const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-        std::printf("PLAN %s: %.1f of %.1f s, well %.3f, took %.0f s\n", l.name.c_str(), w * WINDOW * Whole::TICK, bodies[0]->seconds(), sum / std::max(1, w), took), std::fflush(stdout);
+        std::printf("PLAN %s: %.1f of %.1f s, well %.3f, took %.0f s\n", l.name.c_str(), static_cast<double>(all.size()) * WINDOW * Whole::TICK, bodies[0]->seconds(), [&] { double sum = 0; for (const auto &a : all) sum += a[0].now; return sum / static_cast<double>(std::max<size_t>(1, all.size())); }(), took), std::fflush(stdout);
         if (all.empty()) continue;
         // The way that led to the best end, as what the muscles were told
         std::vector<std::vector<float>> path, states;

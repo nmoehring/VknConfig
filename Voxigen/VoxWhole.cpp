@@ -66,9 +66,12 @@ namespace voxigen
         for (size_t p = 0; p < m_parts; ++p)
         {
             const std::string &name = puppet.names()[static_cast<size_t>(m_as.m_pieceOf[p])], plain = name.substr(0, name.find('.'));
+            m_names.push_back(name);
             m_limb.push_back(!limb(name) && plain != "foot" && plain != "toes" && plain != "hand" ? 0 : (plain == "upperarm" || plain == "forearm" || plain == "hand" ? 3 : 1) + (name.ends_with(".r") ? 1 : 0));
             m_strong.push_back(rig.joints[p].strong), m_stiff.push_back(rig.joints[p].stiff);
         }
+        this->makeSoles(puppet);
+        if (motion.flies && !m_as.m_loops) this->fitFeet(puppet);
         // Someone who lies lies on their back or their side, and not on the one hand that a recording has below the floor
         if (motion.flies && !m_as.m_loops)
         {
@@ -148,6 +151,113 @@ namespace voxigen
         m_how = how;
         for (size_t p = 1; p < m_parts; ++p) m_as.m_rig.joints[p].strong = m_strong[p] * how[static_cast<size_t>(m_limb[p])], m_as.m_rig.joints[p].stiff = m_stiff[p] * std::sqrt(how[static_cast<size_t>(m_limb[p])]);
     }
+    // What a foot stands on: a heel like a ball, that it rolls over and that holds nothing up sideways, the ball of the foot, which carries inside,
+    // in the middle and outside, so that weight can go from one to the other, and toes that bend and push off, the big one apart from the small ones.
+    void Whole::makeSoles(const Puppet &puppet)
+    {
+        Rig &rig = m_as.m_rig;
+        std::vector<Rig::Corner> soles;
+        for (size_t p = 0; p < m_parts; ++p)
+        {
+            const std::string &name = puppet.names()[static_cast<size_t>(m_as.m_pieceOf[p])];
+            Vec3 lo{1e9, 1e9, 1e9}, hi{-1e9, -1e9, -1e9};
+            Rig::Corner like;
+            for (const Rig::Corner &c : rig.feet)
+                if (c.part == static_cast<int>(p))
+                {
+                    const Vec3 at = turned(back(m_as.m_facing), c.at); // As seen by someone who faces along x
+                    lo = {std::min(lo.x, at.x), std::min(lo.y, at.y), std::min(lo.z, at.z)}, hi = {std::max(hi.x, at.x), std::max(hi.y, at.y), std::max(hi.z, at.z)}, like = c;
+                }
+            if (lo.x > hi.x) continue;
+            const auto puts = [&](double x, double z, double ball) { Rig::Corner c = like; c.at = turned(m_as.m_facing, Vec3{x, lo.y + ball, z}), c.ball = ball, soles.push_back(c); };
+            const double in = std::min(0.3, (hi.z - lo.z) / 3), mid = (lo.z + hi.z) / 2;
+            if (name.starts_with("foot"))
+            {
+                puts(lo.x + 0.55, mid, 0.55);
+                for (double z : {lo.z + in, mid, hi.z - in}) puts(hi.x - 0.1, z, 0.25);
+            }
+            else for (double z : {lo.z + in * 0.7, hi.z - in * 0.7}) puts(hi.x - 0.15, z, 0.15);
+        }
+        if (!soles.empty()) rig.feet = std::move(soles);
+    }
+    // Whoever was recorded had other feet and other shoes. Where a foot carries, its sole should be flat, and where someone only stands,
+    // their weight should be over the middle of their feet. Both are the same all through a recording, so they are put right all through it.
+    void Whole::fitFeet(const Puppet &puppet)
+    {
+        Rig &rig = m_as.m_rig;
+        auto &all = m_as.m_moments;
+        const Quat home = back(m_as.m_facing);
+        const auto many = all.size();
+        const auto arm = [&](size_t p) { return turned(home, rig.parts[p].center - rig.joints[p].self); }; // From the joint to its middle
+        const auto lowest = [&](const Follower::Moment &m) { double y = 1e9; for (size_t p = 0; p < m_parts; ++p) if (rig.shells[p]) for (const Vec3 &c : rig.shells[p]->points) y = std::min(y, (m.at[p] + turned(m.turns[p], turned(home, c - rig.parts[p].center))).y - rig.shells[p]->round); return y; };
+        const auto named = [&](size_t p) { return puppet.names()[static_cast<size_t>(m_as.m_pieceOf[p])]; };
+        std::vector<double> was;
+        for (const auto &m : all) was.push_back(lowest(m));
+        for (const char *side : {".l", ".r"})
+        {
+            size_t foot = 0, toes = 0;
+            for (size_t p = 1; p < m_parts; ++p) { if (named(p) == std::string{"foot"} + side) foot = p; if (named(p) == std::string{"toes"} + side) toes = p; }
+            if (!foot) continue;
+            Vec3 up;
+            int n = 0;
+            for (size_t k = 1; k < many; ++k)
+            {
+                const Follower::Moment &m = all[k];
+                if (m.low > 0.3 || m.at[foot].y - was[k] > 1.6 || length(m.at[foot] - all[k - 1].at[foot] + m.goes * Follower::FRAME) > 3 * Follower::FRAME) continue;
+                const Vec3 u = turned(back(m.turns[foot]), Vec3{0, 1, 0});
+                if (u.y > 0.8) up = up + u, ++n;
+            }
+            if (n < 6) continue;
+            const Quat flat = between(Vec3{0, 1, 0}, unit(up));
+            for (Follower::Moment &m : all)
+            {
+                const Vec3 ankle = m.at[foot] - turned(m.turns[foot], arm(foot));
+                m.turns[foot] = straight(m.turns[foot] * flat), m.at[foot] = ankle + turned(m.turns[foot], arm(foot));
+                if (toes) { const Vec3 ball = m.at[foot] + turned(m.turns[foot], turned(home, rig.joints[toes].on - rig.parts[foot].center)); m.turns[toes] = straight(m.turns[toes] * flat), m.at[toes] = ball + turned(m.turns[toes], arm(toes)); }
+            }
+        }
+        // And how far they lean while they only stand
+        Vec3 off;
+        int n = 0;
+        for (size_t k = 15; k + 15 < many; ++k)
+        {
+            const Follower::Moment &m = all[k];
+            if (m.low > 0.1 || length(m.goes) > 0.8 || length(all[k + 15].middle - all[k - 15].middle) > 0.35) continue;
+            Vec3 lo{1e9, 0, 1e9}, hi{-1e9, 0, -1e9};
+            for (const Rig::Corner &c : rig.feet)
+            {
+                const auto p = static_cast<size_t>(c.part);
+                const Vec3 at = m.at[p] + turned(m.turns[p], turned(home, c.at - rig.parts[p].center));
+                if (at.y - was[k] < 1.2) lo = {std::min(lo.x, at.x), 0, std::min(lo.z, at.z)}, hi = {std::max(hi.x, at.x), 0, std::max(hi.z, at.z)};
+            }
+            if (lo.x > hi.x) continue;
+            const Vec3 d = m.middle - (lo + hi) * 0.5;
+            off = off + Vec3{d.x, 0, d.z}, ++n;
+        }
+        if (n > 20)
+        {
+            off = off * (1.0 / n);
+            const double far = std::hypot(off.x, off.z), much = std::min(0.12, far / Follower::TALL);
+            const Quat lean = far > 0.05 ? about(cross(Vec3{off.x / far, 0, off.z / far}, Vec3{0, 1, 0}), much) : Quat{};
+            for (Follower::Moment &m : all)
+            {
+                Vec3 ankles;
+                int feet = 0;
+                for (size_t p = 1; p < m_parts; ++p) if (named(p).starts_with("foot")) ankles = ankles + m.at[p], ++feet;
+                ankles = ankles * (1.0 / std::max(1, feet));
+                for (size_t p = 0; p < m_parts; ++p) if (!named(p).starts_with("foot") && !named(p).starts_with("toes")) m.at[p] = ankles + turned(lean, m.at[p] - ankles), m.turns[p] = straight(lean * m.turns[p]);
+            }
+        }
+        for (size_t k = 0; k < many; ++k)
+        {
+            Follower::Moment &m = all[k];
+            const double up = was[k] - lowest(m);
+            m.middle = {};
+            double heavy = 0;
+            for (size_t p = 0; p < m_parts; ++p) m.at[p].y += up, m.middle = m.middle + m.at[p] * (1 / rig.parts[p].lighter), heavy += 1 / rig.parts[p].lighter;
+            m.middle = m.middle * (1 / heavy), m.hips = m.at[0].y;
+        }
+    }
     Vec3 Whole::placed(double t) const
     {
         const Follower::Moment &m = m_as.moment(t);
@@ -213,6 +323,7 @@ namespace voxigen
             const Vec3 at = turned(home, r.parts[p].at - hips.at);
             out.push_back(static_cast<float>(at.y / Follower::TALL)), out.push_back(static_cast<float>(r.joints[p].strained));
         }
+        if (m_alone) { out.resize(static_cast<size_t>(this->senses()), 0.0f); return; }
         for (const double later : {TICK, 0.3})
         {
             const double t = m_waits ? m_time : m_as.m_loops ? m_time + later : std::min(m_time + later, m_as.m_seconds);
@@ -245,7 +356,7 @@ namespace voxigen
             const auto much = [](float v) { return 1.2 * std::tanh(v * 0.5); };
             const auto l = static_cast<size_t>(m_limb[p]);
             r.joints[p].strong = m_strong[p] * m_how[l] * tense[l], r.joints[p].stiff = m_stiff[p] * std::sqrt(m_how[l]) * tense[l];
-            r.joints[p].aim = straight(home * this->bent(p, to) * fromVector({much(m[0]), much(m[1]), much(m[2])}) * away);
+            r.joints[p].aim = straight(home * (m_alone ? Quat{} : this->bent(p, to)) * fromVector({much(m[0]), much(m[1]), much(m[2])}) * away);
         }
         if (!waits)
         {
@@ -254,13 +365,47 @@ namespace voxigen
             m_time = t;
         }
         double spent = 0, hurts = 0;
+        m_hits.assign(m_parts, 0);
+        std::vector<double> falls(r.rest.size() + r.feet.size());
         for (int f = 0; f < FRAMES; ++f)
         {
+            size_t i = 0;
+            for (const auto *corners : {&r.rest, &r.feet})
+                for (const Rig::Corner &c : *corners) { const Rig::Part &q = r.parts[static_cast<size_t>(c.part)]; falls[i++] = c.press > 0 ? 0 : -(q.speed + cross(q.spin, turned(q.turn, c.at - q.center))).y; }
             Rig::step({&r}, {1}, {}, Follower::FRAME, 14);
+            i = 0;
+            for (const auto *corners : {&r.rest, &r.feet})
+                for (const Rig::Corner &c : *corners) { double &h = m_hits[static_cast<size_t>(c.part)]; if (c.press > 0) h = std::max(h, falls[i]); ++i; }
             spent += r.spent;
             for (size_t p = 1; p < m_parts; ++p) hurts += r.joints[p].strained / FRAMES;
         }
         m_effort = spent / FRAMES / (r.mass() * Follower::GRAVITY * Follower::TALL), m_pain = hurts;
+    }
+    double Whole::harm() const
+    {
+        double sum = 0;
+        for (size_t p = 0; p < m_parts; ++p)
+        {
+            const std::string plain = m_names[p].substr(0, m_names[p].find('.'));
+            double w = plain == "head" ? 3 : plain == "neck" || plain == "nape" ? 3 : plain == "chest" ? 1 : plain == "spine" || plain == "belly" ? 0.8 : plain == "hips" ? 0.6 : plain == "upperarm" ? 0.3 : plain == "thigh" ? 0.2 : plain == "forearm" || plain == "shin" ? 0.1 : 0.04;
+            if (plain == "head" && turned(straight(m_as.m_rig.parts[p].turn * m_as.m_facing), Vec3{1, 0, 0}).y < -0.5) w = 4; // Least of all on the face
+            const double hard = std::max(0.0, m_hits[p] - 3) / 30;
+            sum += w * hard * (1 + 0.3 * hard);
+        }
+        return sum;
+    }
+    double Whole::tips() const
+    {
+        const Rig &r = m_as.m_rig;
+        const Follower::Moment &m = m_as.moment(m_time);
+        const Quat faces = about(Vec3{0, 1, 0}, -(m_way + m_as.yawAt(m_time) - m_yaw));
+        const double soon = std::sqrt(Follower::TALL / Follower::GRAVITY);
+        Vec3 is, goes;
+        double all = 0;
+        for (const Rig::Part &p : r.parts) is = is + p.at * (1 / p.lighter), goes = goes + p.speed * (1 / p.lighter), all += 1 / p.lighter;
+        is = is * (1 / all), goes = goes * (1 / all);
+        const Vec3 off = is + goes * soon - (m_from + turned(faces, m.middle)) - (this->ended() || m_waits ? Vec3{} : turned(faces, m.goes) * soon);
+        return std::hypot(off.x, off.z);
     }
     double Whole::off() const
     {

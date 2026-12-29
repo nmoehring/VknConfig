@@ -47,10 +47,15 @@ namespace voxigen
         /// How far it is from how it lay in that moment of a plan, in numbers that are 0 when it is the same: hips, how they go, every joint and how it turns
         std::vector<double> differs(const std::vector<float> &state) const;
         void strong(const std::array<double, LIMBS> &how);        ///< Next to what anybody has, which is 1. They feel it.
+        void alone(bool yes) { m_alone = yes; }                   ///< Nothing is shown to them: only what they feel of themselves, for reflexes
+        const std::vector<double> &hits() const { return m_hits; } ///< How fast each part came down on something in the last thought
+        double harm() const;                                       ///< And how bad that is: heads are not for landing on, hands are
+        const std::string &name(size_t part) const { return m_names[part]; }
         void waits(bool yes) { m_waits = yes; }                   ///< The motion doesn't go on
         void feel(std::vector<float> &out) const;
         void act(const float *muscles);
         double well() const;    ///< How much it is like it should be, from 0 to 1
+        double tips() const;    ///< How far its weight will soon be from where the motion has it: where it is, and where that is going
         double off() const;     ///< How far it is from that, on average: every part, in lengths of the world
         std::string why() const; ///< What is off, in words
         double pain() const { return m_pain; }
@@ -63,6 +68,8 @@ namespace voxigen
         const Rig &rig() const { return m_as.m_rig; }
 
     private:
+        void makeSoles(const Puppet &puppet);
+        void fitFeet(const Puppet &puppet);
         struct Want { Quat turn; Vec3 at; };
         Want wants(size_t part, double t) const; ///< In the world
         Quat bend(size_t part) const;            ///< Of a joint now, as the body would feel it
@@ -74,7 +81,9 @@ namespace voxigen
         std::vector<double> m_size, m_strong, m_stiff;
         std::vector<int> m_limb;
         std::array<double, LIMBS> m_how{1, 1, 1, 1, 1};
-        bool m_waits{false};
+        bool m_waits{false}, m_alone{false};
+        std::vector<double> m_hits;
+        std::vector<std::string> m_names;
         std::shared_ptr<const Plan> m_plan;
         double m_time{0}, m_way{0}, m_yaw{0}, m_pain{0}, m_effort{0}, m_tense{1};
         Vec3 m_from; ///< Where the way it should go is by now
