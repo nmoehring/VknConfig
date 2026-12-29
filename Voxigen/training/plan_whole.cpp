@@ -90,6 +90,7 @@ int main(int, char **args)
                 if (w > worst) worst = w, again = 0;
                 if (++again > AGAIN || w < 4 || std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > LIMIT) break;
                 const int back = std::min({w - 1, 3 + 3 * again, 14}); // What led here was wrong already some time before
+                if (!all[static_cast<size_t>(w - back) - 1][0].to) break; // Forgotten already
                 all.resize(static_cast<size_t>(w - back)), last = all.back(), w -= back + 1;
                 continue;
             }
@@ -98,7 +99,7 @@ int main(int, char **args)
             std::vector<Try> kept;
             const size_t pool = std::min(tries.size(), static_cast<size_t>(TRIES * 2 / 5));
             for (size_t i = 0; i < static_cast<size_t>(KEEP) && i < tries.size(); ++i) kept.push_back(i < static_cast<size_t>(KEEP) / 2 ? tries[i] : tries[i * (pool - 1) / static_cast<size_t>(KEEP)]);
-            if (all.size() > 16) for (Try &t : all[all.size() - 16]) t.to = nullptr; // No longer needed
+            if (all.size() > 48) for (Try &t : all[all.size() - 48]) t.to = nullptr; // No longer needed
             all.push_back(kept), last = std::move(kept);
             if (std::getenv("SAY") && w % 2 == 0) bodies[0]->returns(*last[0].to), std::printf("  %.1f s: now %.2f, %s\n", (w + 1) * WINDOW * Whole::TICK, last[0].now, bodies[0]->why().c_str());
         }

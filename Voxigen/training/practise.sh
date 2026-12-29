@@ -70,9 +70,13 @@ case $1 in lesson-*) # The whole body's nerves: first a search finds how a body 
     case $1 in
         *-born*) BORN=training/brains/reflex.brain; export BORN;; # With the reflexes underneath, and shoves now and then
     esac
+    case $1 in *-trust*) TRUST=$(echo "$1" | sed 's/.*-trust\([0-9]*\).*/\1/');; esac # How much they let happen while they practise, before reflexes take over
     case $1 in *-many*) LIVES=256; export LIVES;; esac
     case $1 in
         lesson-map-*) IDS=$(awk -v n="${1#lesson-map-}" 'NR % 3 == n' tries.txt);;
+        lesson-born-jump*) IDS="118_05 105_41 83_49 118_01"; FROM=training/brains/stand.brain;;
+        lesson-born-floor*) IDS="113_08 111_21 140_03 111_07"; FROM=training/brains/up.brain;;
+        lesson-born-march*) IDS="113_09 20_06 142_22 105_07"; FROM=training/brains/walk.brain;;
         lesson-born-walk*) IDS="stroll.txt 35_01 104_19 07_01"; FROM=training/brains/walk.brain;;
         lesson-born-loop*) IDS="stroll.txt";;
         lesson-born-stand*) IDS="77_02 69_18 69_19"; FROM=training/brains/stand.brain;;
@@ -122,8 +126,9 @@ case $1 in lesson-*) # The whole body's nerves: first a search finds how a body 
     if [ -n "$BORN" ]
     then
         TEACH=/tmp/teach_train; echo "before:"; UP=1 $TEACH /tmp/list "${FROM:-none}"
-        MINUTES=$(($2 - ($(date +%s) - BEGAN) / 60)) ON=0.2 SHAKE=$3 LEAST=$3 $TEACH /tmp/list /tmp/brain $FROM | awk 'NR % 10 == 1 || /LESSON/'
+        MINUTES=$(($2 - ($(date +%s) - BEGAN) / 60)) ON=0.2 SHAKE=$3 LEAST=$3 STARTLES=${TRUST:-1.5} $TEACH /tmp/list /tmp/brain $FROM | awk 'NR % 10 == 1 || /LESSON/'
         echo "after:"; UP=1 $TEACH /tmp/list /tmp/brain
+        [ -n "$TRUST" ] && { echo "after, trusting as in practice:"; STARTLES=$TRUST UP=1 $TEACH /tmp/list /tmp/brain; }
         tar cf /tmp/all.tar -C /tmp brain plans
         echo "LEARNED $1"; gzip -9c /tmp/all.tar | base64 -w 4000; echo "END"
         exit

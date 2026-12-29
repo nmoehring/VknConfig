@@ -67,6 +67,7 @@ namespace voxigen
         {
             const std::string &name = puppet.names()[static_cast<size_t>(m_as.m_pieceOf[p])], plain = name.substr(0, name.find('.'));
             m_names.push_back(name);
+            if (plain == "foot") m_feet.push_back(p);
             m_limb.push_back(!limb(name) && plain != "foot" && plain != "toes" && plain != "hand" ? 0 : (plain == "upperarm" || plain == "forearm" || plain == "hand" ? 3 : 1) + (name.ends_with(".r") ? 1 : 0));
             m_strong.push_back(rig.joints[p].strong), m_stiff.push_back(rig.joints[p].stiff);
         }
@@ -333,15 +334,74 @@ namespace voxigen
             out.push_back(static_cast<float>(later));
         }
     }
+    static Vec3 flat(Vec3 v) { return {v.x, 0, v.z}; }
+    Vec3 Whole::leans() const
+    {
+        const Rig &r = m_as.m_rig;
+        Vec3 is, goes, feet;
+        double all = 0;
+        for (const Rig::Part &p : r.parts) is = is + p.at * (1 / p.lighter), goes = goes + p.speed * (1 / p.lighter), all += 1 / p.lighter;
+        for (size_t f : m_feet) feet = feet + r.parts[f].at * (1.0 / static_cast<double>(m_feet.size()));
+        return flat(turned(about(Vec3{0, 1, 0}, m_way + m_as.yawAt(m_time) - m_yaw), (is + goes * std::sqrt(Follower::TALL / Follower::GRAVITY)) * (1 / all) - feet));
+    }
+    Vec3 Whole::expects(double t) const
+    {
+        if (!m_expects.empty()) // Between two moments of the plan
+        {
+            const double at = std::clamp(t / TICK / m_plan->window, 0.0, static_cast<double>(m_expects.size() - 1));
+            const auto k = std::min(m_expects.size() - 1, static_cast<size_t>(at));
+            return m_expects[k] + (m_expects[std::min(k + 1, m_expects.size() - 1)] - m_expects[k]) * (at - static_cast<double>(k));
+        }
+        const Follower::Moment &m = m_as.moment(t);
+        Vec3 feet;
+        for (size_t f : m_feet) feet = feet + m.at[f] * (1.0 / static_cast<double>(m_feet.size()));
+        return flat(m.middle + m.goes * std::sqrt(Follower::TALL / Follower::GRAVITY) - feet);
+    }
+    double Whole::startle() const
+    {
+        const Follower::Moment &m = m_as.moment(m_time);
+        const Vec3 goes = m_waits || m_caught || this->ended() ? m.goes * std::sqrt(Follower::TALL / Follower::GRAVITY) : Vec3{};
+        return length(this->leans() - this->expects(m_time) + flat(goes));
+    }
+    void Whole::follows(std::shared_ptr<const Plan> plan)
+    {
+        m_plan = std::move(plan), m_expects.clear();
+        if (!m_plan) return;
+        const Kept now = this->keep();
+        for (size_t k = 0; k < m_plan->states.size(); ++k) this->place(m_plan->states[k], static_cast<double>(k) * m_plan->window * TICK), m_expects.push_back(this->leans());
+        this->returns(now);
+    }
     bool Whole::up() const { const Rig::Part &h = m_as.m_rig.parts[0]; return h.at.y - m_as.m_rig.ground(h.at.x, h.at.z) > 9; }
     // Surprise is weight that goes somewhere else than expected, whatever the reason is. It comes at once and goes slowly.
+    double Whole::fits() const
+    {
+        if (!m_plan || m_plan->states.size() < 6) return m_time;
+        const auto &parts = m_as.m_rig.parts;
+        const Vec3 leans = this->leans();
+        double least = 1e18, when = m_time;
+        for (size_t k = 0; k + 5 < m_plan->states.size(); ++k)
+        {
+            const float *v = m_plan->states[k].data();
+            const auto turn = [&](size_t p) { return straight(Quat{v[13 * p + 6], v[13 * p + 3], v[13 * p + 4], v[13 * p + 5]}); };
+            double off = 0.15 * length(leans - m_expects[k]) + 0.02 * std::abs(parts[0].at.y - v[1]);
+            for (size_t p = 1; p < m_parts; ++p)
+            {
+                const auto a = static_cast<size_t>(m_as.m_rig.joints[p].above);
+                const double w = m_limb[p] == 1 || m_limb[p] == 2 ? 1 : 0.3, d = apart(straight(back(parts[a].turn) * parts[p].turn), straight(back(turn(a)) * turn(p)));
+                off += w * m_size[p] * d * d * 4;
+            }
+            if (off < least) least = off, when = static_cast<double>(k) * m_plan->window * TICK;
+        }
+        return when;
+    }
     void Whole::startles()
     {
+        static const double STARTLES = std::getenv("STARTLES") ? std::atof(std::getenv("STARTLES")) : 1.5, CALMS = STARTLES * 0.45;
         const bool low = m_as.moment(m_time).low > 0.4; // Who lies or falls anyway, on purpose, has nothing to catch
-        const double tips = low ? 0 : this->tips();
-        if (tips > 3.2) m_caught = true, m_calm = 0;
-        else if (m_caught && tips < 1.4 && ++m_calm > 6) m_caught = false;
-        else if (tips >= 1.4) m_calm = 0;
+        const double tips = low ? 0 : this->startle();
+        if (tips > STARTLES) m_caught = true, m_calm = 0;
+        else if (m_caught && tips < CALMS && ++m_calm > 6) m_caught = false, this->begins(this->fits()); // And they go on where they fit in best
+        else if (tips >= CALMS) m_calm = 0;
         m_surprised = std::clamp(m_surprised + (m_caught ? 0.5 : -0.12), 0.0, 1.0);
         if (m_caught) this->begins(m_time); // It goes on from wherever this ends
     }
@@ -389,6 +449,11 @@ namespace voxigen
                 does = straight(does * fromVector(asVector(straight(back(does) * own)) * m_surprised));
             }
             r.joints[p].aim = straight(home * does * away);
+        }
+        if (m_born && !m_caught) // Where on the ground it happens doesn't matter to them, only how
+        {
+            const Vec3 off = flat(r.parts[0].at - this->wants(0, m_time).at);
+            m_from = m_from + off * 0.04;
         }
         if (!waits)
         {

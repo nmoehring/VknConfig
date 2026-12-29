@@ -1,89 +1,89 @@
 {
-  "about": "The reflexes are underneath now, and a surprise lets what they were doing wait. A walk that goes round and round.",
+  "about": "Surprise is about what they expect to feel. How much should somebody trust a movement while they practise it? And the first jumps, marches and rolls.",
   "tasks": [
     {
       "name": "walk",
-      "what": "lesson-born-walk",
-      "soft": 0.08,
-      "seed": 31,
-      "minutes": 68
-    },
-    {
-      "name": "walk-many",
       "what": "lesson-born-walk-many",
       "soft": 0.08,
-      "seed": 32,
+      "seed": 60,
       "minutes": 68
     },
     {
-      "name": "loop",
-      "what": "lesson-born-loop",
+      "name": "walk-3",
+      "what": "lesson-born-walk-trust3-many",
       "soft": 0.08,
-      "seed": 33,
+      "seed": 61,
       "minutes": 68
     },
     {
-      "name": "loop-many",
-      "what": "lesson-born-loop-many",
+      "name": "walk-5",
+      "what": "lesson-born-walk-trust5-many",
       "soft": 0.08,
-      "seed": 34,
+      "seed": 62,
       "minutes": 68
     },
     {
-      "name": "stand-many",
-      "what": "lesson-born-stand-many",
+      "name": "loop-3",
+      "what": "lesson-born-loop-trust3-many",
       "soft": 0.08,
-      "seed": 35,
+      "seed": 63,
       "minutes": 68
     },
     {
-      "name": "turn-many",
-      "what": "lesson-born-turn-many",
+      "name": "loop-5",
+      "what": "lesson-born-loop-trust5-many",
       "soft": 0.08,
-      "seed": 36,
+      "seed": 64,
       "minutes": 68
     },
     {
-      "name": "up",
-      "what": "lesson-born-up",
-      "soft": 0.05,
-      "seed": 37,
-      "minutes": 68
-    },
-    {
-      "name": "stumble-many",
-      "what": "lesson-born-stumble-many",
+      "name": "stand-3",
+      "what": "lesson-born-stand-trust3-many",
       "soft": 0.08,
-      "seed": 38,
+      "seed": 65,
       "minutes": 68
     },
     {
-      "name": "all-many",
-      "what": "lesson-born-all-many",
-      "soft": 0.07,
-      "seed": 39,
+      "name": "turn-3",
+      "what": "lesson-born-turn-trust3-many",
+      "soft": 0.08,
+      "seed": 66,
       "minutes": 68
     },
     {
-      "name": "map-0",
-      "what": "lesson-map-0",
-      "soft": 0.1,
-      "seed": 50,
-      "minutes": 66
+      "name": "march-3",
+      "what": "lesson-born-march-trust3-many",
+      "soft": 0.08,
+      "seed": 67,
+      "minutes": 68
     },
     {
-      "name": "map-1",
-      "what": "lesson-map-1",
-      "soft": 0.1,
-      "seed": 51,
-      "minutes": 66
+      "name": "jump-5",
+      "what": "lesson-born-jump-trust5-many",
+      "soft": 0.08,
+      "seed": 68,
+      "minutes": 68
     },
     {
-      "name": "map-2",
-      "what": "lesson-map-2",
-      "soft": 0.1,
-      "seed": 52,
-      "minutes": 66
+      "name": "floor-3",
+      "what": "lesson-born-floor-trust3-many",
+      "soft": 0.08,
+      "seed": 69,
+      "minutes": 68
+    },
+    {
+      "name": "stumble-3",
+      "what": "lesson-born-stumble-trust3-many",
+      "soft": 0.08,
+      "seed": 70,
+      "minutes": 68
+    },
+    {
+      "name": "all-3",
+      "what": "lesson-born-all-trust3-many",
+      "soft": 0.08,
+      "seed": 71,
+      "minutes": 68
     }
   ]
 }

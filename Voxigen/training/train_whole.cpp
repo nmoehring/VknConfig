@@ -174,6 +174,7 @@ int main(int count, char **args)
             double most = 0;
             for (const Lesson &l : lessons)
             {
+                if (!l.plan) continue;
                 const double ends = std::min(l.motion.loops ? 12.0 : l.motion.seconds, l.ends);
                 const int many = std::max(1, static_cast<int>(ends * 2)) * (hard > 0 ? 4 : 1);
                 crew.each(many, [&](int i)
@@ -188,19 +189,19 @@ int main(int count, char **args)
                     for (Rig::Part &p : w.rig().parts) p.speed = p.speed + Vec3{std::cos(way) * hard, 0, std::sin(way) * hard} * (0.6 + 0.4 * p.at.y / 13);
                     std::vector<float> x, y(static_cast<size_t>(M), 0);
                     double tips = 0, startled = 0;
-                    for (int t = 0; t < 90 + (hard > 0 ? 60 : 0); ++t)
+                    for (int t = 0; t < 150; ++t)
                     {
                         w.waits(w.time() >= ends - 1e-6), w.feel(x);
                         if (has) b.think(x.data(), y.data());
                         w.act(y.data()), tips = std::max(tips, w.time() < ends ? w.tips() : 0), startled = std::max(startled, w.surprised());
                         if (!w.up()) break;
                     }
-                    ++all, up += w.up(), ended += w.up() && w.time() >= ends - 1e-6, calm += startled == 0;
+                    ++all, up += w.up(), ended += w.up() && w.surprised() < 0.1, calm += startled == 0;
                     const std::lock_guard g{lock};
                     most += tips;
                 });
             }
-            std::printf("UP shoved %.0f: %d of %d on their feet, %d of them done, %d never surprised. Tipped %.1f at most, on average\n", hard, up.load(), all.load(), ended.load(), calm.load(), most / all), std::fflush(stdout);
+            std::printf("UP shoved %.0f: %d of %d on their feet, %d of them doing it again, %d never surprised. Tipped %.1f at most, on average\n", hard, up.load(), all.load(), ended.load(), calm.load(), most / all), std::fflush(stdout);
         }
         return 0;
     }
@@ -279,7 +280,7 @@ int main(int count, char **args)
                     well = 0.25 * std::clamp(hips.y / 13, 0.0, 1.0) - 0.4 * b.harm() - 0.15 * std::max(0.0, 2.5 - head.at.y) - 0.1 * flails - 0.004 * std::max(0.0, -head.speed.y) * std::clamp((12 - head.at.y) / 8, 0.0, 1.0);
                 }
                 gets[i] = static_cast<float>(well - 0.02 * std::min(1.0, b.pain()) - 0.01 * std::min(3.0, b.effort()) - 0.004 * std::min(9.0f, big) - 0.03 * b.tense());
-                if (born && !REFLEX) well = b.surprised() > 0.5 ? 0.3 * b.up() : well + 0.1 * std::exp(-0.3 * b.tips()), gets[i] += static_cast<float>(0.5 * (well - b.well()));
+                if (born && !REFLEX) well = b.surprised() > 0.5 ? 0.3 * b.up() : well + 0.15 * std::exp(-1.0 * b.startle()), gets[i] += static_cast<float>(0.5 * (well - b.well()));
                 good_ += well, hurt_ += b.pain();
                 bool lost = !std::isfinite(off), done = false;
                 if (l.waits)

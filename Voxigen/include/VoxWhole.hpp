@@ -41,7 +41,8 @@ namespace voxigen
         void returns(const Kept &k) { m_as.m_rig = k.rig, m_time = k.time, m_way = k.way, m_yaw = k.yaw, m_from = k.from; } ///< And to go on from it
         /// How a body did it once, found by trying: what the muscles were told in each tenth of a second, and how it lay then. Nerves only add to that.
         struct Plan { int window{3}; std::vector<std::vector<float>> does, states; };
-        void follows(std::shared_ptr<const Plan> plan) { m_plan = std::move(plan); }
+        void follows(std::shared_ptr<const Plan> plan);
+        double startle() const;                ///< How far their weight is from where they expected it
         std::vector<float> state() const;
         void place(const std::vector<float> &state, double when); ///< As it was then
         /// How far it is from how it lay in that moment of a plan, in numbers that are 0 when it is the same: hips, how they go, every joint and how it turns
@@ -93,6 +94,11 @@ namespace voxigen
         int m_calm{0};
         bool m_caught{false}; ///< The reflexes have them
         void startles();
+        double fits() const;            ///< Where in the plan someone was most like they are now
+        Vec3 leans() const;             ///< Where its weight will soon be, from between its feet, as it would face
+        Vec3 expects(double t) const;   ///< And where they expect that to be, from the plan or from the motion
+        std::vector<Vec3> m_expects;
+        std::vector<size_t> m_feet;
         std::vector<double> m_hits;
         std::vector<std::string> m_names;
         std::shared_ptr<const Plan> m_plan;
